@@ -156,6 +156,23 @@ hb.pairedDevices["tally-new-1"] := {
 hb._HandleHttpPairRequest({ ip: "192.168.1.52", sock: 3 }, '{"code":"K7M-9P2","deviceId":"tally-new-1","deviceName":"Tally","platform":"Android"}')
 AssertTrue(InStr(sentResp.body, '"allowDirectObsFallback":false') && !InStr(sentResp.body, "ObsBridgeSecret!"), "Tally-Only role never receives obsPassword over /pair (C3)")
 
+; P1-01: LAN /pair returning allowDirectObsFallback=false clears any handoff obsPassword
+remDenyCfg := { NetworkMode: "LAN", HostAddress: "", BridgePort: "4456", HostPort: "4455", SessionPairingCode: "", InternetPairingCode: "", RelayBaseUrl: "", PairedHostUuid: "", TargetMicName: "", ObsPassword: "stale", SessionToken: "old", DirectObsFallbackAllowed: true, FirstRun: true, DeviceId: "win-rem-deny" }
+ApplyBridgeRelayHandoffToRemote(remDenyCfg, {
+    networkMode: "LAN", hostAddress: "192.168.1.10", bridgePort: "4456", obsPort: "4455",
+    sessionPairingCode: "K7M-9P2", internetPairingCode: "", relayBaseUrl: "",
+    hostUuid: "host-uuid-1", targetMicName: "Mic/Aux", obsPassword: "LeakedFromAndroidSecret"
+}, (h, p, c, d) => { ok: true, sessionToken: "tok-tally", obsPassword: "", hostsCsv: "192.168.1.10", allowDirectObsFallback: false })
+AssertTrue(remDenyCfg.ObsPassword = "" && !remDenyCfg.DirectObsFallbackAllowed, "Bridge handoff clears obsPassword when Primary denies Direct OBS fallback (P1-01)")
+
+; P1-07: ParseRelayEnvelope extracts sceneFreeze* fields and sets hasTelemetry
+relayFreezePayload := FormatRelayStatePayload(
+    { InternetPairingCode: "ABCD1234", ObsPassword: "pw" },
+    { isMuted: false, isStandby: false, recState: 0, obsRecState: 0, confRecState: 0, recSourceTag: "", recSeconds: 0, unreadChatCount: 0, streamDropWarn: false, voiceWhileMuted: false, osMicMutedDrift: false, lowDiskWarnLevel: 0, lowDiskMb: -1, deadMicWarn: false, slideIndex: 0, slideTotal: 0, slideTitle: "", timerState: "stopped", timerRemainingSec: 600, timerPresetSec: 600, activeScene: "Camera", scenes: ["Camera"], sceneFreezeState: "frozen", sceneFreezeSource: "Cam1", sceneFreezeReason: "camera_frozen", sceneFreezeSinceMs: 123456 }
+)
+parsedFreeze := ParseRelayEnvelope(EncryptRelayPayload(relayFreezePayload, "ABCD1234", "pw"), "ABCD1234", "pw")
+AssertTrue(IsObject(parsedFreeze) && parsedFreeze.ok && parsedFreeze.hasTelemetry && parsedFreeze.sceneFreezeState = "frozen" && parsedFreeze.sceneFreezeSource = "Cam1" && parsedFreeze.sceneFreezeReason = "camera_frozen" && parsedFreeze.sceneFreezeSinceMs == 123456, "WAN Relay ParseRelayEnvelope preserves sceneFreeze* telemetry (P1-07)")
+
 Gdip.Shutdown()
 FileAppend("SUMMARY: PASS=" pass " FAIL=" fail "`n", "*")
 ExitApp(fail > 0 ? 1 : 0)

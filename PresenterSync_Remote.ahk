@@ -993,7 +993,11 @@ ApplyRemoteRelayTelemetryPacket(cfg, state, telObj) {
         timerRemainingSec: telObj.timerRemainingSec,
         timerPresetSec: telObj.timerPresetSec,
         activeScene: (telObj.activeScene != "" ? telObj.activeScene : state.activeScene),
-        scenes: telObj.scenes
+        scenes: telObj.scenes,
+        sceneFreezeState: telObj.HasOwnProp("sceneFreezeState") ? telObj.sceneFreezeState : "ok",
+        sceneFreezeSource: telObj.HasOwnProp("sceneFreezeSource") ? telObj.sceneFreezeSource : "",
+        sceneFreezeReason: telObj.HasOwnProp("sceneFreezeReason") ? telObj.sceneFreezeReason : "",
+        sceneFreezeSinceMs: telObj.HasOwnProp("sceneFreezeSinceMs") ? Max(0, Integer(telObj.sceneFreezeSinceMs)) : 0
     })
     UpdateRemoteLocalRecTimer(state)
 }
@@ -2146,6 +2150,16 @@ SyncRemoteBridgeTelemetry(cfg, state, ev) {
         state.slideNotes := String(ev.slideNotes)
     if (ev.HasOwnProp("meetBgTabWarn"))
         state.meetBgTabWarn := !!ev.meetBgTabWarn
+    if (ev.HasOwnProp("sceneFreezeState") && ev.sceneFreezeState != "")
+        state.sceneFreezeState := String(ev.sceneFreezeState)
+    else if (!state.HasOwnProp("sceneFreezeState"))
+        state.sceneFreezeState := "ok"
+    if (ev.HasOwnProp("sceneFreezeSource"))
+        state.sceneFreezeSource := String(ev.sceneFreezeSource)
+    if (ev.HasOwnProp("sceneFreezeReason"))
+        state.sceneFreezeReason := String(ev.sceneFreezeReason)
+    if (ev.HasOwnProp("sceneFreezeSinceMs") && IsNumber(ev.sceneFreezeSinceMs))
+        state.sceneFreezeSinceMs := Max(0, Integer(ev.sceneFreezeSinceMs))
 
     if (state.HasOwnProp("presenterTickFn") && IsObject(state.presenterTickFn)) {
         if (state.timerState = "running" || state.timerState = "overtime")
@@ -3010,7 +3024,7 @@ ExecuteRemotePillGestureAction(cfg, state, pillKey, actionName, gestureKind := "
     if (act = "TransitionScene")
         return SendRemoteTransitionScene(cfg, state)
     if (act = "OpenSceneMenu") {
-        ShowRemoteSceneSwitcherMenu(cfg, state)
+        SetTimer((*) => ShowRemoteSceneSwitcherMenu(cfg, state), -1)
         return true
     }
     if (act = "ResetActiveScene")
@@ -4391,13 +4405,38 @@ StopActiveRemoteBridgePairReceiver(state := "") {
     }
 }
 
+ResetAndReconnectRemoteSession(cfg, state) {
+    if (!IsObject(cfg) || !IsObject(state))
+        return
+    StopRemoteSessionTimers(state, true)
+    state.animSeq += 1
+    state.connGen += 1
+    CloseRemoteWebSocket(state, false)
+    state.obsConnected := false
+    state.usingBridge := false
+    state.usingDirectObsFallback := false
+    state.connStatus := "searching"
+    state.activeHost := ""
+    state.candidateIndex := 1
+    state.usingRelayFallback := false
+    state.candidates := []
+    RefreshRemoteMicHudAlpha(cfg, state)
+    state.NotifyTrayStatus()
+    SetTimer state.reconnectTimerFn, -20
+}
+
 ShowRemoteBridgePairDialog(cfg, state, onAppliedFn := "") {
+    existing := Theme.FocusExistingWindow("RemoteBridgePairDialog")
+    if (IsObject(existing))
+        return existing
     StopActiveRemoteBridgePairReceiver(state)
     sess := BridgePairReceiverSession()
     if (IsObject(state))
         state._activeBridgePairSession := sess
 
     bDlgRes := CreateThemedRemoteDialog("RemoteBridgePairDialog", "Pair via Android Phone", 16, 12, false)
+    if (IsObject(bDlgRes.existing))
+        return bDlgRes.existing
     bDlg := bDlgRes.gui
     try ApplyWindowCaptureAffinity(bDlg.Hwnd, true)
     bDlg._hBmp := 0
@@ -4442,6 +4481,7 @@ ShowRemoteBridgePairDialog(cfg, state, onAppliedFn := "") {
 
     started := sess.Start(onReceivedPayload, onSessionClosed, 120)
     if (!started.ok) {
+        Theme.UnregisterWindow(bDlg, "RemoteBridgePairDialog")
         bDlg.Destroy()
         if (IsObject(state))
             state._activeBridgePairSession := ""
@@ -4856,7 +4896,7 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
         wantInternet := (parsed.HasOwnProp("mode") && parsed.mode = "internet") || (parsed.host = "" && parsed.wanCode != "")
         ddlNetMode.Choose(wantInternet ? 2 : 1)
         UpdateModeFields()
-        needsPw := (parsed.HasOwnProp("requiresRelayPassword") && parsed.requiresRelayPassword && editPw.Value = "")
+        needsPw := (wantInternet && parsed.HasOwnProp("requiresRelayPassword") && parsed.requiresRelayPassword && editPw.Value = "")
         rpwHint := needsPw ? " — Enter Host OBS Password for encrypted WAN Relay!" : ""
         statusTxt.Value := "✓ Imported " srcLabel " (" (wantInternet && parsed.wanCode != "" ? ("WAN " parsed.wanCode) : (parsed.host != "" ? parsed.host ":" parsed.bridgePort : parsed.wanCode)) ")" rpwHint
         if (needsPw) {
@@ -4893,25 +4933,28 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     }
     btnPasteUri.OnEvent("Click", PastePairingUriAction)
     btnImportQr.OnEvent("Click", ImportQrImageAction)
-    btnPairPhone.OnEvent("Click", (*) => ShowRemoteBridgePairDialog(cfg, state, (hCfg, sanitized, applyRes) => (
-        editHost.Value := hCfg.HostAddress,
-        editBridgePort.Value := hCfg.BridgePort,
-        editPort.Value := hCfg.HostPort,
-        editSession.Value := hCfg.SessionPairingCode,
-        editPair.Value := hCfg.InternetPairingCode,
-        editRelayUrl.Value := hCfg.RelayBaseUrl,
-        editMic.Value := hCfg.TargetMicName,
-        (hCfg.ObsPassword != "" ? editPw.Value := hCfg.ObsPassword : 0),
-        ddlNetMode.Choose(hCfg.NetworkMode = "Internet" ? 2 : 1),
-        dlg._pairedToken := hCfg.SessionToken,
-        dlg._pairedCode := hCfg.SessionPairingCode,
-        dlg._pairedHostUuid := hCfg.PairedHostUuid,
-        dlg._pairedDirectObsAllowed := !!hCfg.DirectObsFallbackAllowed,
-        UpdateModeFields(),
-        statusTxt.Value := "✓ Handoff received from Android! Reconnecting...",
-        CleanupDialog(false),
-        ConnectToRemoteOBS(cfg, state)
-    )))
+    _ApplyPhoneBridgeHandoff(hCfg, sanitized, applyRes) {
+        if (!dlg._closed && WinExist("ahk_id " dlg.Hwnd)) {
+            editHost.Value := hCfg.HostAddress
+            editBridgePort.Value := hCfg.BridgePort
+            editPort.Value := hCfg.HostPort
+            editSession.Value := hCfg.SessionPairingCode
+            editPair.Value := hCfg.InternetPairingCode
+            editRelayUrl.Value := hCfg.RelayBaseUrl
+            editMic.Value := hCfg.TargetMicName
+            editPw.Value := hCfg.ObsPassword
+            ddlNetMode.Choose(hCfg.NetworkMode = "Internet" ? 2 : 1)
+            dlg._pairedToken := hCfg.SessionToken
+            dlg._pairedCode := hCfg.SessionPairingCode
+            dlg._pairedHostUuid := hCfg.PairedHostUuid
+            dlg._pairedDirectObsAllowed := !!hCfg.DirectObsFallbackAllowed
+            UpdateModeFields()
+            statusTxt.Value := "✓ Handoff received from Android! Reconnecting..."
+            CleanupDialog(false)
+        }
+        ResetAndReconnectRemoteSession(cfg, state)
+    }
+    btnPairPhone.OnEvent("Click", (*) => ShowRemoteBridgePairDialog(cfg, state, _ApplyPhoneBridgeHandoff))
 
     btnTest.OnEvent("Click", (*) => TestConnectionAction(dlg, btnTest, editHost.Value, editPort.Value, editPw.Value, statusTxt, (ddlNetMode.Value == 2 ? "Internet" : "LAN"), editPair.Value, editRelayUrl.Value, editBridgePort.Value))
     btnGuide.OnEvent("Click", (*) => ShowRemoteHelpUI(cfg, state))
@@ -5014,21 +5057,7 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
         CleanupDialog(false)
 
         ; Disconnect existing and trigger fresh failover connection
-        StopRemoteSessionTimers(state, true)
-        state.animSeq += 1
-        state.connGen += 1
-        CloseRemoteWebSocket(state, false)
-        state.obsConnected := false
-        state.usingBridge := false
-        state.usingDirectObsFallback := false
-        state.connStatus := "searching"
-        state.activeHost := ""
-        state.candidateIndex := 1
-        state.usingRelayFallback := false
-        state.candidates := []
-        RefreshRemoteMicHudAlpha(cfg, state)
-        state.NotifyTrayStatus()
-        SetTimer state.reconnectTimerFn, -20
+        ResetAndReconnectRemoteSession(cfg, state)
     }
 
     btnSave.OnEvent("Click", SaveAndConnect)

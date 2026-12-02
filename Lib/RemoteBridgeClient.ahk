@@ -1132,7 +1132,7 @@ StopRemoteSessionTimers(state, stopReconnect := false) {
         stopped += 1
     if (CancelRemoteBridgeHandshakeWatchdog(state))
         stopped += 1
-    for _, timerProp in ["lanRepromoteTimerFn", "presenterTickFn", "recTickFn", "breathTimerFn"] {
+    for _, timerProp in ["lanRepromoteTimerFn", "presenterTickFn", "recTickFn", "breathTimerFn", "presentationPulseTimerFn"] {
         if (state.HasOwnProp(timerProp) && IsObject(state.%timerProp%)) {
             try SetTimer(state.%timerProp%, 0)
             stopped += 1
@@ -1434,6 +1434,10 @@ ParseHostBridgeWsEvent(rawText) {
         quickNudges: JsonCodec.GetStrArray(obj, "quickNudges"),
         activeScene: JsonCodec.GetStr(obj, "activeScene"),
         scenes: JsonCodec.GetStrArray(obj, "scenes"),
+        sceneFreezeState: JsonCodec.GetStr(obj, "sceneFreezeState", "ok"),
+        sceneFreezeSource: JsonCodec.GetStr(obj, "sceneFreezeSource"),
+        sceneFreezeReason: JsonCodec.GetStr(obj, "sceneFreezeReason"),
+        sceneFreezeSinceMs: JsonCodec.GetInt(obj, "sceneFreezeSinceMs", 0),
         isStandby: JsonCodec.GetBool(obj, "isStandby", false),
         standbyScene: JsonCodec.GetStr(obj, "standbyScene"),
         timerState: JsonCodec.GetStr(obj, "timerState"),

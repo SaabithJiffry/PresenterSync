@@ -260,5 +260,39 @@ class DualChannelUpdaterTest {
         assertEquals("PresenterSync v10.2.0 — Production Release", stableParsed.fullTitle)
         assertTrue(stableParsed.description.contains("- Feature A"))
         assertTrue(stableParsed.description.contains("- Feature B"))
+
+        // Selecting back to Nightly (Latest) preserves stableApkSha256 so Caught Up stays accurate
+        val matchingSha = "a".repeat(64)
+        val stableRef = UpdateCheckResult(
+            currentVersion = "10.2.0",
+            latestVersion = "10.2.0",
+            updateAvailable = false,
+            releaseNotes = "",
+            releaseHtmlUrl = "https://github.com/r/10.2.0",
+            apkDownloadUrl = "https://example.com/stable.apk"
+        )
+        val selectedOlder = AppUpdater.resolveNightlyBuild(
+            build = builds[1],
+            allBuilds = builds,
+            currentVersion = "10.2.0",
+            installedApkSha256 = "f".repeat(64),
+            meta = null,
+            nightlySha256 = "b".repeat(64),
+            stableParsed = stableRef,
+            stableSha256 = matchingSha
+        )
+        assertEquals(matchingSha, selectedOlder.stableApkSha256)
+        val reselectedLatest = AppUpdater.resolveNightlyBuild(
+            build = builds[0],
+            allBuilds = builds,
+            currentVersion = "10.2.0",
+            installedApkSha256 = "f".repeat(64),
+            meta = NightlyMetaInfo("10.2.0", 100200L, "2026-12-01T00:00:00Z"),
+            nightlySha256 = matchingSha,
+            stableParsed = stableRef,
+            stableSha256 = selectedOlder.stableApkSha256
+        )
+        assertTrue(reselectedLatest.isCaughtUpToStable)
+        assertEquals("Caught Up", reselectedLatest.statusBadge)
     }
 }

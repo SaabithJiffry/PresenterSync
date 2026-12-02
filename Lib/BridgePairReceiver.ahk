@@ -77,7 +77,16 @@ _BPR_IsVirtualOrFilteredAdapter(nameStr, descStr) {
 GetNonVirtualLanIPv4List() {
     if (IsSet(GetLocalNetworkEndpoints)) {
         try {
-            ep := GetLocalNetworkEndpoints(false)
+            ep := GetLocalNetworkEndpoints(true, false)
+            if (IsObject(ep) && ep.HasOwnProp("details") && (ep.details is Array)) {
+                phys := []
+                for _, item in ep.details {
+                    if (IsObject(item) && item.HasOwnProp("ip") && item.ip != "" && (!item.HasOwnProp("isVirtual") || !item.isVirtual))
+                        phys.Push(item.ip)
+                }
+                if (phys.Length > 0)
+                    return phys
+            }
             if (IsObject(ep) && ep.HasOwnProp("ips") && (ep.ips is Array) && ep.ips.Length > 0)
                 return ep.ips
         }
@@ -95,14 +104,14 @@ GetNonVirtualLanIPv4List() {
     if (ret == 0) {
         pCurr := buf.Ptr
         while (pCurr) {
-            ifType := NumGet(pCurr, A_PtrSize == 8 ? 92 : 76, "UInt")
-            operStatus := NumGet(pCurr, A_PtrSize == 8 ? 96 : 80, "Int")
-            pDesc := NumGet(pCurr, A_PtrSize == 8 ? 64 : 52, "Ptr")
-            pFriendly := NumGet(pCurr, A_PtrSize == 8 ? 72 : 56, "Ptr")
+            ifType := NumGet(pCurr, A_PtrSize == 8 ? 100 : 64, "UInt")
+            operStatus := NumGet(pCurr, A_PtrSize == 8 ? 104 : 68, "Int")
+            pDesc := NumGet(pCurr, A_PtrSize == 8 ? 64 : 36, "Ptr")
+            pFriendly := NumGet(pCurr, A_PtrSize == 8 ? 72 : 40, "Ptr")
             desc := pDesc ? StrGet(pDesc, "UTF-16") : ""
             friendly := pFriendly ? StrGet(pFriendly, "UTF-16") : ""
             if (operStatus == 1 && ifType != 24 && !_BPR_IsVirtualOrFilteredAdapter(friendly, desc)) {
-                pUni := NumGet(pCurr, A_PtrSize == 8 ? 24 : 20, "Ptr")
+                pUni := NumGet(pCurr, A_PtrSize == 8 ? 24 : 16, "Ptr")
                 while (pUni) {
                     pSockAddr := NumGet(pUni, A_PtrSize == 8 ? 16 : 12, "Ptr")
                     if (pSockAddr && NumGet(pSockAddr, 0, "UShort") == 2) {
@@ -116,7 +125,7 @@ GetNonVirtualLanIPv4List() {
                             out.Push(ipStr)
                         }
                     }
-                    pUni := NumGet(pUni, A_PtrSize == 8 ? 8 : 4, "Ptr")
+                    pUni := NumGet(pUni, 8, "Ptr")
                 }
             }
             pCurr := NumGet(pCurr, 8, "Ptr")
@@ -199,31 +208,35 @@ ApplyBridgeRelayHandoffToRemote(cfg, sanitized, pairFn := "") {
         cfg.PairedHostUuid := sanitized.hostUuid
     if (sanitized.targetMicName != "")
         cfg.TargetMicName := sanitized.targetMicName
-    if (sanitized.obsPassword != "")
-        cfg.ObsPassword := sanitized.obsPassword
     ; Always clear stale token so Remote pairs as its own distinct DeviceId
     cfg.SessionToken := ""
     cfg.FirstRun := false
 
     paired := true
     pairMsg := ""
+    didLanPairSuccess := false
     if (IsObject(pairFn) && sanitized.sessionPairingCode != "") {
         devId := cfg.HasOwnProp("DeviceId") ? cfg.DeviceId : ""
         res := pairFn.Call(sanitized.hostAddress, sanitized.bridgePort, sanitized.sessionPairingCode, devId)
         if (IsObject(res) && res.HasOwnProp("ok") && res.ok) {
+            didLanPairSuccess := true
             if (res.HasOwnProp("sessionToken") && res.sessionToken != "")
                 cfg.SessionToken := res.sessionToken
-            if (res.HasOwnProp("obsPassword") && res.obsPassword != "")
-                cfg.ObsPassword := res.obsPassword
             if (res.HasOwnProp("hostsCsv") && res.hostsCsv != "")
                 cfg.HostAddress := res.hostsCsv
-            if (res.HasOwnProp("allowDirectObsFallback"))
-                cfg.DirectObsFallbackAllowed := !!res.allowDirectObsFallback
+            allowDirect := res.HasOwnProp("allowDirectObsFallback") ? !!res.allowDirectObsFallback : false
+            cfg.DirectObsFallbackAllowed := allowDirect
+            if (allowDirect && res.HasOwnProp("obsPassword") && res.obsPassword != "")
+                cfg.ObsPassword := res.obsPassword
+            else
+                cfg.ObsPassword := ""
         } else {
             paired := false
             pairMsg := (IsObject(res) && res.HasOwnProp("error")) ? res.error : "Bridge pairing pending"
         }
     }
+    if (!didLanPairSuccess && sanitized.obsPassword != "")
+        cfg.ObsPassword := sanitized.obsPassword
     return { ok: true, paired: paired, pairMessage: pairMsg }
 }
 

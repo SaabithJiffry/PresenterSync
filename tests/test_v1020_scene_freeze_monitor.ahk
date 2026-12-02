@@ -184,6 +184,23 @@ AssertTrue(InStr(relayJson, '"sceneFreezeState":"frozen"') && InStr(relayJson, '
 webHtml := BuildWebRemoteHtml("10.2.0", 4456)
 AssertTrue(InStr(webHtml, 'id="freezeBanner"') && InStr(webHtml, 'id="freezeResetBtn"') && InStr(webHtml, "sceneFreezeState"), "Web Remote UI includes freeze alert banner and RBAC-gated Reset Source button")
 
+; 8. P1-06: Slides mode ranks slides > camera in PiP scenes, and scene change / stop clears alerts
+pipItems := [
+    Map("sceneItemEnabled", true, "sourceName", "CamPiP", "sourceType", "OBS_SOURCE_TYPE_INPUT", "inputKind", "dshow_input"),
+    Map("sceneItemEnabled", true, "sourceName", "SlideScreen", "sourceType", "OBS_SOURCE_TYPE_INPUT", "inputKind", "monitor_capture")
+]
+selAuto := SelectFreezeTargetFromSceneItems(pipItems, "Scene", "Auto")
+selSlides := SelectFreezeTargetFromSceneItems(pipItems, "Scene", "Slides")
+AssertTrue(IsObject(selAuto.target) && selAuto.target.kind = "camera" && IsObject(selSlides.target) && selSlides.target.kind = "slides", "Freeze mode Slides prioritizes display/slides capture over camera PiP (P1-06)")
+
+stClr := MakeMockState()
+stClr.sceneFreezeState := "frozen", stClr.sceneFreezeSource := "Cam1", stClr.sceneFreezeReason := "camera_frozen", stClr.sceneFreezeSinceMs := 5000
+NotifyFreezeMonitorSceneChanged(stClr, cfgSl)
+AssertTrue(stClr.sceneFreezeState = "ok" && stClr.sceneFreezeSource = "", "NotifyFreezeMonitorSceneChanged clears stale freeze alerts (P1-06)")
+stClr.sceneFreezeState := "disconnected", stClr.sceneFreezeSource := "Cam1"
+StopSceneFreezeMonitor(stClr, cfgSl)
+AssertTrue(stClr.sceneFreezeState = "ok" && stClr.sceneFreezeSource = "", "StopSceneFreezeMonitor resets stale freeze alert state (P1-06)")
+
 Gdip.Shutdown()
 FileAppend("SUMMARY: PASS=" pass " FAIL=" fail "`n", "*")
 ExitApp(fail > 0 ? 1 : 0)

@@ -62,10 +62,11 @@ _IsSceneItemTransformCollapsed(item) {
 }
 
 ; Pure selector over OBS GetSceneItemList items: skips hidden items, overlays
-; (text/image/color/browser/audio), and prefers camera > slides > media.
-SelectFreezeTargetFromSceneItems(items, sceneName := "") {
+; (text/image/color/browser/audio), and ranks camera > slides > media (or slides > media > camera in Slides mode).
+SelectFreezeTargetFromSceneItems(items, sceneName := "", mode := "Auto") {
     if !(items is Array)
         return ""
+    preferSlides := (NormalizeFreezeMonitorMode(mode) = "Slides")
     best := ""
     bestRank := 99
     nested := []
@@ -87,7 +88,10 @@ SelectFreezeTargetFromSceneItems(items, sceneName := "") {
         fKind := ClassifyFreezeSourceKind(inKind)
         if (fKind = "" || srcName = "")
             continue
-        rank := (fKind = "camera") ? 1 : ((fKind = "slides") ? 2 : 3)
+        if (preferSlides)
+            rank := (fKind = "slides") ? 1 : ((fKind = "media") ? 2 : 3)
+        else
+            rank := (fKind = "camera") ? 1 : ((fKind = "slides") ? 2 : 3)
         collapsed := _IsSceneItemTransformCollapsed(item)
         if (rank < bestRank) {
             bestRank := rank
@@ -652,7 +656,7 @@ StartSceneFreezeMonitor(cfg, state) {
     return true
 }
 
-StopSceneFreezeMonitor(state) {
+StopSceneFreezeMonitor(state, cfg := "") {
     if (!IsObject(state))
         return
     if (state.HasOwnProp("freezeMonitorTimerFn") && IsObject(state.freezeMonitorTimerFn)) {
@@ -669,11 +673,14 @@ StopSceneFreezeMonitor(state) {
         fst.camFreezeSince := 0
         fst.slidesFreezeSince := 0
     }
+    wasBad := (state.HasOwnProp("sceneFreezeState") && state.sceneFreezeState != "ok")
     state.sceneFreezeState := "ok"
     state.sceneFreezeSource := ""
     state.sceneFreezeReason := ""
     state.sceneFreezeSinceMs := 0
     HideSceneFreezeBanner(state)
+    if (wasBad && IsObject(cfg))
+        _BroadcastSceneFreezeChange(cfg, state)
 }
 
 ShutdownSceneFreezeMonitor(state) {
@@ -682,30 +689,27 @@ ShutdownSceneFreezeMonitor(state) {
         state.freezeMonitorTimerFn := ""
 }
 
-NotifyFreezeMonitorSceneChanged(state) {
+NotifyFreezeMonitorSceneChanged(state, cfg := "") {
     fst := EnsureFreezeState(state)
     if (!IsObject(fst))
         return
     fst.prevObsLuma := ""
-    fst.flatStreak := 0
-    fst.failStreak := 0
-    fst.camFreezeSince := 0
-    fst.slidesFreezeSince := 0
     fst.crawlCtx := ""
     fst.pollInFlight := false
+    _ClearFreezeStateToOk(cfg, state, fst, IsObject(cfg))
 }
 
 _PollSceneFreezeTick(cfg, state, *) {
     if (!IsObject(cfg) || !IsObject(state))
         return
     if (!cfg.HasOwnProp("FreezeMonitorEnabled") || !cfg.FreezeMonitorEnabled || NormalizeFreezeMonitorMode(cfg.FreezeMonitorMode) = "Off") {
-        StopSceneFreezeMonitor(state)
+        StopSceneFreezeMonitor(state, cfg)
         return
     }
     if (!state.HasOwnProp("obsConnected") || !state.obsConnected || !state.HasOwnProp("obsWs") || !IsObject(state.obsWs))
         return
     sc := state.HasOwnProp("currentSceneName") ? Trim(String(state.currentSceneName)) : ""
-    if (sc = "" || sc = "Scene")
+    if (sc = "")
         return
     fst := EnsureFreezeState(state)
     if (fst.pollInFlight && fst.HasOwnProp("_lastPollStart") && (A_TickCount - fst._lastPollStart) < 5000)
@@ -753,7 +757,8 @@ _HandleSceneFreezeObsMessage(cfg, state, reqId, rawMsg) {
         containerName := parts[3]
         ctx.pending -= 1
         if (statusOk && IsObject(rd) && rd.Has("sceneItems") && (rd["sceneItems"] is Array)) {
-            sel := SelectFreezeTargetFromSceneItems(rd["sceneItems"], containerName)
+            monMode := cfg.HasOwnProp("FreezeMonitorMode") ? cfg.FreezeMonitorMode : "Auto"
+            sel := SelectFreezeTargetFromSceneItems(rd["sceneItems"], containerName, monMode)
             if (IsObject(sel)) {
                 if (IsObject(sel.target)) {
                     if (!IsObject(ctx.bestTarget) || sel.target.rank < ctx.bestTarget.rank)
@@ -775,6 +780,7 @@ _HandleSceneFreezeObsMessage(cfg, state, reqId, rawMsg) {
         }
         if (ctx.pending <= 0) {
             if (!IsObject(ctx.bestTarget)) {
+                _ClearFreezeStateToOk(cfg, state, fst, true)
                 fst.pollInFlight := false
                 return true
             }

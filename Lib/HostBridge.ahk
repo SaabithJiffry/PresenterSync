@@ -3025,7 +3025,7 @@ BuildHostPairingUri(cfg, candidateIps := "", bridgePortOverride := 0) {
             nonVirt.Push(part)
     } else if (IsSet(GetLocalNetworkEndpoints)) {
         try {
-            eps := GetLocalNetworkEndpoints(false)
+            eps := GetLocalNetworkEndpoints(true, false)
             if (IsObject(eps) && eps.HasOwnProp("details")) {
                 for ep in eps.details {
                     if (ep.HasOwnProp("isVirtual") && ep.isVirtual)

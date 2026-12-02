@@ -3254,7 +3254,7 @@ CloseStreamDetailsPopover(state) {
         state._streamPopoverHook := ""
     }
     if (state.HasOwnProp("_streamPopoverEscHook") && state._streamPopoverEscHook != "") {
-        try Hotkey("*Escape", state._streamPopoverEscHook, "Off")
+        try Hotkey("~*Escape", state._streamPopoverEscHook, "Off")
         state._streamPopoverEscHook := ""
     }
     if (state.HasOwnProp("_streamPopoverGui") && IsObject(state._streamPopoverGui)) {
@@ -3315,7 +3315,11 @@ ToggleStreamDetailsPopover(cfg, state) {
         CloseStreamDetailsPopover(state)
         return false
     }
-    popW := 248, popH := 124
+    refHwnd := (state.HasOwnProp("StreamGui") && IsObject(state.StreamGui)) ? state.StreamGui.Hwnd : ((state.HasOwnProp("MicGui") && IsObject(state.MicGui)) ? state.MicGui.Hwnd : 0)
+    dpiScale := (IsSet(WindowFit) && WindowFit.HasMethod("_GetDpiScale")) ? WindowFit._GetDpiScale(refHwnd) : (A_ScreenDPI / 96.0)
+    dpiScale := Max(1.0, Float(dpiScale))
+    scPx := (n) => Round(n * dpiScale)
+    popW := scPx(296), popH := scPx(126)
     pos := ComputeHudLayout(state, state.savedX, state.savedY, cfg)
     anchX := pos.streamX, anchY := pos.streamY
     mons := IsSet(CaptureSafety) ? CaptureSafety.GetMonitorWorkAreas() : [{ left: 0, top: 0, right: A_ScreenWidth, bottom: A_ScreenHeight }]
@@ -3326,30 +3330,32 @@ ToggleStreamDetailsPopover(cfg, state) {
             break
         }
     }
-    px := anchX - popW - 10
-    if (px < wa.left + 6)
-        px := anchX + state.baseWidth + 10
-    if (px + popW > wa.right - 6)
-        px := Max(wa.left + 6, Min(anchX, wa.right - popW - 6))
-    py := Max(wa.top + 6, Min(anchY, wa.bottom - popH - 6))
+    padPx := scPx(6), gapPx := scPx(10)
+    px := anchX - popW - gapPx
+    if (px < wa.left + padPx)
+        px := anchX + state.baseWidth + gapPx
+    if (px + popW > wa.right - padPx)
+        px := Max(wa.left + padPx, Min(anchX, wa.right - popW - padPx))
+    py := Max(wa.top + padPx, Min(anchY, wa.bottom - popH - padPx))
 
     pop := Gui("+AlwaysOnTop -Caption +ToolWindow +Border +E0x08000000 -DPIScale", "Stream Health")
     pop.BackColor := "18181B"
-    pop.MarginX := 12
-    pop.MarginY := 10
+    pop.MarginX := scPx(12)
+    pop.MarginY := scPx(10)
     snap := _GetStreamPopoverSnapshot(state)
 
+    mx := scPx(12), lblW := scPx(108), valX := scPx(124), valW := popW - valX - mx, hdrW := popW - (mx * 2)
     pop.SetFont("s9 w700 norm", "Segoe UI")
-    lblHdr := pop.Add("Text", "x12 y10 w224 cE4E4E7", "Streaming Telemetry")
+    lblHdr := pop.Add("Text", Format("x{} y{} w{} cE4E4E7", mx, scPx(10), hdrW), "Streaming Telemetry")
     pop.SetFont("s8.5 w400 norm", "Segoe UI")
-    pop.Add("Text", "x12 y34 w88 c9CA3AF", "Stream Status:")
-    lblStatus := pop.Add("Text", "x104 y34 w132 cF4F4F5", snap.statusTxt)
-    pop.Add("Text", "x12 y56 w88 c9CA3AF", "Live Bitrate:")
-    lblBitrate := pop.Add("Text", "x104 y56 w132 c" snap.healthColor, snap.bitrateTxt " (" snap.healthLabel ")")
-    pop.Add("Text", "x12 y78 w88 c9CA3AF", "Congestion:")
-    lblCong := pop.Add("Text", "x104 y78 w132 cF4F4F5", snap.congestionTxt)
-    pop.Add("Text", "x12 y100 w88 c9CA3AF", "Skipped Frames:")
-    lblSkip := pop.Add("Text", "x104 y100 w132 cF4F4F5", snap.skippedTxt)
+    pop.Add("Text", Format("x{} y{} w{} c9CA3AF", mx, scPx(34), lblW), "Stream Status:")
+    lblStatus := pop.Add("Text", Format("x{} y{} w{} cF4F4F5", valX, scPx(34), valW), snap.statusTxt)
+    pop.Add("Text", Format("x{} y{} w{} c9CA3AF", mx, scPx(56), lblW), "Live Bitrate:")
+    lblBitrate := pop.Add("Text", Format("x{} y{} w{} c{}", valX, scPx(56), valW, snap.healthColor), snap.bitrateTxt " (" snap.healthLabel ")")
+    pop.Add("Text", Format("x{} y{} w{} c9CA3AF", mx, scPx(78), lblW), "Congestion:")
+    lblCong := pop.Add("Text", Format("x{} y{} w{} cF4F4F5", valX, scPx(78), valW), snap.congestionTxt)
+    pop.Add("Text", Format("x{} y{} w{} c9CA3AF", mx, scPx(100), lblW), "Skipped Frames:")
+    lblSkip := pop.Add("Text", Format("x{} y{} w{} cF4F4F5", valX, scPx(100), valW), snap.skippedTxt)
 
     ApplyWindowCaptureAffinity(pop.Hwnd, (!IsObject(cfg) || !cfg.HasOwnProp("ExcludeFromCapture") || cfg.ExcludeFromCapture))
     pop.Show(Format("NoActivate x{} y{} w{} h{}", px, py, popW, popH))
@@ -3374,7 +3380,7 @@ ToggleStreamDetailsPopover(cfg, state) {
     if (!IsSet(g_IsTestMode) || !g_IsTestMode) {
         escFn := (*) => CloseStreamDetailsPopover(state)
         state._streamPopoverEscHook := escFn
-        try Hotkey("*Escape", escFn, "On")
+        try Hotkey("~*Escape", escFn, "On")
     }
     return true
 }
@@ -3659,7 +3665,7 @@ ExecutePrimaryPillGestureAction(cfg, state, pillKey, actionName, gestureKind := 
         return false
     }
     if (act = "OpenSceneMenu") {
-        ShowSceneSwitcherPopup(cfg, state)
+        SetTimer((*) => ShowSceneSwitcherPopup(cfg, state), -1)
         return true
     }
     if (act = "ResetActiveScene") {

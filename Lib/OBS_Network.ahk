@@ -1449,7 +1449,7 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             }
         }
 
-        hasTelemetry := (InStr(plain, '"recSeconds"') || InStr(plain, '"streamDropWarn"') || InStr(plain, '"voiceWhileMuted"') || InStr(plain, '"scenes"') || InStr(plain, '"activeScene"') || InStr(plain, '"osMicMutedDrift"') || InStr(plain, '"slideIndex"') || InStr(plain, '"unreadChatCount"') || InStr(plain, '"recSourceTag"'))
+        hasTelemetry := (InStr(plain, '"recSeconds"') || InStr(plain, '"streamDropWarn"') || InStr(plain, '"voiceWhileMuted"') || InStr(plain, '"scenes"') || InStr(plain, '"activeScene"') || InStr(plain, '"osMicMutedDrift"') || InStr(plain, '"slideIndex"') || InStr(plain, '"unreadChatCount"') || InStr(plain, '"recSourceTag"') || InStr(plain, '"sceneFreezeState"'))
         hasMutedField := (InStr(plain, '"isMuted"') != 0)
         return {
             ok: true,
@@ -1488,7 +1488,11 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             timerRemainingSec: _RelayJsonExtractInt(plain, "timerRemainingSec", 600),
             timerPresetSec: Max(60, _RelayJsonExtractInt(plain, "timerPresetSec", 600)),
             activeScene: _RelayJsonExtractStr(plain, "activeScene"),
-            scenes: _RelayJsonExtractStrArray(plain, "scenes")
+            scenes: _RelayJsonExtractStrArray(plain, "scenes"),
+            sceneFreezeState: ((_sfs := _RelayJsonExtractStr(plain, "sceneFreezeState")) != "" ? _sfs : "ok"),
+            sceneFreezeSource: _RelayJsonExtractStr(plain, "sceneFreezeSource"),
+            sceneFreezeReason: _RelayJsonExtractStr(plain, "sceneFreezeReason"),
+            sceneFreezeSinceMs: Max(0, _RelayJsonExtractInt(plain, "sceneFreezeSinceMs", 0))
         }
     }
 
@@ -2793,7 +2797,7 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
             if (RegExMatch(msg, '"sceneName"\s*:\s*"((?:[^"\\]|\\.)*)"', &matchScene)) {
                 SyncSceneState(cfg, state, UnescapeJsonStr(matchScene[1]))
                 if (IsSet(NotifyFreezeMonitorSceneChanged))
-                    try NotifyFreezeMonitorSceneChanged(state)
+                    try NotifyFreezeMonitorSceneChanged(state, cfg)
             }
         }
         else if (InStr(msg, '"eventType":"CurrentPreviewSceneChanged"') || InStr(msg, '"eventType": "CurrentPreviewSceneChanged"')) {
@@ -3203,9 +3207,14 @@ _CompleteResetActiveSceneCtx(cfg, state, ctx) {
     if (IsObject(cfg) && IsObject(state) && state.HasOwnProp("obsConnected") && state.obsConnected && state.HasOwnProp("obsWs") && IsObject(state.obsWs)) {
         for _, it in ctx.toggleItems
             _SendResetSceneItemEnabled(cfg, state, it.scene, it.id, true)
+        seenDshowOn := Map()
         for _, ds in ctx.dshowItems {
             _SendResetSceneItemEnabled(cfg, state, ds.scene, ds.id, true)
-            SendObsRequest(state.obsWs, "PressInputPropertiesButton", "ResetDshowOn", '{"inputName":"' EscapeJsonStr(ds.name) '","propertyName":"activate"}')
+            dKey := StrLower(ds.name)
+            if (!seenDshowOn.Has(dKey)) {
+                seenDshowOn[dKey] := true
+                SendObsRequest(state.obsWs, "PressInputPropertiesButton", "ResetDshowOn", '{"inputName":"' EscapeJsonStr(ds.name) '","propertyName":"activate"}')
+            }
         }
         state._pendingSceneReenableItems := []
         if (ctx.dshowItems.Length > 0) {
@@ -3251,8 +3260,13 @@ _ExecuteObsSceneResetPhase1(cfg, state, ctx) {
         SendObsRequest(state.obsWs, "TriggerMediaInputAction", "ResetMedia", '{"inputName":"' EscapeJsonStr(mName) '","mediaAction":"OBS_WEBSOCKET_MEDIA_INPUT_ACTION_RESTART"}')
 
     reEnable := []
+    seenDshowOff := Map()
     for _, ds in ctx.dshowItems {
-        SendObsRequest(state.obsWs, "PressInputPropertiesButton", "ResetDshowOff", '{"inputName":"' EscapeJsonStr(ds.name) '","propertyName":"activate"}')
+        dKey := StrLower(ds.name)
+        if (!seenDshowOff.Has(dKey)) {
+            seenDshowOff[dKey] := true
+            SendObsRequest(state.obsWs, "PressInputPropertiesButton", "ResetDshowOff", '{"inputName":"' EscapeJsonStr(ds.name) '","propertyName":"activate"}')
+        }
         _SendResetSceneItemEnabled(cfg, state, ds.scene, ds.id, false)
         reEnable.Push({scene: ds.scene, id: ds.id, kind: "dshow", name: ds.name})
     }
@@ -3311,10 +3325,12 @@ _HandleObsSceneResetMessage(cfg, state, reqId, rawMsg) {
     rd := (IsObject(dObj) && dObj.Has("responseData") && (dObj["responseData"] is Map)) ? dObj["responseData"] : ""
 
     if (SubStr(reqId, 1, 16) = "ResetSceneCrawl:") {
-        ctx.pending -= 1
         rest := SubStr(reqId, 17)
         parts := StrSplit(rest, ":",, 3)
-        if (parts.Length >= 3 && parts[1] = ctx.token && statusOk && IsObject(rd) && rd.Has("sceneItems") && (rd["sceneItems"] is Array)) {
+        if (parts.Length < 3 || parts[1] != ctx.token)
+            return true
+        ctx.pending -= 1
+        if (statusOk && IsObject(rd) && rd.Has("sceneItems") && (rd["sceneItems"] is Array)) {
             depth := IsInteger(parts[2]) ? Integer(parts[2]) : 0
             containerName := parts[3]
             for _, item in rd["sceneItems"] {
@@ -3367,10 +3383,12 @@ _HandleObsSceneResetMessage(cfg, state, reqId, rawMsg) {
             }
         }
     } else if (SubStr(reqId, 1, 16) = "ResetCheckDshow:") {
-        ctx.pending -= 1
         rest := SubStr(reqId, 17)
         parts := StrSplit(rest, ":",, 2)
-        if (parts.Length >= 2 && parts[1] = ctx.token && IsInteger(parts[2])) {
+        if (parts.Length < 2 || parts[1] != ctx.token)
+            return true
+        ctx.pending -= 1
+        if (IsInteger(parts[2])) {
             idx := Integer(parts[2])
             if (idx >= 1 && idx <= ctx.dshowCandidates.Length) {
                 cand := ctx.dshowCandidates[idx]

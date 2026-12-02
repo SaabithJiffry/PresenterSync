@@ -242,5 +242,10 @@ Assert("WS unpair immediately unregisters Web Remote client, token & active coun
 StopHostCompanionBridge()
 try FileDelete(tmpIni)
 
+; P1-08 & P2-01 regressions on Web Remote HTML/JS
+webHtmlP108 := BuildWebRemoteHtml("10.2.0", 4456)
+Assert("Web Remote defines .badge.bad CSS and clears freeze/chat badges on resetToAuth (P1-08)", InStr(webHtmlP108, ".badge.bad{") > 0 && InStr(webHtmlP108, 'qs("freezeBanner")') > 0 && InStr(webHtmlP108, 'qs("chatBadge")') > 0)
+Assert("Web Remote direct OBS scene reset uses 150ms cycle and deduplicates dshow activate with token guard (P1-08/P2-01)", InStr(webHtmlP108, "},150);}") > 0 && !InStr(webHtmlP108, "},600);}") && InStr(webHtmlP108, "seenOff") > 0 && InStr(webHtmlP108, "if(tok!==obsResetCtx.tok)return;") > 0)
+
 FileAppend("PASS=" PassCount " FAIL=" FailCount "`n", "*")
 ExitApp(FailCount > 0 ? 1 : 0)

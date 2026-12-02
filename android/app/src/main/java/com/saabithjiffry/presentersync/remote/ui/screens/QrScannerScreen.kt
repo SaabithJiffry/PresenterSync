@@ -87,6 +87,7 @@ import com.saabithjiffry.presentersync.remote.config.DeepLinkParser
 import com.saabithjiffry.presentersync.remote.network.BridgeHandoffTarget
 import com.saabithjiffry.presentersync.remote.network.BridgeRelayClient
 import com.saabithjiffry.presentersync.remote.config.DeviceProfileMode
+import com.saabithjiffry.presentersync.remote.config.NetworkMode
 import com.saabithjiffry.presentersync.remote.config.ParsedConnectionPayload
 import com.saabithjiffry.presentersync.remote.config.QrImageDecoder
 import com.saabithjiffry.presentersync.remote.config.rememberFormFactor
@@ -161,7 +162,7 @@ fun QrScannerDialog(
                 return@launch
             }
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            if (parsed.requiresRelayPassword) {
+            if (parsed.requiresRelayPassword && parsed.networkMode == NetworkMode.INTERNET) {
                 Toast.makeText(context, "Imported! Enter your Relay Password to connect.", Toast.LENGTH_LONG).show()
             } else {
                 Toast.makeText(context, "Pairing QR imported!", Toast.LENGTH_SHORT).show()
@@ -295,7 +296,7 @@ fun QrScannerDialog(
                                     lifecycleOwner = lifecycleOwner,
                                     onDecoded = { payload ->
                                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        if (payload.requiresRelayPassword) {
+                                        if (payload.requiresRelayPassword && payload.networkMode == NetworkMode.INTERNET) {
                                             Toast.makeText(
                                                 context,
                                                 "QR scanned! Enter Relay Password to connect.",
@@ -456,11 +457,14 @@ private fun CameraQrPreviewBox(
     }
 
     DisposableEffect(lifecycleOwner) {
+        val disposed = java.util.concurrent.atomic.AtomicBoolean(false)
         val future = ProcessCameraProvider.getInstance(context)
         val mainExec = ContextCompat.getMainExecutor(context)
         val listener = Runnable {
+            if (disposed.get()) return@Runnable
             runCatching {
                 val provider = future.get()
+                if (disposed.get()) return@Runnable
                 val selector = when {
                     provider.hasCamera(CameraSelector.DEFAULT_BACK_CAMERA) -> CameraSelector.DEFAULT_BACK_CAMERA
                     provider.hasCamera(CameraSelector.DEFAULT_FRONT_CAMERA) -> CameraSelector.DEFAULT_FRONT_CAMERA
@@ -538,7 +542,10 @@ private fun CameraQrPreviewBox(
         future.addListener(listener, mainExec)
 
         onDispose {
-            runCatching { future.get().unbindAll() }
+            disposed.set(true)
+            if (future.isDone) {
+                runCatching { future.get().unbindAll() }
+            }
             boundCamera = null
             analysisExecutor.shutdownNow()
         }

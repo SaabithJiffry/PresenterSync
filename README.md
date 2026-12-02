@@ -22,10 +22,11 @@
 
 ### 1. Adaptive Floating Mic, 5-Layer HUD & Privacy Capture Exclusion
 * **Adaptive 5-Layer Host Stack (`PresenterSync.exe`):**
-  * **Tier 1:** High-contrast `LIVE` / `MUTED` Mic pill with live **CoreAudio Voice Activity VU Meter**, **Speaking-While-Muted Alert**, short-click OR animated perimeter hold (`600ms`) toggle (`MicGui` on Windows Primary & Windows Remote), crisp **`1.25x` indicator scale** option across all 4 programs, and optional **Timer / `BRB` / `REC` Pill Mini-Badges** (`ShowPillMiniBadges`).
-  * **Tier 2:** Recording status (`REC` / `PAUSED` / `NOT REC`) with **True OBS Recording Elapsed Timer Sync** (`GetRecordStatus` monotonic anchor), short-click Start / Pause / Resume + long-press (`900ms`) Stop with animated perimeter countdown bar (`RecGui`), plus universal UIA **Unread Chat Counter** (`CHAT` / `X NEW`) for Zoom, Microsoft Teams, and Google Meet (with Meet background-tab alert).
-  * **Tier 3:** OBS **Studio Mode** toggle with animated perimeter hold bar (`StudioGui`, `600ms`) + calm, seamless zero-jump scrolling **Active Program Scene** marquee pill (`SceneGui`: left-click triggers native Preview ↔ Program scene transition; right-click opens the floating Scene Switcher popup for direct Live Program switching).
-  * **Tier 4:** Strictly read-only **OBS Live Stream Health** pill (`OFFLINE` / `LIVE` / `RECONNECT` / `DROP WARN` — clicking pops a status tooltip only and never accidentally starts or stops a live broadcast) + **Virtual Camera (`VCAM`)** controls.
+  * **Layer 1 (`MicGui`):** High-contrast `LIVE` / `MUTED` Mic pill with live **CoreAudio Voice Activity VU Meter**, **Speaking-While-Muted Alert**, short-click OR animated perimeter hold (`600ms`) toggle (`MicGui` on Windows Primary & Windows Remote), crisp **`1.25x` indicator scale** option across all 4 programs, and optional **Timer / `BRB` / `REC` Pill Mini-Badges** (`ShowPillMiniBadges`).
+  * **Layer 2 (`Zoom` / Conferencing Tier):** Universal UIA **Unread Chat Counter** (`CHAT` / `X NEW`) for Zoom, Microsoft Teams, and Google Meet (with Meet background-tab alert) paired with `ZoomRecGui` conferencing recording status.
+  * **Layer 3 (`OBS Rec + VCAM`):** Recording status (`REC` / `PAUSED` / `NOT REC`) with **True OBS Recording Elapsed Timer Sync** (`GetRecordStatus` monotonic anchor), short-click Start / Pause / Resume + long-press (`900ms`) Stop with animated perimeter countdown bar (`RecGui`), plus **Virtual Camera (`VCAM`)** controls.
+  * **Layer 4 (`Studio + Scene`):** OBS **Studio Mode** toggle with animated perimeter hold bar (`StudioGui`, `600ms`) + calm, seamless zero-jump scrolling **Active Program Scene** marquee pill (`SceneGui`: left-click triggers native Preview ↔ Program scene transition; right-click opens the floating Scene Switcher popup for direct Live Program switching).
+  * **Layer 5 (`Stream + Bitrate`):** Strictly read-only **OBS Live Stream Health** pill (`OFFLINE` / `LIVE` / `RECONNECT` / `DROP WARN`) + live **Bitrate (`StreamBitrateKbps`)** telemetry pill with expandable health popover.
 * **Reorganized Tray Menus & Capture Keystroke Buttons:** Streamlined Windows System Tray hierarchies across both Primary and Windows Remote, plus 1-click **Capture Keystroke** buttons beside all **43** shortcut inputs in Control Center and settings dialogs (while preserving manual text entry).
 * **Toggleable Secondary Independent Mic Pill (Primary App Only):** Toggle **Show Secondary Mic Pill (Mic-Only)** from the System Tray or Control Center Tab 4 (`HUD & Theme`). Renders **only** the Mic pill layer (`LIVE`/`MUTED`, voice meter, custom colors, breathing pulse), drags and snaps independently into `[SecondaryPosition]`, syncs live mute state with the Primary stack, and stays strictly off Remote companion builds.
 * **Screen-Share Capture Exclusion:** Toggleable `WDA_EXCLUDEFROMCAPTURE` on Windows (`ExcludeFromCapture` / `ExcludeSecondaryFromCapture`) and `FLAG_SECURE` on Android (`hideFromScreenCapture`) keeps floating HUDs and Stage Nudges invisible to OBS Display/Window Capture and screen shares.
@@ -113,7 +114,7 @@ Allow Private Network inbound **TCP `4455`** (if direct OBS), **TCP `4456`** (Ho
 ```text
 PresenterSync/
 ├── PresenterSync.ahk               # Primary Host entrypoint, hotkeys, PowerPoint COM/ControlSend, Tray
-├── PresenterSync_Remote.ahk        # Windows Remote Companion (1-tier Mic HUD, Quick Deck, Bridge/Relay client)
+├── PresenterSync_Remote.ahk        # Windows Remote Companion (Grouped Mic + Scene HUD, Quick Deck, Bridge/Relay client)
 ├── Lib/
 │   ├── GUI_Config.ahk              # Config/profile/theme/state classes, Portable Bundle Export/Import, facade
 │   ├── DiagnosticLogger.ahk        # Persistent Error Log (5 MB rotation, 50 breadcrumbs, secret redaction)
@@ -141,7 +142,7 @@ PresenterSync/
 │       ├── service/                # FloatingHudForegroundService, HapticAlertPlayer, BackgroundMediaClickerController,
 │       │                           # QuickToggleTileService
 │       └── widget/                 # PresenterSyncWidgetProvider (2x1 Home Screen App Widget)
-├── tests/                          # 63 AutoHotkey v2 suites (incl. master suite) +
+├── tests/                          # 62 executed AutoHotkey v2 suites (incl. master suite) + 1 helper +
 │                                   # 14 Python live multi-process E2E & cross-language AES-GCM suites
 └── dist/                           # Portable PresenterSync.exe, PresenterSync_Remote.exe, PresenterSync_Remote.apk
 ```
@@ -150,7 +151,7 @@ PresenterSync/
 
 ## Automated Verification Coverage
 
-* **Windows (AutoHotkey v2):** `63` automated suites including `tests\test_master_suite.ahk` (covering HUD rendering, OBS WS v5, UIA, Bridge, Watchdogs, Timeline, and Diagnostics) plus dedicated `v7.0.1`–`v10.2.0` feature, Protocol v2, RBAC, capture safety, operator console, real-dialog layout, freeze monitor, bridge relay, & static audit suites.
+* **Windows (AutoHotkey v2):** `62` executed automated suites (plus `test_live_socket_client.ahk` helper) including `tests\test_master_suite.ahk` (covering HUD rendering, OBS WS v5, UIA, Bridge, Watchdogs, Timeline, and Diagnostics) plus dedicated `v7.0.1`–`v10.2.0` feature, Protocol v2, RBAC, capture safety, operator console, real-dialog layout, freeze monitor, bridge relay, & static audit suites.
 * **Cross-Process & Cross-Language E2E (Python):** `14` live multi-process suites (`test_host_bridge.py`, `test_multi_remote_e2e.py`, `test_udp_discovery_e2e.py`, `test_windows_self_updater_e2e.py`, `test_v762_cross_lang_crypto.py`, `test_v901_web_remote_js_e2e.py`, `test_v1020_scene_reset_e2e.py`, `test_v1020_web_remote_responsive_pip.py`, and `test_e2e_01`..`06`) verifying Web Remote responsive/Float HUD/live browser UI, Source-level Reset, Crash Failover & Re-Promotion, Sleep/Wake & Rapid Transition Stress, Standalone Cutoff, PTT Mutual Exclusion, CLI `WM_COPYDATA`, Watchdogs, and AES-256-GCM parity.
 * **Android (JVM & Lint):** Full JVM unit test suite (`testDebugUnitTest`), `lintDebug`, and signed release APK verification (`-PrequireReleaseSigning=true`).
 

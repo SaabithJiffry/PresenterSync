@@ -41,7 +41,8 @@ data class UpdateCheckResult(
     val isNightlySelectorMode: Boolean = false,
     val fullTitle: String = "",
     val description: String = "",
-    val statusBadge: String = ""
+    val statusBadge: String = "",
+    val stableApkSha256: String? = null
 )
 
 data class NightlyMetaInfo(
@@ -283,7 +284,8 @@ object AppUpdater {
                 stableVersion = stableVer,
                 nightlyBuilds = allBuilds,
                 selectedNightlySha = build.sha,
-                isNightlySelectorMode = true
+                isNightlySelectorMode = true,
+                stableApkSha256 = stableSha256
             )
         }
 
@@ -314,7 +316,8 @@ object AppUpdater {
                 isNightlySelectorMode = true,
                 fullTitle = build.fullTitle,
                 description = build.description,
-                statusBadge = "Caught Up"
+                statusBadge = "Caught Up",
+                stableApkSha256 = stableSha256
             )
         }
 
@@ -341,7 +344,8 @@ object AppUpdater {
                 isNightlySelectorMode = true,
                 fullTitle = build.fullTitle,
                 description = build.description,
-                statusBadge = "Already Installed"
+                statusBadge = "Already Installed",
+                stableApkSha256 = stableSha256
             )
         }
 
@@ -377,7 +381,8 @@ object AppUpdater {
             isNightlySelectorMode = true,
             fullTitle = build.fullTitle,
             description = build.description,
-            statusBadge = "Available"
+            statusBadge = "Available",
+            stableApkSha256 = stableSha256
         )
     }
 
@@ -458,7 +463,8 @@ object AppUpdater {
                 statusHeadline = "Nightly has caught up to Stable (v$stableVer)",
                 isCaughtUpToStable = true,
                 nightlyCommitSha = commit.shortSha,
-                stableVersion = stableVer
+                stableVersion = stableVer,
+                stableApkSha256 = stableSha256
             )
         }
 
@@ -479,7 +485,8 @@ object AppUpdater {
                 statusHeadline = "Up to date on latest Nightly (v${meta.version} @ ${commit.shortSha})",
                 isNightlyUpToDate = true,
                 nightlyCommitSha = commit.shortSha,
-                stableVersion = stableVer
+                stableVersion = stableVer,
+                stableApkSha256 = stableSha256
             )
         }
 
@@ -496,7 +503,8 @@ object AppUpdater {
             channel = UpdateChannel.NIGHTLY,
             statusHeadline = "Nightly available: v${meta.version} @ ${commit.shortSha}$stableSuffix",
             nightlyCommitSha = commit.shortSha,
-            stableVersion = stableVer
+            stableVersion = stableVer,
+            stableApkSha256 = stableSha256
         )
     }
 

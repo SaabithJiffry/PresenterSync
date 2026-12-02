@@ -14,6 +14,7 @@ import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import com.saabithjiffry.presentersync.remote.config.RemoteConfigStore
 import com.saabithjiffry.presentersync.remote.config.UpdateChannel
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -73,7 +74,14 @@ class ApkSelfInstaller(
     private val httpClient: OkHttpClient
 ) {
     private val appContext = context.applicationContext
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scopeExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        if (throwable !is CancellationException) {
+            _installState.value = UpdateInstallState.Error(
+                throwable.message ?: "Failed to load Nightly build metadata"
+            )
+        }
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + scopeExceptionHandler)
 
     private val _latestCheck = MutableStateFlow<UpdateCheckResult?>(null)
     val latestCheck: StateFlow<UpdateCheckResult?> = _latestCheck.asStateFlow()
@@ -167,38 +175,46 @@ class ApkSelfInstaller(
         if (prev.channel != UpdateChannel.NIGHTLY) return
         scope.launch {
             _installState.value = UpdateInstallState.Checking
-            val resolved = withContext(Dispatchers.IO) {
-                val installedSha = runCatching {
-                    appContext.applicationInfo?.sourceDir?.let { AppUpdater.computeFileSha256(it) }
-                }.getOrNull()
-                val metaResp = AppUpdater.fetchText(httpClient, entry.metaUrl, prev.currentVersion, acceptGithubJson = false)
-                val sumsResp = AppUpdater.fetchText(httpClient, entry.sha256SumsUrl, prev.currentVersion, acceptGithubJson = false)
-                val meta = if (metaResp.ok) AppUpdater.parseNightlyMetaJson(metaResp.body) else null
-                val nightlySha = if (sumsResp.ok) AppUpdater.parseSha256Sums(sumsResp.body, "PresenterSync_Remote.apk") else null
-                val stableStub = prev.stableVersion?.let { sv ->
-                    UpdateCheckResult(
+            try {
+                val resolved = withContext(Dispatchers.IO) {
+                    val installedSha = runCatching {
+                        appContext.applicationInfo?.sourceDir?.let { AppUpdater.computeFileSha256(it) }
+                    }.getOrNull()
+                    val metaResp = AppUpdater.fetchText(httpClient, entry.metaUrl, prev.currentVersion, acceptGithubJson = false)
+                    val sumsResp = AppUpdater.fetchText(httpClient, entry.sha256SumsUrl, prev.currentVersion, acceptGithubJson = false)
+                    val meta = if (metaResp.ok) AppUpdater.parseNightlyMetaJson(metaResp.body) else null
+                    val nightlySha = if (sumsResp.ok) AppUpdater.parseSha256Sums(sumsResp.body, "PresenterSync_Remote.apk") else null
+                    val stableStub = prev.stableVersion?.let { sv ->
+                        UpdateCheckResult(
+                            currentVersion = prev.currentVersion,
+                            latestVersion = sv,
+                            updateAvailable = false,
+                            releaseNotes = "",
+                            releaseHtmlUrl = prev.releaseHtmlUrl,
+                            apkDownloadUrl = null
+                        )
+                    }
+                    AppUpdater.resolveNightlyBuild(
+                        build = entry,
+                        allBuilds = prev.nightlyBuilds.ifEmpty { listOf(entry) },
                         currentVersion = prev.currentVersion,
-                        latestVersion = sv,
-                        updateAvailable = false,
-                        releaseNotes = "",
-                        releaseHtmlUrl = prev.releaseHtmlUrl,
-                        apkDownloadUrl = null
+                        installedApkSha256 = installedSha,
+                        meta = meta,
+                        nightlySha256 = nightlySha,
+                        stableParsed = stableStub,
+                        stableSha256 = prev.stableApkSha256
                     )
                 }
-                AppUpdater.resolveNightlyBuild(
-                    build = entry,
-                    allBuilds = prev.nightlyBuilds.ifEmpty { listOf(entry) },
-                    currentVersion = prev.currentVersion,
-                    installedApkSha256 = installedSha,
-                    meta = meta,
-                    nightlySha256 = nightlySha,
-                    stableParsed = stableStub,
-                    stableSha256 = null
+                _latestCheck.value = resolved
+                if (_installState.value is UpdateInstallState.Checking) {
+                    _installState.value = UpdateInstallState.Idle
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                _installState.value = UpdateInstallState.Error(
+                    t.message ?: "Failed to load Nightly build metadata"
                 )
-            }
-            _latestCheck.value = resolved
-            if (_installState.value is UpdateInstallState.Checking) {
-                _installState.value = UpdateInstallState.Idle
             }
         }
     }

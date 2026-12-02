@@ -171,8 +171,11 @@ class FloatingSceneOverlayManager(
 
     private fun applyOverlaySuppressionState() {
         if (isOverlaySuppressed) {
+            holdTickRunnable?.let { handler.removeCallbacks(it) }
+            holdTickRunnable = null
             dismissQuickMenu()
             activeSceneRecognizer?.onCancel()
+            isTouchActive = false
             sceneView?.visibility = if (suppressedForPodium) View.GONE else View.INVISIBLE
         } else {
             sceneView?.visibility = View.VISIBLE

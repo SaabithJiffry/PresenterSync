@@ -971,8 +971,10 @@ ShowWindowsUpdateAvailableDialog(updRes, cfg := "") {
             selB := builds[idx]
             curSha := GetCurrentBinarySha256()
             assetNm := (activeRes.HasOwnProp("assetName") && activeRes.assetName != "") ? activeRes.assetName : GetDefaultWindowsAssetName()
-            resolved := ResolveNightlyBuildSelection(selB, activeRes.current, curSha, assetNm)
+            stableRef := activeRes.HasOwnProp("_stableParsed") ? activeRes._stableParsed : ""
+            resolved := ResolveNightlyBuildSelection(selB, activeRes.current, curSha, assetNm, stableRef)
             resolved.nightlyBuilds := builds
+            resolved._stableParsed := stableRef
             activeRes := resolved
             lblHeadline.Value := resolved.statusHeadline
             nextNotes := (resolved.HasOwnProp("infoBoxText") && resolved.infoBoxText != "") ? resolved.infoBoxText : resolved.releaseNotes
@@ -1140,6 +1142,7 @@ CheckForUpdates(currentVer := "", mockResponseJson := "", silent := true, target
             selIdx := Integer(mockFixtures.selectedBuildIndex)
         resolved := ResolveNightlyBuildSelection(builds[selIdx], cur, curSha, assetNm, stableParsed, mockFixtures)
         resolved.nightlyBuilds := builds
+        resolved._stableParsed := stableParsed
         if (!silent)
             ShowWindowsUpdateAvailableDialog(resolved, cfg)
         return resolved

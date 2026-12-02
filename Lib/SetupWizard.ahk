@@ -851,8 +851,8 @@ ShowRemoteCompanionInfo(cfg, state := "", *) {
     Theme.RegisterControl(dlg, btnSaveQrPng, "Button", "accent")
     btnSaveQrPng.GetPos(, &hintY, , &hintH)
 
-    picQr := dlg.Add("Picture", "x544 y" qrTop " w176 h176 +0x800000", hQrBmp ? ("HBITMAP:" hQrBmp) : "")
-    qrBottom := Max(qrTop + 176, hintY + hintH)
+    picQr := dlg.Add("Picture", "x544 y" qrTop " w180 h180 +0x800000", hQrBmp ? ("HBITMAP:" hQrBmp) : "")
+    qrBottom := Max(qrTop + 180, hintY + hintH)
 
     dlg.SetFont("s9 w600", Theme.UiFont)
     lblPairedHdr := dlg.Add("Text", "x380 y" (qrBottom + 10) " w340", "Paired Devices (Online / Offline):")

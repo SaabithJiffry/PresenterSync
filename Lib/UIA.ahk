@@ -304,9 +304,14 @@ class UIA {
                 retLen := 0
                 if (DllCall("Advapi32\GetTokenInformation", "Ptr", hTok, "Int", 20, "Ptr", buf, "UInt", 4, "UInt*", &retLen))
                     elevated := (NumGet(buf, 0, "UInt") != 0)
-                DllCall("CloseHandle", "Ptr", hTok)
+                else if (A_LastError == 5)
+                    elevated := true
+            } else if (A_LastError == 5) {
+                elevated := true
             }
         } finally {
+            if (hTok)
+                DllCall("CloseHandle", "Ptr", hTok)
             DllCall("CloseHandle", "Ptr", hProc)
         }
         return elevated

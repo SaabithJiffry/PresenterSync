@@ -622,8 +622,9 @@ class WindowFit {
             ph := Max(8, Round(r.h * dpiScale))
             if (hdwp) {
                 nextDwp := DllCall("user32\DeferWindowPos", "ptr", hdwp, "ptr", item.ctrl.Hwnd, "ptr", 0, "int", px, "int", py, "int", pw, "int", ph, "uint", 0x0014, "ptr")
-                if (nextDwp)
-                    hdwp := nextDwp
+                hdwp := nextDwp
+                if (!hdwp)
+                    DllCall("user32\SetWindowPos", "ptr", item.ctrl.Hwnd, "ptr", 0, "int", px, "int", py, "int", pw, "int", ph, "uint", 0x0014)
             } else {
                 DllCall("user32\SetWindowPos", "ptr", item.ctrl.Hwnd, "ptr", 0, "int", px, "int", py, "int", pw, "int", ph, "uint", 0x0014)
             }

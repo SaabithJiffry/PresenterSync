@@ -522,58 +522,62 @@ class ObsWebSocketClient(
         val readyCtx: RecursiveSceneResetCtx? = synchronized(resetLock) {
             val ctx = activeResetCtx ?: return@synchronized null
             if (reqId.startsWith("ResetSceneCrawl:")) {
-                ctx.pending -= 1
                 val parts = reqId.removePrefix("ResetSceneCrawl:").split(":", limit = 3)
-                if (parts.size >= 3 && parts[0] == ctx.token && resultOk && respData != null) {
-                    val depth = parts[1].toIntOrNull() ?: 0
-                    val containerName = parts[2]
-                    val items = respData.optJSONArray("sceneItems") ?: JSONArray()
-                    for (i in 0 until items.length()) {
-                        val obj = items.optJSONObject(i) ?: continue
-                        if (!obj.optBoolean("sceneItemEnabled", true)) continue
-                        val id = obj.optInt("sceneItemId", -1)
-                        val srcName = obj.optString("sourceName", "").trim()
-                        val srcType = obj.optString("sourceType", "").trim()
-                        val inKind = obj.optString("inputKind", "").trim()
-                        val isGrp = obj.optBoolean("isGroup", false)
-                        if (isGrp && srcName.isNotEmpty()) {
-                            val vk = "grp:${srcName.lowercase()}"
-                            if (depth < 6 && ctx.visited.add(vk)) {
-                                ctx.pending += 1
-                                sendRequest("GetGroupSceneItemList", "ResetSceneCrawl:${ctx.token}:${depth + 1}:$srcName", JSONObject().put("sceneName", srcName))
-                            }
-                        } else if (srcType == "OBS_SOURCE_TYPE_SCENE" && srcName.isNotEmpty()) {
-                            val vk = "scn:${srcName.lowercase()}"
-                            if (depth < 6 && ctx.visited.add(vk)) {
-                                ctx.pending += 1
-                                sendRequest("GetSceneItemList", "ResetSceneCrawl:${ctx.token}:${depth + 1}:$srcName", JSONObject().put("sceneName", srcName))
-                            }
-                        } else if (id >= 0) {
-                            if (isProtectedAudioSource(srcName, inKind, targetMicName)) continue
-                            when (classifyResetKind(inKind)) {
-                                "dshow" -> if (srcName.isNotEmpty()) {
+                if (parts.size >= 3 && parts[0] == ctx.token) {
+                    ctx.pending -= 1
+                    if (resultOk && respData != null) {
+                        val depth = parts[1].toIntOrNull() ?: 0
+                        val containerName = parts[2]
+                        val items = respData.optJSONArray("sceneItems") ?: JSONArray()
+                        for (i in 0 until items.length()) {
+                            val obj = items.optJSONObject(i) ?: continue
+                            if (!obj.optBoolean("sceneItemEnabled", true)) continue
+                            val id = obj.optInt("sceneItemId", -1)
+                            val srcName = obj.optString("sourceName", "").trim()
+                            val srcType = obj.optString("sourceType", "").trim()
+                            val inKind = obj.optString("inputKind", "").trim()
+                            val isGrp = obj.optBoolean("isGroup", false)
+                            if (isGrp && srcName.isNotEmpty()) {
+                                val vk = "grp:${srcName.lowercase()}"
+                                if (depth < 6 && ctx.visited.add(vk)) {
                                     ctx.pending += 1
-                                    val idx = ctx.dshowCandidates.size
-                                    ctx.dshowCandidates.add(ReenableSceneItem(containerName, id, true, srcName))
-                                    sendRequest("GetInputSettings", "ResetCheckDshow:${ctx.token}:$idx", JSONObject().put("inputName", srcName))
+                                    sendRequest("GetGroupSceneItemList", "ResetSceneCrawl:${ctx.token}:${depth + 1}:$srcName", JSONObject().put("sceneName", srcName))
                                 }
-                                "browser" -> if (srcName.isNotEmpty()) ctx.browserInputs.add(srcName)
-                                "media" -> if (srcName.isNotEmpty()) ctx.mediaInputs.add(srcName)
-                                else -> ctx.toggleItems.add(ReenableSceneItem(containerName, id, false, srcName))
+                            } else if (srcType == "OBS_SOURCE_TYPE_SCENE" && srcName.isNotEmpty()) {
+                                val vk = "scn:${srcName.lowercase()}"
+                                if (depth < 6 && ctx.visited.add(vk)) {
+                                    ctx.pending += 1
+                                    sendRequest("GetSceneItemList", "ResetSceneCrawl:${ctx.token}:${depth + 1}:$srcName", JSONObject().put("sceneName", srcName))
+                                }
+                            } else if (id >= 0) {
+                                if (isProtectedAudioSource(srcName, inKind, targetMicName)) continue
+                                when (classifyResetKind(inKind)) {
+                                    "dshow" -> if (srcName.isNotEmpty()) {
+                                        ctx.pending += 1
+                                        val idx = ctx.dshowCandidates.size
+                                        ctx.dshowCandidates.add(ReenableSceneItem(containerName, id, true, srcName))
+                                        sendRequest("GetInputSettings", "ResetCheckDshow:${ctx.token}:$idx", JSONObject().put("inputName", srcName))
+                                    }
+                                    "browser" -> if (srcName.isNotEmpty()) ctx.browserInputs.add(srcName)
+                                    "media" -> if (srcName.isNotEmpty()) ctx.mediaInputs.add(srcName)
+                                    else -> ctx.toggleItems.add(ReenableSceneItem(containerName, id, false, srcName))
+                                }
                             }
                         }
                     }
                 }
             } else if (reqId.startsWith("ResetCheckDshow:")) {
-                ctx.pending -= 1
                 val parts = reqId.removePrefix("ResetCheckDshow:").split(":", limit = 2)
-                val idx = parts.getOrNull(1)?.toIntOrNull()
-                if (parts.getOrNull(0) == ctx.token && idx != null && idx in ctx.dshowCandidates.indices) {
-                    val cand = ctx.dshowCandidates[idx]
-                    val active = if (resultOk && respData != null) {
-                        respData.optJSONObject("inputSettings")?.optBoolean("active", true) ?: true
-                    } else true
-                    if (active) ctx.dshowItems.add(cand)
+                if (parts.getOrNull(0) == ctx.token) {
+                    ctx.pending -= 1
+                    val idx = parts.getOrNull(1)?.toIntOrNull()
+                    if (idx != null && idx in ctx.dshowCandidates.indices) {
+                        val cand = ctx.dshowCandidates[idx]
+                        val active = if (resultOk && respData != null) {
+                            respData.optJSONObject("inputSettings")?.optBoolean("active", true) ?: true
+                        } else true
+                        if (active) ctx.dshowItems.add(cand)
+                    }
                 }
             }
             if (ctx.pending <= 0) {
@@ -607,11 +611,14 @@ class ObsWebSocketClient(
             })
         }
         val reEnable = ArrayList<ReenableSceneItem>(ctx.dshowItems.size + ctx.toggleItems.size)
+        val activatedOffDshow = HashSet<String>()
         for (ds in ctx.dshowItems) {
-            sendRequest("PressInputPropertiesButton", "ResetDshowOff", JSONObject().apply {
-                put("inputName", ds.inputName)
-                put("propertyName", "activate")
-            })
+            if (activatedOffDshow.add(ds.inputName.lowercase())) {
+                sendRequest("PressInputPropertiesButton", "ResetDshowOff", JSONObject().apply {
+                    put("inputName", ds.inputName)
+                    put("propertyName", "activate")
+                })
+            }
             sendRequest("SetSceneItemEnabled", "ResetOff_${ds.sceneItemId}", JSONObject().apply {
                 put("sceneName", ds.sceneName)
                 put("sceneItemId", ds.sceneItemId)
@@ -644,16 +651,19 @@ class ObsWebSocketClient(
                                 put("sceneItemEnabled", true)
                             })
                         }
+                        val activatedOnDshow = HashSet<String>()
                         for (ds in ctx.dshowItems) {
                             sendRequest("SetSceneItemEnabled", "ResetOn_${ds.sceneItemId}", JSONObject().apply {
                                 put("sceneName", ds.sceneName)
                                 put("sceneItemId", ds.sceneItemId)
                                 put("sceneItemEnabled", true)
                             })
-                            sendRequest("PressInputPropertiesButton", "ResetDshowOn", JSONObject().apply {
-                                put("inputName", ds.inputName)
-                                put("propertyName", "activate")
-                            })
+                            if (activatedOnDshow.add(ds.inputName.lowercase())) {
+                                sendRequest("PressInputPropertiesButton", "ResetDshowOn", JSONObject().apply {
+                                    put("inputName", ds.inputName)
+                                    put("propertyName", "activate")
+                                })
+                            }
                         }
                         pendingReenableItems = emptyList()
                         if (ctx.dshowItems.isNotEmpty()) {

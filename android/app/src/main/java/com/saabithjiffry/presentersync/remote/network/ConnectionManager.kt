@@ -2025,6 +2025,10 @@ class ConnectionManager(
 
     fun sendTimerCommand(action: String, durationSec: Int = 0, source: String = "director"): Boolean {
         val st = _uiState.value
+        if (st.connected && st.isTallyOnly) {
+            _events.tryEmit(RemoteEvent.ToastMessage("Read-only Tally-Only role cannot control presenter timer."))
+            return false
+        }
         val bridge = bridgeClient
         if (st.connected && bridge != null && st.usingBridge) {
             return bridge.sendTimerCommand(action, durationSec, source)
