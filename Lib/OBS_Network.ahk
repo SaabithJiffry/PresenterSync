@@ -1345,7 +1345,7 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
         for idx, scName in scArr
             scJson .= (idx > 1 ? "," : "") '"' EscapeJsonStr(scName) '"'
         scJson .= "]"
-        return '{"v":2,"src":"host","cmd":"' EscapeJsonStr(cmd) '","data":"' EscapeJsonStr(dataStr) '","seq":' seqNum ',"ts":' tsNum ',"sid":"' EscapeJsonStr(sidStr) '","auth":"' EscapeJsonStr(auth) '"'
+        return '{"v":2,"src":"host","cmd":"' EscapeJsonStr(cmd) '","data":"' EscapeJsonStr(dataStr) '","seq":' seqNum ',"ts":' tsNum ',"sid":"' EscapeJsonStr(sidStr) '","auth":"' EscapeJsonStr(auth) '","appVersion":"' EscapeJsonStr(IsSet(UIConstants) ? UIConstants.APP_VERSION : "") '"'
             . ',"isMuted":' (isMuted ? "true" : "false")
             . ',"isStandby":' (isStandby ? "true" : "false")
             . ',"recState":' recSt
@@ -1464,6 +1464,7 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             seq: seq,
             ts: ts,
             sid: sid,
+            appVersion: _RelayJsonExtractStr(plain, "appVersion"),
             hasMutedField: hasMutedField,
             isMuted: hasMutedField ? _RelayJsonExtractBool(plain, "isMuted", false) : (data = "1" || StrLower(data) = "true"),
             hasTelemetry: hasTelemetry,
@@ -1509,6 +1510,7 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
         seq: 0,
         ts: 0,
         sid: "",
+        appVersion: "",
         hasMutedField: (pkt.cmd = "state"),
         isMuted: (pkt.data = "1" || StrLower(pkt.data) = "true"),
         hasTelemetry: false,

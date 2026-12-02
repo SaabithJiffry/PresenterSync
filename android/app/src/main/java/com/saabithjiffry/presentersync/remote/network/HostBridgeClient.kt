@@ -48,12 +48,14 @@ data class BridgeTelemetryState(
     val sceneFreezeState: String = "ok",
     val sceneFreezeSource: String = "",
     val sceneFreezeReason: String = "",
-    val sceneFreezeSinceMs: Long = 0L
+    val sceneFreezeSinceMs: Long = 0L,
+    val hostAppVersion: String = ""
 )
 
 interface HostBridgeCallbacks {
     fun onBridgeConnected(hostName: String)
     fun onBridgeRoleAssigned(role: String) {}
+    fun onBridgeHostVersionReceived(hostVersion: String) {}
     fun onBridgeFlashPill(durationMs: Long) {}
     fun onBridgeSessionReset() {}
     fun onBridgeHostUuidReceived(hostUuid: String) {}
@@ -173,6 +175,10 @@ class HostBridgeClient(
                         val hostName = obj.optString("hostName", "Primary Host")
                         val assignedRole = obj.optString("role", "Presenter").trim().ifEmpty { "Presenter" }
                         callbacks.onBridgeRoleAssigned(assignedRole)
+                        val hostVer = obj.optString("appVersion", "").ifBlank { obj.optString("version", "") }.trim()
+                        if (hostVer.isNotEmpty()) {
+                            callbacks.onBridgeHostVersionReceived(hostVer)
+                        }
                         val hostUuid = obj.optString("hostUuid", "").trim()
                         if (hostUuid.isNotEmpty()) {
                             callbacks.onBridgeHostUuidReceived(hostUuid)
@@ -290,7 +296,8 @@ class HostBridgeClient(
                             sceneFreezeState = obj.optString("sceneFreezeState", "ok").ifBlank { "ok" },
                             sceneFreezeSource = obj.optString("sceneFreezeSource", ""),
                             sceneFreezeReason = obj.optString("sceneFreezeReason", ""),
-                            sceneFreezeSinceMs = obj.optLong("sceneFreezeSinceMs", 0L).coerceAtLeast(0L)
+                            sceneFreezeSinceMs = obj.optLong("sceneFreezeSinceMs", 0L).coerceAtLeast(0L),
+                            hostAppVersion = obj.optString("appVersion", "").ifBlank { obj.optString("version", "") }.trim()
                         )
                         callbacks.onMuteStateChanged(muted, mode, mic)
                         callbacks.onTelemetryChanged(telemetry)

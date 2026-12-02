@@ -760,10 +760,13 @@ class HostCompanionBridge {
     static CheckVersionSkew(clientVer, clientProto := 2) {
         if (Integer(clientProto) != HostBridgeConstants.PROTOCOL_VERSION)
             return { skewed: true, reason: "Protocol mismatch (client v" clientProto " vs host v" HostBridgeConstants.PROTOCOL_VERSION ")" }
-        cParts := StrSplit(LTrim(Trim(String(clientVer)), "vV"), ".")
-        hParts := StrSplit(LTrim(Trim(String(UIConstants.APP_VERSION)), "vV"), ".")
-        if (cParts.Length >= 2 && hParts.Length >= 2 && (cParts[1] != hParts[1] || cParts[2] != hParts[2]))
-            return { skewed: true, reason: "App version skew (client " clientVer " vs host " UIConstants.APP_VERSION ")" }
+        hostVer := IsSet(UIConstants) ? UIConstants.APP_VERSION : ""
+        mismatch := IsSet(IsAppVersionMismatch) ? IsAppVersionMismatch(clientVer, hostVer) : (Trim(String(clientVer)) != "" && hostVer != "" && LTrim(Trim(String(clientVer)), "vV") != LTrim(Trim(String(hostVer)), "vV"))
+        if (mismatch) {
+            nCli := IsSet(NormalizeSemVer) ? NormalizeSemVer(clientVer) : Trim(String(clientVer))
+            nHost := IsSet(NormalizeSemVer) ? NormalizeSemVer(hostVer) : Trim(String(hostVer))
+            return { skewed: true, reason: "App version skew (client " nCli " vs host " nHost ")" }
+        }
         return { skewed: false, reason: "" }
     }
 
@@ -2057,6 +2060,12 @@ class HostCompanionBridge {
         skew := HostCompanionBridge.CheckVersionSkew(c.appVersion, c.protocolVersion)
         c.versionSkewWarning := (IsObject(skew) && skew.HasOwnProp("skewed") && skew.skewed && skew.HasOwnProp("reason")) ? skew.reason : ""
         this._QueueWsFrame(c, 0x1, this._BuildAuthOkJson(c))
+        if (IsObject(skew) && skew.HasOwnProp("skewed") && skew.skewed && c.appVersion != "" && IsSet(ShowPrimaryVersionMismatchBanner)) {
+            pId := c.deviceId
+            pName := (c.deviceName != "" ? c.deviceName : c.platform)
+            pVer := c.appVersion
+            SetTimer((*) => ShowPrimaryVersionMismatchBanner(this.cfg, this.state, pId, pName, pVer), -1)
+        }
         if (IsObject(msgObj) && msgObj.Has("clientFallbackState") && (msgObj["clientFallbackState"] is Map))
             this._ReconcileClientFallbackState(c, msgObj["clientFallbackState"])
         this._QueueWsFrame(c, 0x1, this._BuildMuteStateJson())

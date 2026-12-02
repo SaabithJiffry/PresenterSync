@@ -2390,6 +2390,9 @@ class OverlayState {
     sceneHoldProgress := 0.0
     sceneResetInProgress := false
     pendingSceneResetTarget := ""
+    _activeScenePopupMenu := ""
+    _activeVersionMismatchGui := ""
+    _seenVersionMismatchKeys := ""
     sceneFreezeState := "ok"
     sceneFreezeSource := ""
     sceneFreezeReason := ""
@@ -2624,6 +2627,8 @@ class OverlayState {
         }
         if (IsSet(ShutdownSceneFreezeMonitor))
             try ShutdownSceneFreezeMonitor(this)
+        if (IsSet(HidePrimaryVersionMismatchBanner))
+            try HidePrimaryVersionMismatchBanner(this)
         if (IsSet(CancelPillTapTimers))
             try CancelPillTapTimers(this)
         if (IsSet(CloseStreamDetailsPopover))
@@ -3002,6 +3007,42 @@ GetSceneResetDelayMs(cfg := "") {
         ? Integer(cfg.SceneResetDelayMs)
         : UIConstants.DEFAULT_SCENE_RESET_DELAY_MS
     return Max(50, Min(1500, raw))
+}
+
+NormalizeSemVer(verStr) {
+    s := LTrim(Trim(String(verStr)), "vV")
+    if (s = "")
+        return ""
+    s := RegExReplace(s, "[-+].*$", "")
+    parts := StrSplit(s, ".")
+    if (parts.Length == 0 || !IsInteger(Trim(parts[1])))
+        return ""
+    maj := Max(0, Integer(Trim(parts[1])))
+    min := (parts.Length >= 2 && IsInteger(Trim(parts[2]))) ? Max(0, Integer(Trim(parts[2]))) : 0
+    pat := (parts.Length >= 3 && IsInteger(Trim(parts[3]))) ? Max(0, Integer(Trim(parts[3]))) : 0
+    return maj "." min "." pat
+}
+
+CompareNormalizedSemVer(verA, verB) {
+    nA := NormalizeSemVer(verA)
+    nB := NormalizeSemVer(verB)
+    if (nA = "" || nB = "")
+        return 0
+    pA := StrSplit(nA, "."), pB := StrSplit(nB, ".")
+    Loop 3 {
+        aNum := Integer(pA[A_Index]), bNum := Integer(pB[A_Index])
+        if (aNum != bNum)
+            return (aNum < bNum) ? -1 : 1
+    }
+    return 0
+}
+
+IsAppVersionMismatch(verA, verB) {
+    nA := NormalizeSemVer(verA)
+    nB := NormalizeSemVer(verB)
+    if (nA = "" || nB = "")
+        return false
+    return (nA != nB)
 }
 
 GetAllowedPillGestureActions(pillKind) {

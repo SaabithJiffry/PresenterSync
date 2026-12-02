@@ -406,6 +406,21 @@ private fun PodiumTopBar(
                         )
                     }
                 }
+                if (conn.hasVersionMismatch) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = Color(0xFF38BDF8).copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.6f))
+                    ) {
+                        Text(
+                            text = "VER ${conn.normalizedHostVersion}",
+                            color = Color(0xFF38BDF8),
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                        )
+                    }
+                }
             }
             val statusSummary = buildString {
                 append(if (conn.connected) conn.transportName else "Disconnected")

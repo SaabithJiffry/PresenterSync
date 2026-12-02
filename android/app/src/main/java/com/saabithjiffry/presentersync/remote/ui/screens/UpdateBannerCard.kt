@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.saabithjiffry.presentersync.remote.PresenterSyncRemoteApp
 import com.saabithjiffry.presentersync.remote.config.AppConstants
+import com.saabithjiffry.presentersync.remote.network.ConnectionUiState
 import com.saabithjiffry.presentersync.remote.network.UpdateInstallState
 import com.saabithjiffry.presentersync.remote.ui.theme.CompactExplorerButtonPadding
 import com.saabithjiffry.presentersync.remote.ui.theme.ExplorerCard
@@ -136,6 +137,75 @@ fun UpdateReadyInlineBanner(app: PresenterSyncRemoteApp) {
                     ) {
                         Text("Skip v$ver", maxLines = 1, softWrap = false)
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun VersionMismatchInlineBanner(
+    conn: ConnectionUiState,
+    onCheckForUpdates: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    if (!conn.connected || !conn.hasVersionMismatch) return
+
+    ExplorerCard(
+        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+        borderColor = MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f),
+        contentPadding = 12
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(
+                        Icons.Default.SystemUpdate,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Primary v${conn.normalizedHostVersion} ↔ Remote v${AppConstants.APP_VERSION}",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(26.dp)) {
+                    Icon(Icons.Default.Close, contentDescription = "Dismiss version notice", modifier = Modifier.size(16.dp))
+                }
+            }
+            Text(
+                text = "App versions differ. Update recommended for full feature parity.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onCheckForUpdates,
+                    contentPadding = CompactExplorerButtonPadding,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Check for Updates", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = onDismiss,
+                    contentPadding = CompactExplorerButtonPadding
+                ) {
+                    Text("Dismiss", maxLines = 1, softWrap = false)
                 }
             }
         }

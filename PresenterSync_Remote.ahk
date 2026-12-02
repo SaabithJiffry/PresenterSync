@@ -1406,6 +1406,8 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
             RefreshRemoteMicHudAlpha(cfg, state)
             SyncRemoteBreathTimer(cfg, state)
             state.NotifyTrayStatus()
+            if (ev.HasOwnProp("appVersion") && ev.appVersion != "")
+                EvaluateRemoteVersionMismatchPrompt(cfg, state, ev.appVersion)
         } else if (ev.kind = "auth_error") {
             CancelRemoteBridgeHandshakeWatchdog(state)
             reasonLow := StrLower(ev.reason)
@@ -1459,6 +1461,8 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
             }
             SyncRemoteMuteState(cfg, state, ev.isMuted, false)
             SyncRemoteBridgeTelemetry(cfg, state, ev)
+            if (ev.HasOwnProp("appVersion") && ev.appVersion != "")
+                EvaluateRemoteVersionMismatchPrompt(cfg, state, ev.appVersion)
         } else if (ev.kind = "obs_fallback_update") {
             if ((ev.HasOwnProp("hasObsFallback") && ev.hasObsFallback) || (ev.HasOwnProp("hasDirectObsPolicy") && ev.hasDirectObsPolicy))
                 _ApplyRemoteObsFallbackCreds(cfg, ev)
@@ -1535,6 +1539,8 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
             SyncRemoteMuteState(cfg, state, pkt.hasMutedField ? !!pkt.isMuted : (pkt.data = "1" || pkt.data = "true"))
             if (pkt.hasTelemetry)
                 ApplyRemoteRelayTelemetryPacket(cfg, state, pkt)
+            if (pkt.HasOwnProp("appVersion") && pkt.appVersion != "")
+                EvaluateRemoteVersionMismatchPrompt(cfg, state, pkt.appVersion)
         } else if (pkt.cmd = "dir_state") {
             if (pkt.hasMutedField)
                 SyncRemoteMuteState(cfg, state, !!pkt.isMuted)
@@ -1545,6 +1551,8 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
                 if (IsObject(parsedDir))
                     ApplyRemoteRelayTelemetryPacket(cfg, state, parsedDir)
             }
+            if (pkt.HasOwnProp("appVersion") && pkt.appVersion != "")
+                EvaluateRemoteVersionMismatchPrompt(cfg, state, pkt.appVersion)
         } else if (pkt.cmd = "nudge") {
             nSep := InStr(pkt.data, ";")
             nSender := nSep > 0 ? SubStr(pkt.data, 1, nSep - 1) : "Host"
@@ -2538,7 +2546,7 @@ RemoteSceneMarqueeTick(cfg, state) {
     ApplyRemoteSceneAppearance(cfg, state, true)
 }
 
-ShowRemoteSceneSwitcherMenu(cfg, state) {
+ShowRemoteSceneSwitcherMenu(cfg, state, showNow := true) {
     scMenu := Menu()
     curSc := (IsObject(state) && state.HasOwnProp("activeScene")) ? state.activeScene : ""
     if (IsObject(state) && state.HasOwnProp("scenes") && IsObject(state.scenes) && state.scenes.Length > 0) {
@@ -2554,7 +2562,79 @@ ShowRemoteSceneSwitcherMenu(cfg, state) {
     scMenu.Add("Transition (Preview <-> Program)", (*) => SendRemoteTransitionScene(cfg, state))
     scMenu.Add("Reset Active Program Scene", (*) => SendRemoteResetActiveScene(cfg, state))
     scMenu.Add("Hide Active Scene Indicator", ToggleRemoteSceneIndicator.Bind(cfg, state))
-    scMenu.Show()
+    if (IsObject(state))
+        state._activeRemoteScenePopupMenu := scMenu
+    if (showNow && (!IsSet(g_IsTestMode) || !g_IsTestMode))
+        scMenu.Show()
+}
+
+HideRemoteVersionMismatchBanner(state := "", *) {
+    if (!IsObject(state))
+        return
+    if (state.HasOwnProp("_remoteVersionBannerGui") && IsObject(state._remoteVersionBannerGui)) {
+        try state._remoteVersionBannerGui.Destroy()
+        state._remoteVersionBannerGui := ""
+    }
+}
+
+EvaluateRemoteVersionMismatchPrompt(cfg, state, hostVer) {
+    if (!IsObject(state))
+        return false
+    cleanHost := Trim(String(hostVer))
+    if (cleanHost = "")
+        return false
+    state.primaryAppVersion := cleanHost
+    if (!IsSet(IsAppVersionMismatch) || !IsAppVersionMismatch(cleanHost, UIConstants.APP_VERSION)) {
+        HideRemoteVersionMismatchBanner(state)
+        return false
+    }
+    nHost := NormalizeSemVer(cleanHost)
+    nLocal := NormalizeSemVer(UIConstants.APP_VERSION)
+    pairKey := nHost "|" nLocal
+    if (state.HasOwnProp("_dismissedVersionMismatchKey") && state._dismissedVersionMismatchKey = pairKey)
+        return false
+    if (IsSet(g_IsTestMode) && g_IsTestMode)
+        return true
+    if (state.HasOwnProp("_shownVersionMismatchKey") && state._shownVersionMismatchKey = pairKey
+        && state.HasOwnProp("_remoteVersionBannerGui") && IsObject(state._remoteVersionBannerGui))
+        return true
+    HideRemoteVersionMismatchBanner(state)
+    state._shownVersionMismatchKey := pairKey
+    msgTxt := "Primary v" nHost " <-> Remote v" nLocal " — Update recommended for full compatibility."
+    vGui := ""
+    try {
+        vGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PresenterSyncRemoteVersionMismatch")
+        if (IsSet(ApplyWindowCaptureAffinity))
+            ApplyWindowCaptureAffinity(vGui.Hwnd, true)
+        isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
+        vGui.BackColor := isDark ? "1E293B" : "FFFFFF"
+        vGui.MarginX := 14, vGui.MarginY := 10
+        vGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
+        vGui.Add("Text", "xm y8 cF59E0B", "VERSION MISMATCH")
+        vGui.SetFont("s9.5 w400", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
+        vGui.Add("Text", "xm y+3 w430 c" (isDark ? "F8FAFC" : "0F172A"), msgTxt)
+        btnUpd := vGui.Add("Button", "xm y+8 w140 h26", "Check for Updates")
+        btnUpd.OnEvent("Click", (*) => (
+            HideRemoteVersionMismatchBanner(state),
+            IsSet(CheckForUpdates) ? CheckForUpdates(UIConstants.APP_VERSION, "", false, "PresenterSync_Remote.exe", cfg) : false
+        ))
+        btnDis := vGui.Add("Button", "x+8 yp w165 h26", "Dismiss for this session")
+        btnDis.OnEvent("Click", (*) => (
+            state._dismissedVersionMismatchKey := pairKey,
+            HideRemoteVersionMismatchBanner(state)
+        ))
+        vGui.Show("AutoSize NoActivate Hide")
+        vGui.GetPos(, , &gw, &gh)
+        MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
+        vGui.Show("x" (mL + Round(((mR - mL) - gw) / 2)) " y" (mB - gh - 24) " NoActivate")
+        WinSetAlwaysOnTop(1, "ahk_id " vGui.Hwnd)
+        state._remoteVersionBannerGui := vGui
+        return true
+    } catch {
+        if (IsObject(vGui))
+            try vGui.Destroy()
+        return false
+    }
 }
 
 SendRemoteTimerCommand(cfg, state, action, durationSec := 0) {
@@ -3180,12 +3260,12 @@ HandleRemoteHudClick(cfg, state) {
 WM_REMOTE_RBUTTONUP(cfg, state, wParam, lParam, msg, hwnd) {
     if (IsObject(state.SceneGui) && hwnd == state.SceneGui.Hwnd) {
         NotifyRemoteActivity(cfg, state)
-        ShowRemoteSceneSwitcherMenu(cfg, state)
+        SetTimer((*) => ShowRemoteSceneSwitcherMenu(cfg, state), -1)
         return
     }
     if (IsObject(state.MicGui) && hwnd == state.MicGui.Hwnd) {
         NotifyRemoteActivity(cfg, state)
-        A_TrayMenu.Show()
+        SetTimer((*) => A_TrayMenu.Show(), -1)
     }
 }
 

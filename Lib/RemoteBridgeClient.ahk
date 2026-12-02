@@ -1164,6 +1164,8 @@ StopAllRemoteTimers(state) {
         stopped += 1
     if (IsSet(CancelPillTapTimers))
         try CancelPillTapTimers(state)
+    if (IsSet(HideRemoteVersionMismatchBanner))
+        try HideRemoteVersionMismatchBanner(state)
     return stopped
 }
 
@@ -1199,6 +1201,7 @@ ResetRemoteConnectionTelemetry(state, resetFallback := false) {
     state.slideNotes := ""
     state.hostBootId := ""
     state.lastStateSeq := 0
+    state.primaryAppVersion := ""
     state.remoteRole := ""
 }
 
@@ -1388,7 +1391,7 @@ ParseHostBridgeWsEvent(rawText) {
     return {
         kind: t,
         protocolVersion: JsonCodec.GetInt(obj, "protocolVersion", 1),
-        appVersion: JsonCodec.GetStr(obj, "appVersion"),
+        appVersion: (JsonCodec.GetStr(obj, "appVersion") != "" ? JsonCodec.GetStr(obj, "appVersion") : JsonCodec.GetStr(obj, "version")),
         hostBootId: JsonCodec.GetStr(obj, "hostBootId"),
         stateSeq: JsonCodec.GetInt(obj, "stateSeq", 0),
         cmdId: JsonCodec.GetStr(obj, "cmdId"),

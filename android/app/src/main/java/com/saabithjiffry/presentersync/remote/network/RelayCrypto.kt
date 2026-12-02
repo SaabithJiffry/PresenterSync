@@ -44,7 +44,8 @@ data class RelayTelemetryState(
     val sceneFreezeState: String = "ok",
     val sceneFreezeSource: String = "",
     val sceneFreezeReason: String = "",
-    val sceneFreezeSinceMs: Long = 0L
+    val sceneFreezeSinceMs: Long = 0L,
+    val hostAppVersion: String = ""
 )
 
 data class ParsedRelayEnvelope(
@@ -425,7 +426,8 @@ object RelayCrypto {
             val hasTelemetry = obj.has("recSeconds") || obj.has("streamDropWarn") ||
                 obj.has("voiceWhileMuted") || obj.has("scenes") || obj.has("activeScene") ||
                 obj.has("isStandby") || obj.has("recState") ||
-                obj.has("osMicMutedDrift") || obj.has("slideIndex") || obj.has("sceneFreezeState")
+                obj.has("osMicMutedDrift") || obj.has("slideIndex") || obj.has("sceneFreezeState") ||
+                obj.has("appVersion")
             val telemetry = if (hasTelemetry) {
                 val scenesList = mutableListOf<String>()
                 val arr: JSONArray? = obj.optJSONArray("scenes")
@@ -459,7 +461,8 @@ object RelayCrypto {
                     sceneFreezeState = obj.optString("sceneFreezeState", "ok").ifBlank { "ok" },
                     sceneFreezeSource = obj.optString("sceneFreezeSource", ""),
                     sceneFreezeReason = obj.optString("sceneFreezeReason", ""),
-                    sceneFreezeSinceMs = obj.optLong("sceneFreezeSinceMs", 0L).coerceAtLeast(0L)
+                    sceneFreezeSinceMs = obj.optLong("sceneFreezeSinceMs", 0L).coerceAtLeast(0L),
+                    hostAppVersion = obj.optString("appVersion", "").ifBlank { obj.optString("version", "") }.trim()
                 )
             } else if (cmd == "dir_state") {
                 parseDirStatePayload(data)

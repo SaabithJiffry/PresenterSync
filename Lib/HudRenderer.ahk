@@ -3134,13 +3134,91 @@ BuildSceneSwitcherMenu(cfg, state, onSelectFn := "") {
 SelectObsSceneFromPopup(cfg, state, sceneName, *) {
     if (sceneName = "")
         return false
+    if (IsSet(ExecuteHostSwitchScene) && IsObject(state) && state.HasOwnProp("obsConnected") && state.obsConnected) {
+        if (ExecuteHostSwitchScene(cfg, state, sceneName))
+            return true
+    }
     return SwitchObsScene(cfg, state, sceneName)
 }
 
-ShowSceneSwitcherPopup(cfg, state) {
+ShowSceneSwitcherPopup(cfg, state, showNow := true) {
     built := BuildSceneSwitcherMenu(cfg, state, SelectObsSceneFromPopup)
-    built.menu.Show()
+    if (IsObject(state))
+        state._activeScenePopupMenu := built.menu
+    if (showNow && (!IsSet(g_IsTestMode) || !g_IsTestMode))
+        built.menu.Show()
     return built.scenes
+}
+
+RecordVersionMismatchPromptOnce(state, peerId, peerVer, localVer := "") {
+    if (!IsObject(state))
+        return false
+    loc := (localVer != "") ? localVer : (IsSet(UIConstants) ? UIConstants.APP_VERSION : "")
+    nPeer := IsSet(NormalizeSemVer) ? NormalizeSemVer(peerVer) : Trim(String(peerVer))
+    nLoc := IsSet(NormalizeSemVer) ? NormalizeSemVer(loc) : Trim(String(loc))
+    if (nPeer = "" || nLoc = "" || nPeer = nLoc)
+        return false
+    if (!state.HasOwnProp("_seenVersionMismatchKeys") || !(state._seenVersionMismatchKeys is Map))
+        state._seenVersionMismatchKeys := Map()
+    k := Trim(String(peerId)) "|" nPeer "|" nLoc
+    if (state._seenVersionMismatchKeys.Has(k))
+        return false
+    state._seenVersionMismatchKeys[k] := true
+    return true
+}
+
+HidePrimaryVersionMismatchBanner(state := "", *) {
+    if (!IsObject(state))
+        return
+    if (state.HasOwnProp("_activeVersionMismatchGui") && IsObject(state._activeVersionMismatchGui)) {
+        try state._activeVersionMismatchGui.Destroy()
+        state._activeVersionMismatchGui := ""
+    }
+}
+
+ShowPrimaryVersionMismatchBanner(cfg, state, peerId, peerName, peerVer) {
+    if (!IsObject(state))
+        return false
+    if (!RecordVersionMismatchPromptOnce(state, peerId, peerVer))
+        return false
+    if (IsSet(g_IsTestMode) && g_IsTestMode)
+        return true
+    HidePrimaryVersionMismatchBanner(state)
+    nPeer := IsSet(NormalizeSemVer) ? NormalizeSemVer(peerVer) : Trim(String(peerVer))
+    nLoc := IsSet(NormalizeSemVer) ? NormalizeSemVer(UIConstants.APP_VERSION) : UIConstants.APP_VERSION
+    who := (Trim(String(peerName)) != "") ? Trim(String(peerName)) : "Remote companion"
+    msgTxt := who " (v" nPeer ") differs from Primary (v" nLoc "). Update recommended for full compatibility."
+    vGui := ""
+    try {
+        vGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PresenterSyncVersionMismatchBanner")
+        if (IsSet(ApplyWindowCaptureAffinity))
+            ApplyWindowCaptureAffinity(vGui.Hwnd, true)
+        isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
+        vGui.BackColor := isDark ? "1E293B" : "FFFFFF"
+        vGui.MarginX := 14, vGui.MarginY := 10
+        vGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
+        vGui.Add("Text", "xm y8 cF59E0B", "VERSION MISMATCH")
+        vGui.SetFont("s9.5 w400", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
+        vGui.Add("Text", "xm y+3 w430 c" (isDark ? "F8FAFC" : "0F172A"), msgTxt)
+        btnUpd := vGui.Add("Button", "xm y+8 w140 h26", "Check for Updates")
+        btnUpd.OnEvent("Click", (*) => (
+            HidePrimaryVersionMismatchBanner(state),
+            IsSet(CheckForUpdates) ? CheckForUpdates(UIConstants.APP_VERSION, "", false, "PresenterSync.exe", cfg) : false
+        ))
+        btnDis := vGui.Add("Button", "x+8 yp w100 h26", "Dismiss")
+        btnDis.OnEvent("Click", (*) => HidePrimaryVersionMismatchBanner(state))
+        vGui.Show("AutoSize NoActivate Hide")
+        vGui.GetPos(, , &gw, &gh)
+        MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
+        vGui.Show("x" (mL + Round(((mR - mL) - gw) / 2)) " y" (mB - gh - 24) " NoActivate")
+        WinSetAlwaysOnTop(1, "ahk_id " vGui.Hwnd)
+        state._activeVersionMismatchGui := vGui
+        return true
+    } catch {
+        if (IsObject(vGui))
+            try vGui.Destroy()
+        return false
+    }
 }
 
 TryConfirmStopRecording(cfg, state, nowTick := "") {
@@ -3853,10 +3931,10 @@ WM_RBUTTONUP(state, wParam, lParam, msg, hwnd) {
         return
     if (state.HasOwnProp("SceneGui") && IsObject(state.SceneGui) && hwnd == state.SceneGui.Hwnd
         && state.HasOwnProp("hudCfg") && IsObject(state.hudCfg)) {
-        ShowSceneSwitcherPopup(state.hudCfg, state)
+        SetTimer((*) => ShowSceneSwitcherPopup(state.hudCfg, state), -1)
         return
     }
-    A_TrayMenu.Show()
+    SetTimer((*) => A_TrayMenu.Show(), -1)
 }
 
 WM_DPICHANGED(state, wParam, lParam, msg, hwnd) {

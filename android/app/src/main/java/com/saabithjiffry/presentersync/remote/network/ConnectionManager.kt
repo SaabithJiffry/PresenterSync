@@ -114,7 +114,9 @@ data class ConnectionUiState(
     val sceneFreezeState: String = "ok",
     val sceneFreezeSource: String = "",
     val sceneFreezeReason: String = "",
-    val sceneFreezeSinceMs: Long = 0L
+    val sceneFreezeSinceMs: Long = 0L,
+    val hostAppVersion: String = "",
+    val versionMismatchDismissedKey: String = ""
 ) {
     val currentSceneName: String
         get() = activeScene
@@ -150,6 +152,35 @@ data class ConnectionUiState(
 
     val canControlObs: Boolean
         get() = !isTallyOnly
+
+    val normalizedHostVersion: String
+        get() = normalizeSemVer(hostAppVersion)
+
+    val versionMismatchPairKey: String
+        get() {
+            val h = normalizedHostVersion
+            val l = normalizeSemVer(AppConstants.APP_VERSION)
+            return if (h.isNotEmpty() && l.isNotEmpty()) "$h|$l" else ""
+        }
+
+    val hasVersionMismatch: Boolean
+        get() {
+            val h = normalizedHostVersion
+            val l = normalizeSemVer(AppConstants.APP_VERSION)
+            return h.isNotEmpty() && l.isNotEmpty() && h != l && versionMismatchDismissedKey != "$h|$l"
+        }
+
+    companion object {
+        fun normalizeSemVer(raw: String): String {
+            val clean = raw.trim().removePrefix("v").removePrefix("V").substringBefore('-').substringBefore('+')
+            if (clean.isEmpty()) return ""
+            val parts = clean.split('.')
+            val maj = parts.getOrNull(0)?.trim()?.toIntOrNull() ?: return ""
+            val min = parts.getOrNull(1)?.trim()?.toIntOrNull() ?: 0
+            val pat = parts.getOrNull(2)?.trim()?.toIntOrNull() ?: 0
+            return "${maj.coerceAtLeast(0)}.${min.coerceAtLeast(0)}.${pat.coerceAtLeast(0)}"
+        }
+    }
 
     fun formattedRecElapsed(): String {
         val total = recSeconds.coerceAtLeast(0)
@@ -477,6 +508,7 @@ class ConnectionManager(
             sceneFreezeSource = "",
             sceneFreezeReason = "",
             sceneFreezeSinceMs = 0L,
+            hostAppVersion = "",
             isStandby = if (clearSessionTelemetry) false else cur.isStandby,
             standbyScene = if (clearSessionTelemetry) "BRB" else cur.standbyScene,
             timerState = if (clearSessionTelemetry) "stopped" else cur.timerState,
@@ -845,6 +877,13 @@ class ConnectionManager(
                 override fun onBridgeRoleAssigned(role: String) {
                     if (gen != generation.get()) return
                     _uiState.value = _uiState.value.copy(remoteRole = role)
+                }
+
+                override fun onBridgeHostVersionReceived(hostVersion: String) {
+                    if (gen != generation.get()) return
+                    if (hostVersion.isNotBlank()) {
+                        _uiState.value = _uiState.value.copy(hostAppVersion = hostVersion.trim())
+                    }
                 }
 
                 override fun onObsFallbackUpdated(port: Int, targetMic: String, password: String) {
@@ -1272,7 +1311,8 @@ class ConnectionManager(
                             sceneFreezeState = telemetry.sceneFreezeState,
                             sceneFreezeSource = telemetry.sceneFreezeSource,
                             sceneFreezeReason = telemetry.sceneFreezeReason,
-                            sceneFreezeSinceMs = telemetry.sceneFreezeSinceMs
+                            sceneFreezeSinceMs = telemetry.sceneFreezeSinceMs,
+                            hostAppVersion = telemetry.hostAppVersion
                         )
                     )
                 }
@@ -1505,7 +1545,8 @@ class ConnectionManager(
             sceneFreezeState = telemetry.sceneFreezeState,
             sceneFreezeSource = telemetry.sceneFreezeSource,
             sceneFreezeReason = telemetry.sceneFreezeReason,
-            sceneFreezeSinceMs = telemetry.sceneFreezeSinceMs
+            sceneFreezeSinceMs = telemetry.sceneFreezeSinceMs,
+            hostAppVersion = telemetry.hostAppVersion.ifBlank { prev.hostAppVersion }
         )
         if (activeVoiceWarn && !prev.voiceWhileMuted && configStore.current.enableVoiceWhileMutedAlert) {
             _events.tryEmit(RemoteEvent.VoiceWhileMutedAlert)
@@ -1937,6 +1978,14 @@ class ConnectionManager(
             },
             relayAction = { it.sendTransitionScene() }
         )
+
+    fun dismissVersionMismatch() {
+        val cur = _uiState.value
+        val key = cur.versionMismatchPairKey
+        if (key.isNotEmpty()) {
+            _uiState.value = cur.copy(versionMismatchDismissedKey = key)
+        }
+    }
 
     fun sendResetActiveScene(source: String = "hud"): Boolean =
         sendDirectorAction(

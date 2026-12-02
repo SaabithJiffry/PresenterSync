@@ -378,6 +378,14 @@ internal fun RemoteDashboardScreen(
                     }
 
                     UpdateReadyInlineBanner(app = app)
+                    VersionMismatchInlineBanner(
+                        conn = conn,
+                        onCheckForUpdates = {
+                            scope.launch { app.apkSelfInstaller.checkForUpdates(manual = true) }
+                            showAboutDialog = true
+                        },
+                        onDismiss = { app.connectionManager.dismissVersionMismatch() }
+                    )
 
                     if (showSetupWizard) {
                         OnboardingWizardCard(
