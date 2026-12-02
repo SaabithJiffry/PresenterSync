@@ -3449,6 +3449,18 @@ _HandleResetActiveSceneItemList(cfg, state, rawMsg) {
     return true
 }
 
+DispatchResetSceneHotkey(cfg, state) {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    if (A_IsSuspended || (IsSet(Theme) && Theme.SuspendLockCount > 0))
+        return false
+    if (state.HasOwnProp("hotkeysSuspended") && state.hotkeysSuspended)
+        return false
+    if (state.HasOwnProp("kioskLocked") && state.kioskLocked)
+        return false
+    return ExecuteHostResetActiveScene(cfg, state)
+}
+
 ExecuteHostResetActiveScene(cfg, state) {
     if (!IsObject(cfg) || !IsObject(state))
         return false

@@ -377,10 +377,12 @@ ShowHelpWindow(cfg, state := "", *) {
         . "Clicker OBS Transition:`n"
         . "OBS Mute / Rec / Pause:`n"
         . "OBS Transition Fallback:`n"
+        . "Reset Active OBS Source:`n"
         . "Conf Mute / Rec / Pause:`n"
         . "Sector Z Subsystem:"
     normApp := NormalizeConferencingApp(cfg.ConferencingApp)
     activeConfKey := (normApp = "Microsoft Teams" || normApp = "Teams") ? cfg.TeamsMuteHotkey : ((normApp = "Google Meet" || normApp = "Meet") ? cfg.MeetMuteHotkey : cfg.ZoomMuteHotkey)
+    resetHkDisp := (cfg.HasOwnProp("ResetSceneHotkey") && Trim(cfg.ResetSceneHotkey) != "" && StrLower(Trim(cfg.ResetSceneHotkey)) != "none") ? FormatHK(cfg.ResetSceneHotkey) : "Unassigned"
     scCol2 := FormatHK(cfg.PptHotkey) "`n"
         . FormatHK(cfg.WsHotkey) "`n"
         . FormatHK(cfg.ZoomHotkey) "`n"
@@ -391,10 +393,11 @@ ShowHelpWindow(cfg, state := "", *) {
         . FormatHK(cfg.HwTransitionHotkey) (cfg.EnablePointerTransition ? "  (Enabled)" : "  (Disabled)") "`n"
         . FormatHK(cfg.ObsMuteHotkey) "  /  " FormatHK(cfg.ObsRecHotkey) "  /  " FormatHK(cfg.ObsPauseHotkey) "`n"
         . FormatHK(cfg.ObsTransitionHotkey) "`n"
+        . resetHkDisp "`n"
         . FormatHK(activeConfKey) "  /  " FormatHK(cfg.ZoomRecHotkey) "  /  " FormatHK(cfg.ZoomPauseHotkey) "  (" normApp ")`n"
         . "Locked [0 Credits]  (Diagnostic clearance required)"
-    Theme.RegisterControl(helpGui, helpGui.Add("Text", "x30 y122 w200 h206", scCol1), "Text", "tabMuted")
-    Theme.RegisterControl(helpGui, helpGui.Add("Text", "x238 y122 w572 h206", scCol2), "Text", "tabText")
+    Theme.RegisterControl(helpGui, helpGui.Add("Text", "x30 y122 w200 h222", scCol1), "Text", "tabMuted")
+    Theme.RegisterControl(helpGui, helpGui.Add("Text", "x238 y122 w572 h222", scCol2), "Text", "tabText")
 
     shortcutNotes := "HOW SHORTCUTS WORK`r`n"
         . "• Hardware Clicker Mute Button: Works in Full PPT + Mute and Pointer Mute Only modes, protected by a 150ms hardware debounce and automatic pause while any PresenterSync settings window is active.`r`n"
@@ -688,6 +691,11 @@ ChangeAppHotkeysUI(cfg, state := "", *) {
             cfg.RemoteInfoHotkey := (Trim(values["remoteInfo"]) != "") ? Trim(values["remoteInfo"]) : "None"
             cfg.Write("Settings", "RemoteInfoHotkey", cfg.RemoteInfoHotkey)
         }
+        if (values.Has("resetScene")) {
+            rsRaw := Trim(values["resetScene"])
+            cfg.ResetSceneHotkey := (StrLower(rsRaw) = "none") ? "" : rsRaw
+            cfg.Write("Settings", "ResetSceneHotkey", cfg.ResetSceneHotkey)
+        }
         cfg.Write("Settings", "PptHotkey", cfg.PptHotkey)
         cfg.Write("Settings", "WsHotkey", cfg.WsHotkey)
         cfg.Write("Settings", "ZoomHotkey", cfg.ZoomHotkey)
@@ -711,7 +719,9 @@ ChangeAppHotkeysUI(cfg, state := "", *) {
         {type: "Text", opts: "xm y+8 w160 h25 +0x200", text: "Exit PresenterSync:"},
         {type: "Shortcut", id: "exit", opts: "x+10 yp w310 h25", value: cfg.ExitHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Exit PresenterSync"},
         {type: "Text", opts: "xm y+8 w160 h25 +0x200", text: "Remote Setup / QR Info:"},
-        {type: "Shortcut", id: "remoteInfo", opts: "x+10 yp w310 h25", value: cfg.RemoteInfoHotkey, captureTitle: "Capture Remote Setup Shortcut"}
+        {type: "Shortcut", id: "remoteInfo", opts: "x+10 yp w310 h25", value: cfg.RemoteInfoHotkey, captureTitle: "Capture Remote Setup Shortcut"},
+        {type: "Text", opts: "xm y+8 w160 h25 +0x200", text: "Reset Active OBS Source:"},
+        {type: "Shortcut", id: "resetScene", opts: "x+10 yp w310 h25", value: cfg.ResetSceneHotkey, captureTitle: "Capture Reset Active Source"}
     ]
 
     return BuildSettingsWindow("Edit App Shortcuts", elements, SaveAppHk, {
@@ -1977,7 +1987,8 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
             { prop: "IndHotkey", key: "IndHotkey", label: "Show / Hide HUD" },
             { prop: "SuspendHotkey", key: "SuspendHotkey", label: "Suspend All Hotkeys" },
             { prop: "ExitHotkey", key: "ExitHotkey", label: "Exit Application" },
-            { prop: "RemoteInfoHotkey", key: "RemoteInfoHotkey", label: "Remote Setup & QR Info" }
+            { prop: "RemoteInfoHotkey", key: "RemoteInfoHotkey", label: "Remote Setup & QR Info" },
+            { prop: "ResetSceneHotkey", key: "ResetSceneHotkey", label: "Reset Active OBS Source", allowBlank: true }
         ] {
             if vals.HasOwnProp(hkSpec.prop) {
                 rawHk := Trim(String(vals.%hkSpec.prop%))
@@ -1987,7 +1998,8 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
                         invalidKeys.Push({ prop: hkSpec.prop, label: hkSpec.label, value: rawHk })
                     continue
                 }
-                normHk := (rawHk = "" || StrLower(rawHk) = "none") ? "None" : rawHk
+                blankVal := (hkSpec.HasOwnProp("allowBlank") && hkSpec.allowBlank) ? "" : "None"
+                normHk := (rawHk = "" || StrLower(rawHk) = "none") ? blankVal : rawHk
                 cfg.%hkSpec.prop% := normHk
                 cfg.Write("Settings", hkSpec.key, normHk)
             }
@@ -2515,6 +2527,7 @@ ShowControlCenterWindow(cfg, state := "", *) {
     Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y210 w142", "Suspend All Hotkeys:"), "Text", "tabText")
     Theme.RegisterControl(ccGui, ccGui.Add("Text", "x368 y210 w140", "Exit Application:"), "Text", "tabText")
     Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y246 w142", "Remote Setup / QR:"), "Text", "tabText")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x368 y246 w140", "Reset OBS Source:"), "Text", "tabText")
 
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
     edHkPpt := ccGui.Add("Edit", "x176 y134 w100 h26", cfg.PptHotkey)
@@ -2524,7 +2537,8 @@ ShowControlCenterWindow(cfg, state := "", *) {
     edHkSusp := ccGui.Add("Edit", "x176 y206 w100 h26", cfg.SuspendHotkey)
     edHkExit := ccGui.Add("Edit", "x512 y206 w92 h26", cfg.ExitHotkey)
     edHkRemoteInfo := ccGui.Add("Edit", "x176 y242 w100 h26", cfg.RemoteInfoHotkey)
-    for hkEd in [edHkPpt, edHkWs, edHkZoom, edHkInd, edHkSusp, edHkExit, edHkRemoteInfo]
+    edHkResetScene := ccGui.Add("Edit", "x512 y242 w92 h26", cfg.ResetSceneHotkey)
+    for hkEd in [edHkPpt, edHkWs, edHkZoom, edHkInd, edHkSusp, edHkExit, edHkRemoteInfo, edHkResetScene]
         Theme.RegisterControl(ccGui, hkEd, "Edit")
     _AddCCCaptureBtn(ccGui, 280, 134, 72, 26, "Capture", edHkPpt, "Capture Cycle Pointer Mode")
     _AddCCCaptureBtn(ccGui, 608, 134, 72, 26, "Capture", edHkWs, "Capture Toggle OBS Sync")
@@ -2533,6 +2547,7 @@ ShowControlCenterWindow(cfg, state := "", *) {
     _AddCCCaptureBtn(ccGui, 280, 206, 72, 26, "Capture", edHkSusp, "Capture Suspend All Hotkeys")
     _AddCCCaptureBtn(ccGui, 608, 206, 72, 26, "Capture", edHkExit, "Capture Exit Application")
     _AddCCCaptureBtn(ccGui, 280, 242, 72, 26, "Capture", edHkRemoteInfo, "Capture Remote Setup Shortcut")
+    _AddCCCaptureBtn(ccGui, 608, 242, 72, 26, "Capture", edHkResetScene, "Capture Reset Active Source", true)
 
     chkStartup := ccGui.Add("Checkbox", "x32 y286 w380 h24" (cfg.StartWithWindows ? " Checked" : ""), "Start PresenterSync Automatically with Windows (Default: OFF)")
     Theme.RegisterControl(ccGui, chkStartup, "Checkbox", "tabText")
@@ -2683,6 +2698,7 @@ ShowControlCenterWindow(cfg, state := "", *) {
         edHkSusp.Value := cfg.SuspendHotkey
         edHkExit.Value := cfg.ExitHotkey
         edHkRemoteInfo.Value := cfg.RemoteInfoHotkey
+        edHkResetScene.Value := cfg.ResetSceneHotkey
         chkStartup.Value := cfg.StartWithWindows ? 1 : 0
         chkAutoUpd.Value := cfg.AutoCheckUpdates ? 1 : 0
         isNightly := (cfg.HasOwnProp("UpdateChannel") && StrLower(cfg.UpdateChannel) = "nightly")
@@ -2801,6 +2817,7 @@ ShowControlCenterWindow(cfg, state := "", *) {
             SuspendHotkey: edHkSusp.Value,
             ExitHotkey: edHkExit.Value,
             RemoteInfoHotkey: edHkRemoteInfo.Value,
+            ResetSceneHotkey: edHkResetScene.Value,
             StartWithWindows: chkStartup.Value,
             AutoCheckUpdates: chkAutoUpd.Value,
             UpdateChannel: (ddlUpdChannel.Value == 2) ? "Nightly" : "Stable"

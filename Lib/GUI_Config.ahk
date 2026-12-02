@@ -1573,6 +1573,7 @@ class Config {
     ExitHotkey := "!+F12"
     SuspendHotkey := "^!+F12"
     RemoteInfoHotkey := "None"
+    ResetSceneHotkey := ""
     EnableRemoteConnections := true
     IncludeVirtualAdapters := false
     HwMuteHotkey := "b"
@@ -1863,6 +1864,9 @@ class Config {
         this.IndHotkey := this.Read("Settings", "IndHotkey", "^+F12")
         this.ExitHotkey := this.Read("Settings", "ExitHotkey", "!+F12")
         this.RemoteInfoHotkey := this.Read("Settings", "RemoteInfoHotkey", "None")
+        this.ResetSceneHotkey := Trim(this.Read("Settings", "ResetSceneHotkey", ""))
+        if (StrLower(this.ResetSceneHotkey) = "none")
+            this.ResetSceneHotkey := ""
         this.EnableRemoteConnections := this.ReadBool("Settings", "EnableRemoteConnections", true)
         this.IncludeVirtualAdapters := this.ReadBool("Settings", "IncludeVirtualAdapters", false)
         this.SuspendHotkey := this.Read("Settings", "SuspendHotkey", "^!+F12")
@@ -2092,6 +2096,7 @@ class Config {
             { sec: "Settings", key: "EnableRemoteConnections", prop: "EnableRemoteConnections", kind: "bool" },
             { sec: "Settings", key: "IncludeVirtualAdapters", prop: "IncludeVirtualAdapters", kind: "bool" },
             { sec: "Settings", key: "RemoteInfoHotkey", prop: "RemoteInfoHotkey", kind: "str" },
+            { sec: "Settings", key: "ResetSceneHotkey", prop: "ResetSceneHotkey", kind: "str" },
             { sec: "Settings", key: "HwMuteHotkey", prop: "HwMuteHotkey", kind: "str" },
             { sec: "Settings", key: "HwTransitionHotkey", prop: "HwTransitionHotkey", kind: "str" },
             { sec: "Pointer", key: "CatchArrows", prop: "CatchArrows", kind: "bool" },

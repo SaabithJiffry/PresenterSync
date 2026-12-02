@@ -1197,6 +1197,35 @@ ResetRemoteConnectionTelemetry(state, resetFallback := false) {
     state.slideNotes := ""
     state.hostBootId := ""
     state.lastStateSeq := 0
+    state.remoteRole := ""
+}
+
+IsRemoteReadOnlyRole(cfg, state) {
+    if (!IsObject(state))
+        return false
+    activeRole := state.HasOwnProp("remoteRole") ? Trim(String(state.remoteRole)) : ""
+    return (activeRole = "Tally-Only")
+}
+
+DispatchRemoteResetSceneHotkey(cfg, state, resetFn := "") {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    if (A_IsSuspended || (IsSet(Theme) && Theme.SuspendLockCount > 0))
+        return false
+    if (state.HasOwnProp("hotkeysSuspended") && state.hotkeysSuspended)
+        return false
+    if (state.HasOwnProp("kioskLocked") && state.kioskLocked)
+        return false
+    if (IsRemoteReadOnlyRole(cfg, state)) {
+        if (IsSet(ShowCaptureSafeMicroToast) && (!IsSet(g_IsTestMode) || !g_IsTestMode))
+            try ShowCaptureSafeMicroToast("Read-only Tally role cannot reset OBS sources.", 2200)
+        return false
+    }
+    if (IsObject(resetFn))
+        return resetFn.Call(cfg, state)
+    if (state.HasOwnProp("obsSceneResetFn") && IsObject(state.obsSceneResetFn))
+        return (state.obsSceneResetFn.Call() != false)
+    return false
 }
 
 IsRemoteDirectObsReady(cfg, state) {

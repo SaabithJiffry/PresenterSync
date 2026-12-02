@@ -145,6 +145,7 @@ class RemoteConfig {
     RemoteNextSlideKey := ""
     RemotePrevSlideKey := ""
     RemoteTransitionKey := ""
+    ResetSceneHotkey := ""
 
     savedX := "Default"
     savedY := "Default"
@@ -336,6 +337,9 @@ class RemoteConfig {
         this.RemoteNextSlideKey := this.Read("Shortcuts", "RemoteNextSlideKey", "")
         this.RemotePrevSlideKey := this.Read("Shortcuts", "RemotePrevSlideKey", "")
         this.RemoteTransitionKey := this.Read("Shortcuts", "RemoteTransitionKey", "")
+        this.ResetSceneHotkey := Trim(this.Read("Shortcuts", "ResetSceneHotkey", ""))
+        if (StrLower(this.ResetSceneHotkey) = "none")
+            this.ResetSceneHotkey := ""
 
         this.ShowIndicator := this.ReadBool("Appearance", "ShowIndicator", 1)
         rawTheme := StrLower(Trim(this.Read("Appearance", "ThemeMode", "System")))
@@ -2264,6 +2268,14 @@ _HandleRemoteResetSceneItemList(cfg, state, rawMsg) {
 SendRemoteResetActiveScene(cfg, state) {
     if (!IsObject(cfg) || !IsObject(state))
         return false
+    if (IsRemoteReadOnlyRole(cfg, state)) {
+        ShowCaptureSafeMicroToast("Read-only Tally role cannot reset OBS sources.", 2200)
+        return false
+    }
+    if (state.HasOwnProp("obsSceneResetFn") && IsObject(state.obsSceneResetFn)) {
+        res := state.obsSceneResetFn.Call()
+        return (res != false)
+    }
     if (IsRemoteUsingInternetChannel(cfg, state))
         return _SendRemoteRelayAction(cfg, state, "reset_active_scene", "1")
     if (IsRemoteUsingBridgeChannel(cfg, state))
@@ -2613,6 +2625,9 @@ RegisterRemoteAppHotkeys(cfg, state) {
         if (_SetRemoteHotkeyState(hkVal, true, ((a, *) => SendRemoteBridgeDeckCommand(cfg, state, a)).Bind(act), state.remoteDeckHotIfFn))
             state.%stateProp% := hkVal
     }
+    rsVal := cfg.HasOwnProp("ResetSceneHotkey") ? cfg.ResetSceneHotkey : ""
+    if (_SetRemoteHotkeyState(rsVal, true, (*) => DispatchRemoteResetSceneHotkey(cfg, state, SendRemoteResetActiveScene), state.remoteDeckHotIfFn))
+        state.activeRemoteResetSceneHk := rsVal
 }
 
 UnregisterRemoteAppHotkeys(cfg, state) {
@@ -2621,7 +2636,8 @@ UnregisterRemoteAppHotkeys(cfg, state) {
         ["ExitHotkey", "activeExitHk", ""],
         ["RemoteNextSlideKey", "activeRemoteNextSlideHk", "deck"],
         ["RemotePrevSlideKey", "activeRemotePrevSlideHk", "deck"],
-        ["RemoteTransitionKey", "activeRemoteTransitionHk", "deck"]
+        ["RemoteTransitionKey", "activeRemoteTransitionHk", "deck"],
+        ["ResetSceneHotkey", "activeRemoteResetSceneHk", "deck"]
     ] {
         cfgProp := spec[1], stateProp := spec[2], scope := spec[3]
         hkVal := (state.HasOwnProp(stateProp) && state.%stateProp% != "") ? state.%stateProp% : (cfg.HasOwnProp(cfgProp) ? cfg.%cfgProp% : "")
@@ -3742,11 +3758,14 @@ ChangeRemoteAppHotkeysUI(cfg, state, *) {
         cfg.RemoteNextSlideKey := values["nextSlide"]
         cfg.RemotePrevSlideKey := values["prevSlide"]
         cfg.RemoteTransitionKey := values["transition"]
+        rsRaw := Trim(values["resetScene"])
+        cfg.ResetSceneHotkey := (StrLower(rsRaw) = "none") ? "" : rsRaw
         cfg.Write("Shortcuts", "PptHotkey", cfg.PptHotkey)
         cfg.Write("Shortcuts", "ExitHotkey", cfg.ExitHotkey)
         cfg.Write("Shortcuts", "RemoteNextSlideKey", cfg.RemoteNextSlideKey)
         cfg.Write("Shortcuts", "RemotePrevSlideKey", cfg.RemotePrevSlideKey)
         cfg.Write("Shortcuts", "RemoteTransitionKey", cfg.RemoteTransitionKey)
+        cfg.Write("Shortcuts", "ResetSceneHotkey", cfg.ResetSceneHotkey)
         if dlg.HasOwnProp("_releaseState")
             dlg._releaseState.Call()
         dlg.Destroy()
@@ -3765,7 +3784,9 @@ ChangeRemoteAppHotkeysUI(cfg, state, *) {
         {type: "Text", opts: "xm y+8 w190 h25 +0x200", text: "Previous Slide (Optional):"},
         {type: "Shortcut", id: "prevSlide", opts: "x+10 yp w280 h25", value: cfg.RemotePrevSlideKey, captureTitle: "Capture Previous Slide"},
         {type: "Text", opts: "xm y+8 w190 h25 +0x200", text: "OBS Transition (Optional):"},
-        {type: "Shortcut", id: "transition", opts: "x+10 yp w280 h25", value: cfg.RemoteTransitionKey, captureTitle: "Capture Remote OBS Transition"}
+        {type: "Shortcut", id: "transition", opts: "x+10 yp w280 h25", value: cfg.RemoteTransitionKey, captureTitle: "Capture Remote OBS Transition"},
+        {type: "Text", opts: "xm y+8 w190 h25 +0x200", text: "Reset Active OBS Source:"},
+        {type: "Shortcut", id: "resetScene", opts: "x+10 yp w280 h25", value: cfg.ResetSceneHotkey, captureTitle: "Capture Reset Active Source"}
     ]
 
     return BuildSettingsWindow("Edit Remote App Shortcuts", elements, SaveRemoteAppHk, {
@@ -3814,7 +3835,8 @@ BuildRemoteHelpStatusLine(cfg, state) {
         : (IsRemoteUsingBridgeChannel(cfg, state)
             ? ("Host Bridge (" (cfg.SessionPairingCode != "" ? cfg.SessionPairingCode " @ " : "") state.activeHost ")")
             : ((cfg.HostAddress != "" ? cfg.HostAddress : "(Not Set)") ":" cfg.HostPort))
-    scText := "Toggle Mute: " FormatHK(cfg.PptHotkey) "  |  Exit: " FormatHK(cfg.ExitHotkey)
+    rsText := (cfg.HasOwnProp("ResetSceneHotkey") && Trim(cfg.ResetSceneHotkey) != "" && StrLower(Trim(cfg.ResetSceneHotkey)) != "none") ? FormatHK(cfg.ResetSceneHotkey) : "Unassigned"
+    scText := "Toggle Mute: " FormatHK(cfg.PptHotkey) "  |  Reset Source: " rsText "  |  Exit: " FormatHK(cfg.ExitHotkey)
     return "Current Status: " connState "  |  Clicker Key: " clickerText "  |  Host: " hostText "  |  " scText
 }
 

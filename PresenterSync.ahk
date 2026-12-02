@@ -671,6 +671,8 @@ BindSystemHotkeys(cfg, state) {
     }
     _TryRegisterSystemHotkey(cfg.ExitHotkey, (*) => _ConfirmGuardedExitHotkey(cfg))
     _TryRegisterSystemHotkey(cfg.RemoteInfoHotkey, (*) => ShowRemoteCompanionInfo(cfg, state))
+    if (cfg.HasOwnProp("ResetSceneHotkey"))
+        _TryRegisterSystemHotkey(cfg.ResetSceneHotkey, (*) => DispatchResetSceneHotkey(cfg, state))
     ArcadeVault.RegisterGame("snake", "HUD Snake", "!^+s", "Ctrl+Alt+Shift+S", (c, s) => HudSnake.Toggle(c, s), () => HudSnake.Stop())
     ArcadeVault.RegisterGame("asteroids", "Asteroid Blaster", "!^+a", "Ctrl+Alt+Shift+A", (c, s) => GameAsteroids.Toggle(c, s), () => GameAsteroids.Stop())
     ArcadeVault.RegisterGame("brick_breaker", "Brick Breaker", "!^+b", "Ctrl+Alt+Shift+B", (c, s) => GameBrickBreaker.Toggle(c, s), () => GameBrickBreaker.Stop())
