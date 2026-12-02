@@ -102,6 +102,11 @@ class UIConstants {
     static STUDIO_LONG_PRESS_MS := 600
     static REC_STOP_LONG_PRESS_MS := 900
     static STOP_RECORD_CONFIRM_WINDOW_MS := 3000
+    static DEFAULT_SCENE_RESET_DELAY_MS := 150
+    static GESTURE_LONG_PRESS_MS := 600
+    static GESTURE_VERY_LONG_PRESS_MS := 1400
+    static GESTURE_DOUBLE_TAP_MS := 250
+    static CURRENT_GESTURE_CONFIG_VERSION := 2
 
     ; --- Opacity Presets & Corner Constants ---
     static OPACITY_SOLID := 255
@@ -1574,6 +1579,20 @@ class Config {
     SuspendHotkey := "^!+F12"
     RemoteInfoHotkey := "None"
     ResetSceneHotkey := ""
+    SceneResetDelayMs := 150
+    GestureConfigVersion := 0
+    MicSingleTapAction := "ToggleMute"
+    MicDoubleTapAction := "Off"
+    MicLongPressAction := "Off"
+    MicVeryLongPressAction := "Off"
+    RecSingleTapAction := "Off"
+    RecDoubleTapAction := "Off"
+    RecLongPressAction := "PauseResumeRec"
+    RecVeryLongPressAction := "StopRec"
+    SceneSingleTapAction := "Off"
+    SceneDoubleTapAction := "Off"
+    SceneLongPressAction := "TransitionScene"
+    SceneVeryLongPressAction := "ResetActiveScene"
     EnableRemoteConnections := true
     IncludeVirtualAdapters := false
     HwMuteHotkey := "b"
@@ -1912,6 +1931,8 @@ class Config {
         lastUpd := Trim(this.Read("Settings", "LastUpdateCheckEpoch", "0"))
         this.LastUpdateCheckEpoch := IsInteger(lastUpd) ? Integer(lastUpd) : 0
         this.SkippedUpdateVersion := Trim(this.Read("Settings", "SkippedUpdateVersion", ""))
+        this.SceneResetDelayMs := Max(50, Min(1500, this.ReadInt("Settings", "SceneResetDelayMs", UIConstants.DEFAULT_SCENE_RESET_DELAY_MS)))
+        this._LoadOrMigrateGesturePrefs()
 
         this.savedX := this.Read("Position", "X", "Default")
         this.savedY := this.Read("Position", "Y", "Default")
@@ -1922,6 +1943,25 @@ class Config {
                 try IniWrite(ConfigStore.CURRENT_SCHEMA_VERSION, this.ConfigFile, "ConfigMeta", "SchemaVersion")
         }
         this.BackupToFile(true)
+    }
+
+    _LoadOrMigrateGesturePrefs() {
+        ver := this.ReadInt("Gestures", "GestureConfigVersion", 0)
+        defs := GetDefaultPillGestures("primary")
+        if (ver < UIConstants.CURRENT_GESTURE_CONFIG_VERSION) {
+            this.GestureConfigVersion := UIConstants.CURRENT_GESTURE_CONFIG_VERSION
+            this.Write("Gestures", "GestureConfigVersion", this.GestureConfigVersion)
+            for k, defVal in defs {
+                this.%k% := defVal
+                this.Write("Gestures", k, defVal)
+            }
+            return
+        }
+        this.GestureConfigVersion := ver
+        for k, defVal in defs {
+            kind := InStr(k, "Mic") = 1 ? "mic" : (InStr(k, "Rec") = 1 ? "rec" : "scene")
+            this.%k% := NormalizePillGestureAction(kind, this.Read("Gestures", k, defVal), defVal)
+        }
     }
 
     ResetAppearance() {
@@ -2097,6 +2137,20 @@ class Config {
             { sec: "Settings", key: "IncludeVirtualAdapters", prop: "IncludeVirtualAdapters", kind: "bool" },
             { sec: "Settings", key: "RemoteInfoHotkey", prop: "RemoteInfoHotkey", kind: "str" },
             { sec: "Settings", key: "ResetSceneHotkey", prop: "ResetSceneHotkey", kind: "str" },
+            { sec: "Settings", key: "SceneResetDelayMs", prop: "SceneResetDelayMs", kind: "int" },
+            { sec: "Gestures", key: "GestureConfigVersion", prop: "GestureConfigVersion", kind: "int" },
+            { sec: "Gestures", key: "MicSingleTapAction", prop: "MicSingleTapAction", kind: "str" },
+            { sec: "Gestures", key: "MicDoubleTapAction", prop: "MicDoubleTapAction", kind: "str" },
+            { sec: "Gestures", key: "MicLongPressAction", prop: "MicLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "MicVeryLongPressAction", prop: "MicVeryLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "RecSingleTapAction", prop: "RecSingleTapAction", kind: "str" },
+            { sec: "Gestures", key: "RecDoubleTapAction", prop: "RecDoubleTapAction", kind: "str" },
+            { sec: "Gestures", key: "RecLongPressAction", prop: "RecLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "RecVeryLongPressAction", prop: "RecVeryLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "SceneSingleTapAction", prop: "SceneSingleTapAction", kind: "str" },
+            { sec: "Gestures", key: "SceneDoubleTapAction", prop: "SceneDoubleTapAction", kind: "str" },
+            { sec: "Gestures", key: "SceneLongPressAction", prop: "SceneLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "SceneVeryLongPressAction", prop: "SceneVeryLongPressAction", kind: "str" },
             { sec: "Settings", key: "HwMuteHotkey", prop: "HwMuteHotkey", kind: "str" },
             { sec: "Settings", key: "HwTransitionHotkey", prop: "HwTransitionHotkey", kind: "str" },
             { sec: "Pointer", key: "CatchArrows", prop: "CatchArrows", kind: "bool" },
@@ -2501,6 +2555,12 @@ class OverlayState {
         this.secondaryMicHoldProgress := 0.0
         this.recHoldProgress := 0.0
         this.studioHoldProgress := 0.0
+        this.sceneHoldProgress := 0.0
+        this.micHoldStage := 0
+        this.secondaryMicHoldStage := 0
+        this.recHoldStage := 0
+        this.sceneHoldStage := 0
+        this._pillTapTimers := Map()
         this.sceneMarqueeLastTick := 0
         this.breathDir := cfg.AggressivePulse ? -UIConstants.PULSE_STEP_AGGRESSIVE : -UIConstants.PULSE_STEP_NORMAL
 
@@ -2543,6 +2603,8 @@ class OverlayState {
                 stopped += 1
             }
         }
+        if (IsSet(CancelPillTapTimers))
+            try CancelPillTapTimers(this)
         if (IsSet(CloseStreamDetailsPopover))
             try CloseStreamDetailsPopover(this)
         return stopped
@@ -2912,6 +2974,113 @@ OpenSetClearKioskPinDialog(cfg, state := "", modalTestFn := "") {
     if (IsSet(ShowCaptureSafeMicroToast))
         try ShowCaptureSafeMicroToast(newPin = "" ? "Kiosk PIN cleared — Settings unlocked" : "Kiosk PIN saved (Settings locked)", 2500)
     return true
+}
+
+GetSceneResetDelayMs(cfg := "") {
+    raw := (IsObject(cfg) && cfg.HasOwnProp("SceneResetDelayMs") && IsInteger(cfg.SceneResetDelayMs))
+        ? Integer(cfg.SceneResetDelayMs)
+        : UIConstants.DEFAULT_SCENE_RESET_DELAY_MS
+    return Max(50, Min(1500, raw))
+}
+
+GetAllowedPillGestureActions(pillKind) {
+    pk := StrLower(Trim(String(pillKind)))
+    if (pk = "mic")
+        return ["Off", "ToggleMute", "MuteOnly", "UnmuteOnly", "ResetActiveScene"]
+    if (pk = "rec")
+        return ["Off", "StartRec", "PauseResumeRec", "StopRec", "ToggleRec"]
+    return ["Off", "TransitionScene", "OpenSceneMenu", "ResetActiveScene"]
+}
+
+GetPillGestureDisplayLabel(actionId) {
+    static labels := Map(
+        "Off", "Off (Ignore)",
+        "ToggleMute", "Toggle Mute",
+        "MuteOnly", "Mute Mic Only",
+        "UnmuteOnly", "Unmute Mic Only",
+        "StartRec", "Start Recording",
+        "PauseResumeRec", "Pause / Resume Rec (Active Only)",
+        "StopRec", "Stop Recording",
+        "ToggleRec", "Start / Pause Recording",
+        "TransitionScene", "Transition Scene",
+        "OpenSceneMenu", "Open Scene Switcher",
+        "ResetActiveScene", "Reset Active OBS Source"
+    )
+    return labels.Has(actionId) ? labels[actionId] : actionId
+}
+
+NormalizePillGestureAction(pillKind, rawVal, defaultVal := "Off") {
+    clean := StrLower(Trim(String(rawVal)))
+    if (clean = "" || clean = "none" || clean = "off" || clean = "ignore")
+        return "Off"
+    for _, act in GetAllowedPillGestureActions(pillKind) {
+        if (StrLower(act) = clean)
+            return act
+    }
+    return defaultVal
+}
+
+GetDefaultPillGestures(surface := "primary") {
+    surf := StrLower(Trim(String(surface)))
+    if (surf = "remote") {
+        return Map(
+            "MicSingleTapAction", "Off", "MicDoubleTapAction", "Off", "MicLongPressAction", "Off", "MicVeryLongPressAction", "Off",
+            "RecSingleTapAction", "Off", "RecDoubleTapAction", "Off", "RecLongPressAction", "Off", "RecVeryLongPressAction", "Off",
+            "SceneSingleTapAction", "Off", "SceneDoubleTapAction", "Off", "SceneLongPressAction", "Off", "SceneVeryLongPressAction", "Off"
+        )
+    }
+    return Map(
+        "MicSingleTapAction", "ToggleMute", "MicDoubleTapAction", "Off", "MicLongPressAction", "Off", "MicVeryLongPressAction", "Off",
+        "RecSingleTapAction", "Off", "RecDoubleTapAction", "Off", "RecLongPressAction", "PauseResumeRec", "RecVeryLongPressAction", "StopRec",
+        "SceneSingleTapAction", "Off", "SceneDoubleTapAction", "Off", "SceneLongPressAction", "TransitionScene", "SceneVeryLongPressAction", "ResetActiveScene"
+    )
+}
+
+ResolvePillGestureMapping(cfg, pillKind, surface := "primary") {
+    pk := StrLower(Trim(String(pillKind)))
+    pref := (pk = "mic") ? "Mic" : ((pk = "rec") ? "Rec" : "Scene")
+    defs := GetDefaultPillGestures(surface)
+    sDef := defs[pref "SingleTapAction"], dDef := defs[pref "DoubleTapAction"]
+    lDef := defs[pref "LongPressAction"], vlDef := defs[pref "VeryLongPressAction"]
+    return {
+        single: (IsObject(cfg) && cfg.HasOwnProp(pref "SingleTapAction")) ? NormalizePillGestureAction(pk, cfg.%pref "SingleTapAction"%, sDef) : sDef,
+        double: (IsObject(cfg) && cfg.HasOwnProp(pref "DoubleTapAction")) ? NormalizePillGestureAction(pk, cfg.%pref "DoubleTapAction"%, dDef) : dDef,
+        long: (IsObject(cfg) && cfg.HasOwnProp(pref "LongPressAction")) ? NormalizePillGestureAction(pk, cfg.%pref "LongPressAction"%, lDef) : lDef,
+        veryLong: (IsObject(cfg) && cfg.HasOwnProp(pref "VeryLongPressAction")) ? NormalizePillGestureAction(pk, cfg.%pref "VeryLongPressAction"%, vlDef) : vlDef
+    }
+}
+
+ResolvePillGestureAction(cfg, pillKind, gestureKind, surface := "primary") {
+    m := ResolvePillGestureMapping(cfg, pillKind, surface)
+    gk := StrLower(Trim(String(gestureKind)))
+    if (gk = "single" || gk = "singletap" || gk = "tap")
+        return m.single
+    if (gk = "double" || gk = "doubletap")
+        return m.double
+    if (gk = "long" || gk = "longpress")
+        return m.long
+    if (gk = "verylong" || gk = "very_long" || gk = "verylongpress")
+        return m.veryLong
+    return "Off"
+}
+
+CancelPillTapTimers(state, pillKey := "") {
+    if (!IsObject(state) || !state.HasOwnProp("_pillTapTimers") || !(state._pillTapTimers is Map))
+        return
+    if (pillKey != "") {
+        if (state._pillTapTimers.Has(pillKey)) {
+            ent := state._pillTapTimers[pillKey]
+            if (IsObject(ent) && ent.HasOwnProp("timerFn") && IsObject(ent.timerFn))
+                try SetTimer(ent.timerFn, 0)
+            state._pillTapTimers.Delete(pillKey)
+        }
+        return
+    }
+    for _, ent in state._pillTapTimers {
+        if (IsObject(ent) && ent.HasOwnProp("timerFn") && IsObject(ent.timerFn))
+            try SetTimer(ent.timerFn, 0)
+    }
+    state._pillTapTimers.Clear()
 }
 #Include "%A_LineFile%\..\CaptureSafety.ahk"
 #Include "%A_LineFile%\..\HudRenderer.ahk"

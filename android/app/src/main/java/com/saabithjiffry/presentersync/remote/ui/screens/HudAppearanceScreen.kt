@@ -65,6 +65,8 @@ import com.saabithjiffry.presentersync.remote.config.ResolvedFormFactor
 import com.saabithjiffry.presentersync.remote.config.ThemeMode
 import com.saabithjiffry.presentersync.remote.config.rememberFormFactor
 import com.saabithjiffry.presentersync.remote.input.BubbleGestureAction
+import com.saabithjiffry.presentersync.remote.input.RecordGestureAction
+import com.saabithjiffry.presentersync.remote.input.SceneGestureAction
 import com.saabithjiffry.presentersync.remote.network.ConnStatus
 import com.saabithjiffry.presentersync.remote.network.ConnectionUiState
 import com.saabithjiffry.presentersync.remote.ui.overlay.MicPillCanvasView
@@ -681,6 +683,96 @@ private fun FloatingBubbleGesturesCard(
                 enabled = cfg.enableHudClickActions,
                 onSelectMs = { ms -> configStore.update { it.copy(veryLongPressDurationMs = ms) } }
             )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text(
+                text = "OBS Scene Pill Gestures (Drag always cancels hold)",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            GenericGestureSlotRow(
+                title = "Scene Single Tap",
+                subtitle = "Keep Off by default to avoid unintended transitions",
+                currentAction = cfg.sceneSingleTapAction,
+                options = SceneGestureAction.entries,
+                labelOf = { it.label },
+                descOf = { it.shortDesc },
+                enabled = cfg.enableHudClickActions,
+                isTightWidth = formFactor.isTightWidth,
+                onSelect = { act -> configStore.update { it.copy(sceneSingleTapAction = act) } }
+            )
+            GenericGestureSlotRow(
+                title = "Scene Double Tap",
+                subtitle = "Quick double tap on the OBS Scene pill",
+                currentAction = cfg.sceneDoubleTapAction,
+                options = SceneGestureAction.entries,
+                labelOf = { it.label },
+                descOf = { it.shortDesc },
+                enabled = cfg.enableHudClickActions,
+                isTightWidth = formFactor.isTightWidth,
+                onSelect = { act -> configStore.update { it.copy(sceneDoubleTapAction = act) } }
+            )
+            GenericGestureSlotRow(
+                title = "Scene Long Press (${cfg.longPressDurationMs} ms)",
+                subtitle = "Stage 1 amber ring action on release",
+                currentAction = cfg.sceneLongPressAction,
+                options = SceneGestureAction.entries,
+                labelOf = { it.label },
+                descOf = { it.shortDesc },
+                enabled = cfg.enableHudClickActions,
+                isTightWidth = formFactor.isTightWidth,
+                onSelect = { act -> configStore.update { it.copy(sceneLongPressAction = act) } }
+            )
+            GenericGestureSlotRow(
+                title = "Scene Very Long Press (${cfg.veryLongPressDurationMs} ms)",
+                subtitle = "Stage 2 cyan ring destructive/reset action",
+                currentAction = cfg.sceneVeryLongPressAction,
+                options = SceneGestureAction.entries,
+                labelOf = { it.label },
+                descOf = { it.shortDesc },
+                enabled = cfg.enableHudClickActions,
+                isTightWidth = formFactor.isTightWidth,
+                onSelect = { act -> configStore.update { it.copy(sceneVeryLongPressAction = act) } }
+            )
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text(
+                text = "OBS Recording Gestures & Source Reset Delay",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            GenericGestureSlotRow(
+                title = "Recording Long Press (${cfg.longPressDurationMs} ms)",
+                subtitle = "Pause/Resume safely ignores when OBS is not recording",
+                currentAction = cfg.recLongPressAction,
+                options = RecordGestureAction.entries,
+                labelOf = { it.label },
+                descOf = { it.shortDesc },
+                enabled = cfg.enableHudClickActions,
+                isTightWidth = formFactor.isTightWidth,
+                onSelect = { act -> configStore.update { it.copy(recLongPressAction = act) } }
+            )
+            GenericGestureSlotRow(
+                title = "Recording Very Long Press (${cfg.veryLongPressDurationMs} ms)",
+                subtitle = "Keep destructive Stop behind Very Long Press",
+                currentAction = cfg.recVeryLongPressAction,
+                options = RecordGestureAction.entries,
+                labelOf = { it.label },
+                descOf = { it.shortDesc },
+                enabled = cfg.enableHudClickActions,
+                isTightWidth = formFactor.isTightWidth,
+                onSelect = { act -> configStore.update { it.copy(recVeryLongPressAction = act) } }
+            )
+            HoldDurationSliderSection(
+                labelPrefix = "OBS Source Reset Delay",
+                valueMs = cfg.sceneResetDelayMs.coerceIn(50, 1500),
+                minMs = 50,
+                maxMs = 1500,
+                stepMs = 50,
+                presets = listOf(100, 150, 300, 600),
+                enabled = true,
+                onSelectMs = { ms -> configStore.update { it.copy(sceneResetDelayMs = ms) } }
+            )
         }
     }
 }
@@ -913,11 +1005,36 @@ private fun BubbleGestureSlotRow(
     isTightWidth: Boolean,
     onSelect: (BubbleGestureAction) -> Unit
 ) {
+    GenericGestureSlotRow(
+        title = title,
+        subtitle = subtitle,
+        currentAction = currentAction,
+        options = BubbleGestureAction.entries,
+        labelOf = { it.label },
+        descOf = { it.shortDesc },
+        enabled = enabled,
+        isTightWidth = isTightWidth,
+        onSelect = onSelect
+    )
+}
+
+@Composable
+private fun <A> GenericGestureSlotRow(
+    title: String,
+    subtitle: String,
+    currentAction: A,
+    options: List<A>,
+    labelOf: (A) -> String,
+    descOf: (A) -> String,
+    enabled: Boolean,
+    isTightWidth: Boolean,
+    onSelect: (A) -> Unit
+) {
     var expanded by remember { mutableStateOf(false) }
 
     ResponsiveExplorerActionRow(
         title = title,
-        subtitle = "$subtitle\nCurrent: ${currentAction.label}",
+        subtitle = "$subtitle\nCurrent: ${labelOf(currentAction)}",
         subtitleColor = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         isTightWidth = isTightWidth
     ) {
@@ -928,7 +1045,7 @@ private fun BubbleGestureSlotRow(
                 contentPadding = CompactExplorerButtonPadding
             ) {
                 Text(
-                    text = currentAction.label,
+                    text = labelOf(currentAction),
                     maxLines = 1,
                     softWrap = false,
                     overflow = TextOverflow.Ellipsis
@@ -940,13 +1057,13 @@ private fun BubbleGestureSlotRow(
                 expanded = expanded,
                 onDismissRequest = { expanded = false }
             ) {
-                BubbleGestureAction.entries.forEach { act ->
+                options.forEach { act ->
                     DropdownMenuItem(
                         text = {
                             Column {
-                                Text(act.label, fontWeight = if (act == currentAction) FontWeight.Bold else FontWeight.Normal)
+                                Text(labelOf(act), fontWeight = if (act == currentAction) FontWeight.Bold else FontWeight.Normal)
                                 Text(
-                                    act.shortDesc,
+                                    descOf(act),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

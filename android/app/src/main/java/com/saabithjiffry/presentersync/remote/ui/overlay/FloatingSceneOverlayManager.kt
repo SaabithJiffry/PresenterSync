@@ -28,7 +28,9 @@ import com.saabithjiffry.presentersync.remote.config.RemoteConfig
 import com.saabithjiffry.presentersync.remote.config.RemoteConfigStore
 import com.saabithjiffry.presentersync.remote.config.ThemeMode
 import com.saabithjiffry.presentersync.remote.input.BubbleHoldStage
+import com.saabithjiffry.presentersync.remote.input.FourStageGestureRecognizer
 import com.saabithjiffry.presentersync.remote.input.GestureScheduler
+import com.saabithjiffry.presentersync.remote.input.SceneGestureAction
 import com.saabithjiffry.presentersync.remote.network.ConnectionManager
 import com.saabithjiffry.presentersync.remote.network.ConnectionUiState
 import com.saabithjiffry.presentersync.remote.ui.screens.MainActivity
@@ -152,7 +154,7 @@ class FloatingSceneOverlayManager(
 
     private var currentConfig: RemoteConfig = configStore.current
     private var currentConn: ConnectionUiState = connectionManager.uiState.value
-    private var activeHoldController: ScenePillHoldController? = null
+    private var activeSceneRecognizer: FourStageGestureRecognizer<SceneGestureAction>? = null
     private var holdTickRunnable: Runnable? = null
 
     fun setHiddenForEasterEgg(hidden: Boolean) {
@@ -170,7 +172,7 @@ class FloatingSceneOverlayManager(
     private fun applyOverlaySuppressionState() {
         if (isOverlaySuppressed) {
             dismissQuickMenu()
-            activeHoldController?.onCancel()
+            activeSceneRecognizer?.onCancel()
             sceneView?.visibility = if (suppressedForPodium) View.GONE else View.INVISIBLE
         } else {
             sceneView?.visibility = View.VISIBLE
@@ -227,8 +229,8 @@ class FloatingSceneOverlayManager(
     fun hide() {
         holdTickRunnable?.let { handler.removeCallbacks(it) }
         holdTickRunnable = null
-        activeHoldController?.onCancel()
-        activeHoldController = null
+        activeSceneRecognizer?.onCancel()
+        activeSceneRecognizer = null
         isTouchActive = false
         isDragging = false
         dismissQuickMenu()
@@ -386,28 +388,19 @@ class FloatingSceneOverlayManager(
             view.setHoldVisualState(BubbleHoldStage.IDLE, 0f)
         }
 
-        val holdCtrl = ScenePillHoldController(
+        val recognizer = createScenePillGestureRecognizer(
+            context = context,
             scheduler = scheduler,
-            onTapTransition = {
-                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                connectionManager.sendTransitionScene("scene_hud")
-            },
-            onOpenSceneMenu = {
-                view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                showSceneQuickMenu()
-            },
-            onResetActiveScene = {
-                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                if (connectionManager.sendResetActiveScene("scene_hud")) {
-                    Toast.makeText(context, "Resetting active scene sources...", Toast.LENGTH_SHORT).show()
-                }
-            },
-            onHoldStageUpdate = { st, prog -> view.setHoldVisualState(st, prog) }
+            view = view,
+            configProvider = { currentConfig },
+            connectionManager = connectionManager,
+            onOpenSceneMenu = { showSceneQuickMenu() }
         )
-        activeHoldController = holdCtrl
+        activeSceneRecognizer = recognizer
 
         fun startHoldTick() {
             stopHoldTick()
+            val cfgNow = currentConfig.toSceneGestureConfig()
             val holdStartedMs = SystemClock.uptimeMillis()
             val ticker = object : Runnable {
                 override fun run() {
@@ -415,24 +408,11 @@ class FloatingSceneOverlayManager(
                         stopHoldTick()
                         return
                     }
-                    val elapsed = (SystemClock.uptimeMillis() - holdStartedMs).coerceAtLeast(0L)
-                    if (elapsed >= ScenePillHoldController.STAGE2_HOLD_MS) {
-                        view.setHoldVisualState(BubbleHoldStage.REACHED_VERY_LONG, 1f)
-                        return
+                    val stagePair = computeGenericHoldVisualState(cfgNow, SystemClock.uptimeMillis() - holdStartedMs)
+                    view.setHoldVisualState(stagePair.first, stagePair.second)
+                    if (stagePair.first != BubbleHoldStage.REACHED_VERY_LONG) {
+                        handler.postDelayed(this, 40L)
                     }
-                    val stage = if (elapsed >= ScenePillHoldController.STAGE1_HOLD_MS) {
-                        BubbleHoldStage.PROGRESS_VERY_LONG
-                    } else {
-                        BubbleHoldStage.PROGRESS_LONG
-                    }
-                    val frac = if (elapsed < ScenePillHoldController.STAGE1_HOLD_MS) {
-                        elapsed.toFloat() / ScenePillHoldController.STAGE1_HOLD_MS.toFloat()
-                    } else {
-                        (elapsed - ScenePillHoldController.STAGE1_HOLD_MS).toFloat() /
-                            (ScenePillHoldController.STAGE2_HOLD_MS - ScenePillHoldController.STAGE1_HOLD_MS).toFloat()
-                    }
-                    view.setHoldVisualState(stage, frac.coerceIn(0f, 1f))
-                    handler.postDelayed(this, 40L)
                 }
             }
             holdTickRunnable = ticker
@@ -453,7 +433,7 @@ class FloatingSceneOverlayManager(
                     startParamX = params.x
                     startParamY = params.y
                     movedPastSlop = false
-                    holdCtrl.onDown()
+                    recognizer.onDown(currentConfig.toSceneGestureConfig())
                     startHoldTick()
                     true
                 }
@@ -464,7 +444,7 @@ class FloatingSceneOverlayManager(
                         if (!movedPastSlop && (abs(dx) > lockCancelSlopPx || abs(dy) > lockCancelSlopPx)) {
                             movedPastSlop = true
                             stopHoldTick()
-                            holdCtrl.onDragCancelled()
+                            recognizer.onDragCancelledGesture()
                         }
                         return@setOnTouchListener true
                     }
@@ -472,7 +452,7 @@ class FloatingSceneOverlayManager(
                         movedPastSlop = true
                         isDragging = true
                         stopHoldTick()
-                        holdCtrl.onDragCancelled()
+                        recognizer.onDragCancelledGesture()
                     }
                     if (movedPastSlop) {
                         val bounds = ScreenBoundsCalculator.getSafeBoundsPx(context, windowManager)
@@ -520,9 +500,9 @@ class FloatingSceneOverlayManager(
                                 sceneSavedYRatio = ry
                             )
                         }
-                        holdCtrl.onDragCancelled()
+                        recognizer.onDragCancelledGesture()
                     } else {
-                        holdCtrl.onUp()
+                        recognizer.onUp()
                     }
                     true
                 }
@@ -530,7 +510,7 @@ class FloatingSceneOverlayManager(
                     isTouchActive = false
                     stopHoldTick()
                     isDragging = false
-                    holdCtrl.onCancel()
+                    recognizer.onCancel()
                     true
                 }
                 else -> false
@@ -738,3 +718,69 @@ internal fun showSceneQuickMenuWindow(
         menuRoot to menuParams
     }.getOrNull()
 }
+
+internal fun computeGenericHoldVisualState(
+    cfg: com.saabithjiffry.presentersync.remote.input.GenericGestureConfig<*>,
+    elapsedMs: Long
+): Pair<BubbleHoldStage, Float> {
+    if (!cfg.enabled) return BubbleHoldStage.IDLE to 0f
+    val hasLong = cfg.longPressAction != cfg.noneAction
+    val hasVeryLong = cfg.veryLongPressAction != cfg.noneAction
+    if (!hasLong && !hasVeryLong) return BubbleHoldStage.IDLE to 0f
+    val longMs = cfg.clampedLongMs()
+    val veryLongMs = cfg.clampedVeryLongMs()
+    val elapsed = elapsedMs.coerceAtLeast(0L)
+    return when {
+        hasVeryLong && elapsed >= veryLongMs -> BubbleHoldStage.REACHED_VERY_LONG to 1f
+        hasVeryLong && hasLong && elapsed >= longMs -> {
+            val frac = ((elapsed - longMs).toFloat() / (veryLongMs - longMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
+            if (frac <= 0.05f) BubbleHoldStage.REACHED_LONG to 1f else BubbleHoldStage.PROGRESS_VERY_LONG to frac
+        }
+        hasLong && elapsed < longMs -> {
+            if (elapsed < 110L) BubbleHoldStage.IDLE to 0f
+            else BubbleHoldStage.PROGRESS_LONG to (elapsed.toFloat() / longMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+        }
+        !hasLong && hasVeryLong -> {
+            if (elapsed < 110L) BubbleHoldStage.IDLE to 0f
+            else BubbleHoldStage.PROGRESS_VERY_LONG to (elapsed.toFloat() / veryLongMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+        }
+        else -> BubbleHoldStage.REACHED_LONG to 1f
+    }
+}
+
+internal fun createScenePillGestureRecognizer(
+    context: Context,
+    scheduler: GestureScheduler,
+    view: ScenePillCanvasView,
+    configProvider: () -> RemoteConfig,
+    connectionManager: ConnectionManager,
+    onOpenSceneMenu: () -> Unit
+): FourStageGestureRecognizer<SceneGestureAction> = FourStageGestureRecognizer(
+    scheduler = scheduler,
+    clockMs = { SystemClock.uptimeMillis() },
+    initialConfig = configProvider().toSceneGestureConfig(),
+    onActionTriggered = { _, action ->
+        if (connectionManager.uiState.value.isTallyOnly) {
+            Toast.makeText(context, "Read-only Tally-Only role cannot control OBS scenes.", Toast.LENGTH_SHORT).show()
+        } else {
+            when (action) {
+                SceneGestureAction.NONE -> Unit
+                SceneGestureAction.TRANSITION_SCENE -> {
+                    runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                    connectionManager.sendTransitionScene("scene_hud")
+                }
+                SceneGestureAction.OPEN_SCENE_MENU -> {
+                    runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                    onOpenSceneMenu()
+                }
+                SceneGestureAction.RESET_ACTIVE_SCENE -> {
+                    runCatching { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+                    if (connectionManager.sendResetActiveScene("scene_hud")) {
+                        Toast.makeText(context, "Resetting active scene sources...", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
+    },
+    onHoldStageChanged = { st, prog -> view.setHoldVisualState(st, prog) }
+)

@@ -146,6 +146,20 @@ class RemoteConfig {
     RemotePrevSlideKey := ""
     RemoteTransitionKey := ""
     ResetSceneHotkey := ""
+    SceneResetDelayMs := 150
+    GestureConfigVersion := 0
+    MicSingleTapAction := "Off"
+    MicDoubleTapAction := "Off"
+    MicLongPressAction := "Off"
+    MicVeryLongPressAction := "Off"
+    RecSingleTapAction := "Off"
+    RecDoubleTapAction := "Off"
+    RecLongPressAction := "Off"
+    RecVeryLongPressAction := "Off"
+    SceneSingleTapAction := "Off"
+    SceneDoubleTapAction := "Off"
+    SceneLongPressAction := "Off"
+    SceneVeryLongPressAction := "Off"
 
     savedX := "Default"
     savedY := "Default"
@@ -386,6 +400,8 @@ class RemoteConfig {
         lastUpd := Trim(this.Read("Settings", "LastUpdateCheckEpoch", "0"))
         this.LastUpdateCheckEpoch := IsInteger(lastUpd) ? Integer(lastUpd) : 0
         this.SkippedUpdateVersion := Trim(this.Read("Settings", "SkippedUpdateVersion", ""))
+        this.SceneResetDelayMs := Max(50, Min(1500, this.ReadInt("Settings", "SceneResetDelayMs", UIConstants.DEFAULT_SCENE_RESET_DELAY_MS)))
+        this._LoadOrMigrateRemoteGesturePrefs()
 
         this.savedX := this.Read("Position", "X", "Default")
         this.savedY := this.Read("Position", "Y", "Default")
@@ -400,6 +416,27 @@ class RemoteConfig {
                 try IniWrite(ConfigStore.CURRENT_SCHEMA_VERSION, this.ConfigFile, "ConfigMeta", "SchemaVersion")
         }
         this._BackupDeferred(true)
+    }
+
+    _LoadOrMigrateRemoteGesturePrefs() {
+        ver := this.ReadInt("Gestures", "GestureConfigVersion", 0)
+        defs := GetDefaultPillGestures("remote")
+        if (ver < UIConstants.CURRENT_GESTURE_CONFIG_VERSION) {
+            this.GestureConfigVersion := UIConstants.CURRENT_GESTURE_CONFIG_VERSION
+            this.ShowSceneIndicator := false
+            this.WriteBool("Appearance", "ShowSceneIndicator", 0)
+            this.Write("Gestures", "GestureConfigVersion", this.GestureConfigVersion)
+            for k, defVal in defs {
+                this.%k% := defVal
+                this.Write("Gestures", k, defVal)
+            }
+            return
+        }
+        this.GestureConfigVersion := ver
+        for k, defVal in defs {
+            kind := InStr(k, "Mic") = 1 ? "mic" : (InStr(k, "Rec") = 1 ? "rec" : "scene")
+            this.%k% := NormalizePillGestureAction(kind, this.Read("Gestures", k, defVal), defVal)
+        }
     }
 
     ResetPosition() {
@@ -493,6 +530,9 @@ class RemoteState {
 
     isMuted := false
     micHoldProgress := 0.0
+    micHoldStage := 0
+    sceneHoldStage := 0
+    _pillTapTimers := Map()
     recState := 0
     obsRecState := 0
     confRecState := 0
@@ -2261,7 +2301,8 @@ _HandleRemoteResetSceneItemList(cfg, state, rawMsg) {
     for _, itemId in enabledIds
         SendObsRequest(state.obsWs, "SetSceneItemEnabled", "RemoteResetSetItem", '{"sceneName":"' EscapeJsonStr(targetScene) '","sceneItemId":' Integer(itemId) ',"sceneItemEnabled":false}')
     doneFn := _CompleteRemoteResetSceneItems.Bind(cfg, state, targetScene, enabledIds)
-    try SetTimer(doneFn, -250)
+    delayMs := IsSet(GetSceneResetDelayMs) ? GetSceneResetDelayMs(cfg) : 150
+    try SetTimer(doneFn, -delayMs)
     return true
 }
 
@@ -2399,8 +2440,10 @@ ApplyRemoteSceneAppearance(cfg, state, fromMarqueeTick := false) {
         }
     }
     sceneHold := state.HasOwnProp("sceneHoldProgress") ? Float(state.sceneHoldProgress) : 0.0
+    scStage := state.HasOwnProp("sceneHoldStage") ? Integer(state.sceneHoldStage) : 0
+    scHoldCol := (scStage == 1) ? 0xFFF59E0B : 0xFF06B6D4
     alpha := GetRemoteEffectiveAlpha(state)
-    return Gdip.RenderPill(state.SceneGui.Hwnd, state.sceneSavedX, state.sceneSavedY, state.sceneW, state.sceneH, Gdip.HexToArgb(scBgHex), Gdip.BgrToArgb(scBrd), alpha, GetCornerRadius(cfg, state.sceneH), "", labelCfg, 0.0, 0, sceneHold, 0xFF06B6D4)
+    return Gdip.RenderPill(state.SceneGui.Hwnd, state.sceneSavedX, state.sceneSavedY, state.sceneW, state.sceneH, Gdip.HexToArgb(scBgHex), Gdip.BgrToArgb(scBrd), alpha, GetCornerRadius(cfg, state.sceneH), "", labelCfg, 0.0, 0, sceneHold, scHoldCol)
 }
 
 RemoteSceneMarqueeTick(cfg, state) {
@@ -2792,6 +2835,48 @@ InitRemoteHUD(cfg, state) {
     OnMessage(0x0212, OnRemoteMenuLoop.Bind(state, false))
 }
 
+ExecuteRemotePillGestureAction(cfg, state, pillKey, actionName, gestureKind := "") {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    act := String(actionName)
+    if (act = "" || act = "Off")
+        return false
+    if (IsRemoteReadOnlyRole(cfg, state)) {
+        ShowCaptureSafeMicroToast("Read-only Tally role cannot control OBS or Mute.", 2000)
+        return false
+    }
+    if (act = "ToggleMute") {
+        HandleRemoteHudClick(cfg, state)
+        return true
+    }
+    if (act = "MuteOnly" || act = "UnmuteOnly") {
+        if (!cfg.EnablePointerMute) {
+            ShowCaptureSafeMicroToast("PresenterSync Remote: Pointer mute control is OFF", 1500)
+            return false
+        }
+        DispatchRemoteSetMute(cfg, state, (act = "MuteOnly"))
+        return true
+    }
+    isRecActive := (state.HasOwnProp("obsRecState") && state.obsRecState != 0) || (state.HasOwnProp("recState") && state.recState != 0)
+    if (act = "StartRec")
+        return isRecActive ? false : SendRemoteBridgeDeckCommand(cfg, state, "toggle_record")
+    if (act = "PauseResumeRec")
+        return isRecActive ? SendRemoteBridgeDeckCommand(cfg, state, "pause_record") : false
+    if (act = "StopRec")
+        return isRecActive ? SendRemoteBridgeDeckCommand(cfg, state, "stop_record") : false
+    if (act = "ToggleRec")
+        return isRecActive ? SendRemoteBridgeDeckCommand(cfg, state, "pause_record") : SendRemoteBridgeDeckCommand(cfg, state, "toggle_record")
+    if (act = "TransitionScene")
+        return SendRemoteTransitionScene(cfg, state)
+    if (act = "OpenSceneMenu") {
+        ShowRemoteSceneSwitcherMenu(cfg, state)
+        return true
+    }
+    if (act = "ResetActiveScene")
+        return SendRemoteResetActiveScene(cfg, state)
+    return false
+}
+
 WM_REMOTE_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
     isMic := (IsObject(state.MicGui) && hwnd == state.MicGui.Hwnd)
     isScene := (IsObject(state.SceneGui) && hwnd == state.SceneGui.Hwnd)
@@ -2811,23 +2896,26 @@ WM_REMOTE_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
     dragInitiated := false
     if (!cfg.HasOwnProp("EnableHudClickActions") || cfg.EnableHudClickActions) {
         if (isScene) {
-            UpdateRemoteSceneHold(p) {
+            scMap := ResolvePillGestureMapping(cfg, "scene", "remote")
+            UpdateRemoteSceneHold(p, stg := 0) {
                 curH := state.HasOwnProp("sceneHoldProgress") ? Float(state.sceneHoldProgress) : 0.0
-                if (p != curH) {
+                curS := state.HasOwnProp("sceneHoldStage") ? state.sceneHoldStage : 0
+                if (p != curH || stg != curS) {
                     state.sceneHoldProgress := p
+                    state.sceneHoldStage := stg
                     ApplyRemoteSceneAppearance(cfg, state, true)
                 }
             }
-            scRes := WaitPillLongPressWithProgress(startMX, startMY, downTick, 700, 90, 700, UpdateRemoteSceneHold, (*) => SendRemoteResetActiveScene(cfg, state))
-            if (scRes.verdict = "hold_handled" || scRes.verdict = "hold") {
+            scRes := WaitTwoStagePillGesture(startMX, startMY, downTick, scMap, UpdateRemoteSceneHold, UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
+            if (scRes.verdict = "long" || scRes.verdict = "very_long") {
                 CoordMode("Mouse", prevMouseMode)
-                if (scRes.verdict = "hold")
-                    SendRemoteResetActiveScene(cfg, state)
+                act := (scRes.verdict = "very_long") ? scMap.veryLong : scMap.long
+                ExecuteRemotePillGestureAction(cfg, state, "scene", act, scRes.verdict)
                 return
             }
             if (scRes.verdict = "tap") {
                 CoordMode("Mouse", prevMouseMode)
-                SendRemoteTransitionScene(cfg, state)
+                DispatchPillTapWithDoubleTap(state, "scene", scMap.single, scMap.double, (a, gk) => ExecuteRemotePillGestureAction(cfg, state, "scene", a, gk))
                 return
             }
             if (scRes.verdict = "cancel" || (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition)) {
@@ -2836,20 +2924,25 @@ WM_REMOTE_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
             }
             dragInitiated := true
         } else {
-            UpdateRemoteMicHold(p) {
-                if (p != state.micHoldProgress) {
+            micMap := ResolvePillGestureMapping(cfg, "mic", "remote")
+            UpdateRemoteMicHold(p, stg := 0) {
+                curS := state.HasOwnProp("micHoldStage") ? state.micHoldStage : 0
+                if (p != state.micHoldProgress || stg != curS) {
                     state.micHoldProgress := p
+                    state.micHoldStage := stg
                     ApplyMicAppearance(cfg, state)
                 }
             }
-            micRes := WaitPillLongPressWithProgress(startMX, startMY, downTick, UIConstants.MIC_LONG_PRESS_MS, 90, UIConstants.MIC_LONG_PRESS_MS, UpdateRemoteMicHold, (*) => HandleRemoteHudClick(cfg, state))
-            if (micRes.verdict = "hold_handled") {
+            micRes := WaitTwoStagePillGesture(startMX, startMY, downTick, micMap, UpdateRemoteMicHold, UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
+            if (micRes.verdict = "long" || micRes.verdict = "very_long") {
                 CoordMode("Mouse", prevMouseMode)
+                act := (micRes.verdict = "very_long") ? micMap.veryLong : micMap.long
+                ExecuteRemotePillGestureAction(cfg, state, "mic", act, micRes.verdict)
                 return
             }
-            if (micRes.verdict = "tap" || micRes.verdict = "hold") {
+            if (micRes.verdict = "tap") {
                 CoordMode("Mouse", prevMouseMode)
-                HandleRemoteHudClick(cfg, state)
+                DispatchPillTapWithDoubleTap(state, "mic", micMap.single, micMap.double, (a, gk) => ExecuteRemotePillGestureAction(cfg, state, "mic", a, gk))
                 return
             }
             if (micRes.verdict = "cancel" || (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition)) {
@@ -2867,10 +2960,14 @@ WM_REMOTE_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
         isShortClick := (Abs(endMX - startMX) <= 6 && Abs(endMY - startMY) <= 6 && (A_TickCount - downTick) < 400)
         if (isShortClick) {
             if (isScene) {
-                if (!cfg.HasOwnProp("EnableHudClickActions") || cfg.EnableHudClickActions)
-                    SendRemoteTransitionScene(cfg, state)
-            } else
-                HandleRemoteHudClick(cfg, state)
+                if (!cfg.HasOwnProp("EnableHudClickActions") || cfg.EnableHudClickActions) {
+                    scMap := ResolvePillGestureMapping(cfg, "scene", "remote")
+                    DispatchPillTapWithDoubleTap(state, "scene", scMap.single, scMap.double, (a, gk) => ExecuteRemotePillGestureAction(cfg, state, "scene", a, gk))
+                }
+            } else if (!cfg.HasOwnProp("EnableHudClickActions") || cfg.EnableHudClickActions) {
+                micMap := ResolvePillGestureMapping(cfg, "mic", "remote")
+                DispatchPillTapWithDoubleTap(state, "mic", micMap.single, micMap.double, (a, gk) => ExecuteRemotePillGestureAction(cfg, state, "mic", a, gk))
+            }
         }
         return
     }
@@ -3524,6 +3621,7 @@ BuildRemoteTrayMenu(cfg, state) {
     _AddRemoteCheckedMenuItem(BehaviorMenu, "Auto-Dim HUD When Idle (10s)", (*) => ToggleHudOptionAndRebuild(cfg, state, "EnableIdleAutoDim", "Appearance", RefreshRemoteHudAppearance, BuildRemoteTrayMenu), cfg.EnableIdleAutoDim)
     _AddRemoteCheckedMenuItem(BehaviorMenu, "Lock Pill Position", (*) => ToggleHudOptionAndRebuild(cfg, state, "LockHudPosition", "Appearance", RefreshRemoteHudAppearance, BuildRemoteTrayMenu), cfg.LockHudPosition)
     _AddRemoteCheckedMenuItem(BehaviorMenu, "Hide HUD from Screen Share / Capture", (*) => ToggleHudOptionAndRebuild(cfg, state, "ExcludeFromCapture", "Appearance", RefreshRemoteHudAppearance, BuildRemoteTrayMenu), cfg.ExcludeFromCapture)
+    BehaviorMenu.Add("Configure HUD Gestures && Reset Delay...", (*) => ShowHudGestureSettingsUI(cfg, state, "remote"))
     VisModeMenu := Menu()
     for _, vMode in ["Always", "MutedOrAlert", "CornerTallyDot"]
         _AddRemoteCheckedMenuItem(VisModeMenu, vMode, ((m, *) => (cfg.HudVisibilityMode := m, cfg.Write("Appearance", "HudVisibilityMode", m), RefreshRemoteHudAppearance(cfg, state), BuildRemoteTrayMenu(cfg, state))).Bind(vMode), (cfg.HasOwnProp("HudVisibilityMode") && cfg.HudVisibilityMode = vMode))

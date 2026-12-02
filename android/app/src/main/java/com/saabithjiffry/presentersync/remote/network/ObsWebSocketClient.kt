@@ -63,7 +63,8 @@ class ObsWebSocketClient(
 
     private class RecursiveSceneResetCtx(
         val token: String,
-        val targetScene: String
+        val targetScene: String,
+        val resetDelayMs: Long = 150L
     ) {
         var pending: Int = 1
         val visited = HashSet<String>().apply { add("scn:${targetScene.lowercase()}") }
@@ -428,12 +429,13 @@ class ObsWebSocketClient(
     fun sendGetSceneList(): Boolean =
         sendRequest("GetSceneList", "InitRemoteSceneList", null)
 
-    fun sendResetSceneSources(sceneName: String): Boolean {
+    fun sendResetSceneSources(sceneName: String, resetDelayMs: Long = 150L): Boolean {
         val clean = sceneName.trim()
         if (clean.isEmpty() || !resetInFlight.compareAndSet(false, true)) return false
         val tok = resetSeq.incrementAndGet().toString()
+        val safeDelayMs = resetDelayMs.coerceIn(50L, 1500L)
         synchronized(resetLock) {
-            activeResetCtx = RecursiveSceneResetCtx(tok, clean)
+            activeResetCtx = RecursiveSceneResetCtx(tok, clean, safeDelayMs)
         }
         try {
             val watchdog = resetScheduler.schedule({
@@ -672,7 +674,7 @@ class ObsWebSocketClient(
                     resetWatchdogFuture.getAndSet(null)?.cancel(false)
                     resetInFlight.set(false)
                 }
-            }, 600L, TimeUnit.MILLISECONDS)
+            }, ctx.resetDelayMs.coerceIn(50L, 1500L), TimeUnit.MILLISECONDS)
         } catch (_: RejectedExecutionException) {
             resetWatchdogFuture.getAndSet(null)?.cancel(false)
             resetInFlight.set(false)

@@ -219,7 +219,8 @@ _RenderMicPillSurface(hwnd, x, y, w, h, cfg, state, alpha, overrideMuted := "", 
 
     meterLevel := (!mutedState && !isRemoteOffline && cfg.HasOwnProp("ShowVoiceMeter") && cfg.ShowVoiceMeter && state.HasOwnProp("voicePeak")) ? state.voicePeak : 0.0
     meterArgb := cfg.MonoIcon ? Gdip.HexToArgb(icHex, 216) : 0xD8FFFFFF
-    holdArgb := mutedState ? 0xFF22C55E : 0xFFEF4444
+    holdStage := (overrideMuted != "") ? (state.HasOwnProp("secondaryMicHoldStage") ? Integer(state.secondaryMicHoldStage) : 0) : (state.HasOwnProp("micHoldStage") ? Integer(state.micHoldStage) : 0)
+    holdArgb := (holdStage == 1) ? 0xFFF59E0B : ((holdStage == 2) ? (mutedState ? 0xFF22C55E : 0xFFEF4444) : (mutedState ? 0xFF22C55E : 0xFFEF4444))
     return Gdip.RenderPill(hwnd, x, y, w, h, Gdip.HexToArgb(bgRgb), Gdip.BgrToArgb(brdBgr), alpha, GetCornerRadius(cfg, h), iconCfg, labelCfg, meterLevel, meterArgb, holdProgress, holdArgb)
 }
 
@@ -782,7 +783,9 @@ ApplySceneAppearance(cfg, state, fromMarqueeTick := false) {
         }
     }
     sceneHold := state.HasOwnProp("sceneHoldProgress") ? Float(state.sceneHoldProgress) : 0.0
-    return Gdip.RenderPill(state.SceneGui.Hwnd, pos.sceneX, pos.sceneY, pos.sceneW, pos.sceneH, Gdip.HexToArgb(state.colors.scene), Gdip.BgrToArgb(state.colors.sceneBorder), state.baseAlpha, GetCornerRadius(cfg, pos.sceneH), "", labelCfg, 0.0, 0, sceneHold, 0xFF06B6D4)
+    sceneStage := state.HasOwnProp("sceneHoldStage") ? Integer(state.sceneHoldStage) : 0
+    scHoldCol := (sceneStage == 1) ? 0xFFF59E0B : 0xFF06B6D4
+    return Gdip.RenderPill(state.SceneGui.Hwnd, pos.sceneX, pos.sceneY, pos.sceneW, pos.sceneH, Gdip.HexToArgb(state.colors.scene), Gdip.BgrToArgb(state.colors.sceneBorder), state.baseAlpha, GetCornerRadius(cfg, pos.sceneH), "", labelCfg, 0.0, 0, sceneHold, scHoldCol)
 }
 
 SceneMarqueeTick(cfg, state) {
@@ -1039,7 +1042,8 @@ ApplyRecAppearance(cfg, state) {
     }
 
     recHold := state.HasOwnProp("recHoldProgress") ? Float(state.recHoldProgress) : 0.0
-    holdCol := (recHold > 0.001) ? _LerpArgb(0xFFF59E0B, 0xFFEF4444, recHold) : 0
+    recStage := state.HasOwnProp("recHoldStage") ? Integer(state.recHoldStage) : 0
+    holdCol := (recStage == 1) ? 0xFFF59E0B : ((recStage == 2) ? 0xFFEF4444 : ((recHold > 0.001) ? _LerpArgb(0xFFF59E0B, 0xFFEF4444, recHold) : 0))
     return Gdip.RenderPill(state.RecGui.Hwnd, pos.recX, pos.recY, pos.recW, pos.recH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.recH), iconCfg, labelCfg, 0.0, 0, recHold, holdCol)
 }
 
@@ -3431,9 +3435,170 @@ WaitStudioLongPress(startMX, startMY, downTick, onProgressFn := "") {
     return "tap"
 }
 
+WaitTwoStagePillGesture(startMX, startMY, downTick, mapping, onProgressFn := "", longMs := 600, veryLongMs := 1400, tapMaxMs := 320, dragSlop := 4) {
+    hasLong := IsObject(mapping) && mapping.HasOwnProp("long") && mapping.long != "Off"
+    hasVeryLong := IsObject(mapping) && mapping.HasOwnProp("veryLong") && mapping.veryLong != "Off"
+    longMs := Max(300, Integer(longMs))
+    veryLongMs := Max(longMs + 300, Integer(veryLongMs))
+    visualDelayMs := 90
+    lastProg := -1.0
+    lastStage := -1
+    try {
+        while (GetKeyState("LButton", "P")) {
+            MouseGetPos(&mx, &my)
+            if (Abs(mx - startMX) > dragSlop || Abs(my - startMY) > dragSlop)
+                return { verdict: "drag", elapsedMs: A_TickCount - downTick }
+            elapsed := A_TickCount - downTick
+            if (!hasLong && !hasVeryLong) {
+                Sleep(16)
+                continue
+            }
+            if (hasVeryLong && elapsed >= veryLongMs) {
+                if (IsObject(onProgressFn))
+                    onProgressFn.Call(0.0, 0)
+                KeyWait "LButton"
+                return { verdict: "very_long", elapsedMs: elapsed }
+            }
+            if (hasLong && !hasVeryLong && elapsed >= longMs) {
+                if (IsObject(onProgressFn))
+                    onProgressFn.Call(0.0, 0)
+                KeyWait "LButton"
+                return { verdict: "long", elapsedMs: elapsed }
+            }
+            if (elapsed >= visualDelayMs && IsObject(onProgressFn)) {
+                if (hasLong && elapsed < longMs) {
+                    stage := 1
+                    prog := Min(0.99, Max(0.0, (elapsed - visualDelayMs) / Float(Max(1, longMs - visualDelayMs))))
+                } else if (hasLong && hasVeryLong) {
+                    stage := 2
+                    prog := Min(0.99, Max(0.02, (elapsed - longMs) / Float(Max(1, veryLongMs - longMs))))
+                } else {
+                    stage := 2
+                    prog := Min(0.99, Max(0.0, (elapsed - visualDelayMs) / Float(Max(1, veryLongMs - visualDelayMs))))
+                }
+                if (stage != lastStage || Abs(prog - lastProg) >= 0.015) {
+                    lastStage := stage
+                    lastProg := prog
+                    onProgressFn.Call(prog, stage)
+                }
+            }
+            Sleep(16)
+        }
+        elapsed := A_TickCount - downTick
+        if (hasVeryLong && elapsed >= veryLongMs)
+            return { verdict: "very_long", elapsedMs: elapsed }
+        if (hasLong && elapsed >= longMs)
+            return { verdict: "long", elapsedMs: elapsed }
+        return { verdict: (elapsed < tapMaxMs ? "tap" : "cancel"), elapsedMs: elapsed }
+    } finally {
+        if (IsObject(onProgressFn))
+            onProgressFn.Call(0.0, 0)
+    }
+}
+
+DispatchPillTapWithDoubleTap(state, pillKey, singleAction, doubleAction, dispatchFn, doubleTapMs := "") {
+    if (!IsObject(state) || !IsObject(dispatchFn))
+        return false
+    if (!state.HasOwnProp("_pillTapTimers") || !(state._pillTapTimers is Map))
+        state._pillTapTimers := Map()
+    if (doubleTapMs = "")
+        doubleTapMs := IsSet(UIConstants) ? UIConstants.GESTURE_DOUBLE_TAP_MS : 250
+
+    ; Fast 0ms path when double-tap is unassigned
+    if (doubleAction = "Off" || doubleAction = "") {
+        if (singleAction != "Off" && singleAction != "")
+            return dispatchFn.Call(singleAction, "single")
+        return false
+    }
+
+    if (state._pillTapTimers.Has(pillKey)) {
+        ent := state._pillTapTimers[pillKey]
+        if (IsObject(ent) && ent.HasOwnProp("timerFn") && IsObject(ent.timerFn))
+            try SetTimer(ent.timerFn, 0)
+        state._pillTapTimers.Delete(pillKey)
+        return dispatchFn.Call(doubleAction, "double")
+    }
+
+    onExpire() {
+        if (IsObject(state) && state.HasOwnProp("_pillTapTimers") && (state._pillTapTimers is Map) && state._pillTapTimers.Has(pillKey))
+            state._pillTapTimers.Delete(pillKey)
+        if (singleAction != "Off" && singleAction != "")
+            dispatchFn.Call(singleAction, "single")
+    }
+    state._pillTapTimers[pillKey] := { timerFn: onExpire }
+    try SetTimer(onExpire, -Max(100, Integer(doubleTapMs)))
+    return true
+}
+
+ExecutePrimaryPillGestureAction(cfg, state, pillKey, actionName, gestureKind := "") {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    act := String(actionName)
+    if (act = "" || act = "Off")
+        return false
+    if (act = "ToggleMute") {
+        if (state.HasOwnProp("triggerMuteFn") && IsObject(state.triggerMuteFn))
+            state.triggerMuteFn.Call()
+        else {
+            DispatchHostMuteToggle(cfg, state)
+            if (!cfg.EnableWS || !state.obsConnected)
+                SyncUIState(cfg, state, !state.isMuted)
+        }
+        return true
+    }
+    if (act = "MuteOnly" || act = "UnmuteOnly") {
+        wantMute := (act = "MuteOnly")
+        if (IsSet(ExecuteHostRemoteSetMute))
+            ExecuteHostRemoteSetMute(cfg, state, wantMute)
+        else
+            SyncUIState(cfg, state, wantMute)
+        return true
+    }
+    isRecActive := (state.HasOwnProp("obsRecState") && state.obsRecState != 0) || (state.HasOwnProp("recState") && state.recState != 0)
+    if (act = "StartRec") {
+        if (!isRecActive)
+            return ExecuteHostStartRecord(cfg, state)
+        return false
+    }
+    if (act = "PauseResumeRec") {
+        if (!isRecActive)
+            return false
+        return ExecuteHostPauseRecord(cfg, state)
+    }
+    if (act = "StopRec") {
+        if (!isRecActive)
+            return false
+        return ExecuteHostStopRecord(cfg, state)
+    }
+    if (act = "ToggleRec") {
+        if (isRecActive)
+            return ExecuteHostPauseRecord(cfg, state)
+        return ExecuteHostStartRecord(cfg, state)
+    }
+    if (act = "TransitionScene") {
+        if (IsSet(TriggerObsSceneTransition))
+            return TriggerObsSceneTransition(cfg, state, true)
+        return false
+    }
+    if (act = "OpenSceneMenu") {
+        ShowSceneSwitcherPopup(cfg, state)
+        return true
+    }
+    if (act = "ResetActiveScene") {
+        if (IsSet(ExecuteHostResetActiveScene))
+            return ExecuteHostResetActiveScene(cfg, state)
+        return false
+    }
+    return false
+}
+
 WM_LBUTTONDBLCLK(state, wParam, lParam, msg, hwnd) {
-    if (IsObject(state) && ((state.HasOwnProp("StreamGui") && IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd) || (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd)))
+    if (!IsObject(state))
+        return
+    if ((state.HasOwnProp("StreamGui") && IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd) || (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd))
         return 0
+    if (state.HasOwnProp("hudCfg") && IsObject(state.hudCfg) && IsHudHwnd(state, hwnd))
+        return WM_LBUTTONDOWN(state.hudCfg, state, wParam, lParam, msg, hwnd)
 }
 
 WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
@@ -3450,27 +3615,37 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
     if (isSecondary) {
         secDragInitiated := false
         if (clickActionsEnabled) {
-            UpdateSecondaryMicHold(p) {
-                if (p != state.secondaryMicHoldProgress) {
+            micMap := ResolvePillGestureMapping(cfg, "mic", "primary")
+            UpdateSecondaryMicHold(p, stg := 0) {
+                curStg := state.HasOwnProp("secondaryMicHoldStage") ? state.secondaryMicHoldStage : 0
+                if (p != state.secondaryMicHoldProgress || stg != curStg) {
                     state.secondaryMicHoldProgress := p
+                    state.secondaryMicHoldStage := stg
                     ApplySecondaryMicAppearance(cfg, state)
                 }
             }
-            secRes := WaitPillLongPressWithProgress(startMX, startMY, downTick, UIConstants.MIC_LONG_PRESS_MS, 90, UIConstants.MIC_LONG_PRESS_MS, UpdateSecondaryMicHold, (*) => HandleHudPillClick(cfg, state, hwnd))
-            if (secRes.verdict = "hold_handled") {
+            secRes := WaitTwoStagePillGesture(startMX, startMY, downTick, micMap, UpdateSecondaryMicHold, UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
+            if (secRes.verdict = "long" || secRes.verdict = "very_long") {
                 CoordMode("Mouse", prevMouseMode)
+                act := (secRes.verdict = "very_long") ? micMap.veryLong : micMap.long
+                ExecutePrimaryPillGestureAction(cfg, state, "sec_mic", act, secRes.verdict)
                 return
             }
-            if (secRes.verdict = "tap" || secRes.verdict = "hold") {
+            if (secRes.verdict = "tap") {
                 CoordMode("Mouse", prevMouseMode)
-                HandleHudPillClick(cfg, state, hwnd)
+                DispatchPillTapWithDoubleTap(state, "sec_mic", micMap.single, micMap.double, (a, gk) => ExecutePrimaryPillGestureAction(cfg, state, "sec_mic", a, gk))
                 return
             }
-            if (secRes.verdict = "cancel") {
+            if (secRes.verdict = "cancel" || (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition)) {
                 CoordMode("Mouse", prevMouseMode)
                 return
             }
             secDragInitiated := true
+        }
+        if (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition) {
+            KeyWait "LButton"
+            CoordMode("Mouse", prevMouseMode)
+            return
         }
         secPos := ComputeSecondaryMicLayout(cfg, state)
         prevSX := secPos.x
@@ -3509,23 +3684,28 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
     dragInitiated := false
 
     if (clickActionsEnabled && IsObject(state.MicGui) && hwnd == state.MicGui.Hwnd) {
-        UpdateMicHold(p) {
-            if (p != state.micHoldProgress) {
+        micMap := ResolvePillGestureMapping(cfg, "mic", "primary")
+        UpdateMicHold(p, stg := 0) {
+            curStg := state.HasOwnProp("micHoldStage") ? state.micHoldStage : 0
+            if (p != state.micHoldProgress || stg != curStg) {
                 state.micHoldProgress := p
+                state.micHoldStage := stg
                 ApplyMicAppearance(cfg, state)
             }
         }
-        micRes := WaitPillLongPressWithProgress(startMX, startMY, downTick, UIConstants.MIC_LONG_PRESS_MS, 90, UIConstants.MIC_LONG_PRESS_MS, UpdateMicHold, (*) => HandleHudPillClick(cfg, state, hwnd))
-        if (micRes.verdict = "hold_handled") {
+        micRes := WaitTwoStagePillGesture(startMX, startMY, downTick, micMap, UpdateMicHold, UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
+        if (micRes.verdict = "long" || micRes.verdict = "very_long") {
             CoordMode("Mouse", prevMouseMode)
+            act := (micRes.verdict = "very_long") ? micMap.veryLong : micMap.long
+            ExecutePrimaryPillGestureAction(cfg, state, "mic", act, micRes.verdict)
             return
         }
-        if (micRes.verdict = "tap" || micRes.verdict = "hold") {
+        if (micRes.verdict = "tap") {
             CoordMode("Mouse", prevMouseMode)
-            HandleHudPillClick(cfg, state, hwnd)
+            DispatchPillTapWithDoubleTap(state, "mic", micMap.single, micMap.double, (a, gk) => ExecutePrimaryPillGestureAction(cfg, state, "mic", a, gk))
             return
         }
-        if (micRes.verdict = "cancel") {
+        if (micRes.verdict = "cancel" || (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition)) {
             CoordMode("Mouse", prevMouseMode)
             return
         }
@@ -3557,50 +3737,59 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
         dragInitiated := true
     }
 
-    if (clickActionsEnabled && IsObject(state.RecGui) && hwnd == state.RecGui.Hwnd && (state.recState == 1 || state.recState == 2)) {
-        UpdateRecHold(p) {
-            if (p != state.recHoldProgress) {
+    if (clickActionsEnabled && IsObject(state.RecGui) && hwnd == state.RecGui.Hwnd) {
+        recMap := ResolvePillGestureMapping(cfg, "rec", "primary")
+        UpdateRecHold(p, stg := 0) {
+            curStg := state.HasOwnProp("recHoldStage") ? state.recHoldStage : 0
+            if (p != state.recHoldProgress || stg != curStg) {
                 state.recHoldProgress := p
+                state.recHoldStage := stg
                 ApplyRecAppearance(cfg, state)
             }
         }
-        recRes := WaitPillLongPressWithProgress(startMX, startMY, downTick, UIConstants.REC_STOP_LONG_PRESS_MS, 120, 350, UpdateRecHold)
-        if (recRes.verdict != "drag") {
+        recRes := WaitTwoStagePillGesture(startMX, startMY, downTick, recMap, UpdateRecHold, UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
+        if (recRes.verdict = "long" || recRes.verdict = "very_long") {
             CoordMode("Mouse", prevMouseMode)
-            if (recRes.verdict = "hold") {
-                ExecuteHostStopRecord(cfg, state)
-            } else if (recRes.verdict = "tap") {
-                ExecuteHostPauseRecord(cfg, state)
-            } else {
-                if (IsSet(ShowCaptureSafeMicroToast))
-                    ShowCaptureSafeMicroToast("Hold longer to stop recording", UIConstants.TOOLTIP_DURATION_MS)
-            }
+            act := (recRes.verdict = "very_long") ? recMap.veryLong : recMap.long
+            ExecutePrimaryPillGestureAction(cfg, state, "rec", act, recRes.verdict)
+            return
+        }
+        if (recRes.verdict = "tap") {
+            CoordMode("Mouse", prevMouseMode)
+            DispatchPillTapWithDoubleTap(state, "rec", recMap.single, recMap.double, (a, gk) => ExecutePrimaryPillGestureAction(cfg, state, "rec", a, gk))
+            return
+        }
+        if (recRes.verdict = "cancel" || (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition)) {
+            CoordMode("Mouse", prevMouseMode)
             return
         }
         dragInitiated := true
     }
 
     if (clickActionsEnabled && IsObject(state.SceneGui) && hwnd == state.SceneGui.Hwnd) {
-        UpdateSceneHold(p) {
+        scMap := ResolvePillGestureMapping(cfg, "scene", "primary")
+        UpdateSceneHold(p, stg := 0) {
             curHold := state.HasOwnProp("sceneHoldProgress") ? Float(state.sceneHoldProgress) : 0.0
-            if (p != curHold) {
+            curStg := state.HasOwnProp("sceneHoldStage") ? state.sceneHoldStage : 0
+            if (p != curHold || stg != curStg) {
                 state.sceneHoldProgress := p
+                state.sceneHoldStage := stg
                 ApplySceneAppearance(cfg, state, true)
             }
         }
-        scRes := WaitPillLongPressWithProgress(startMX, startMY, downTick, 700, 90, 700, UpdateSceneHold, (*) => ExecuteHostResetActiveScene(cfg, state))
-        if (scRes.verdict = "hold_handled" || scRes.verdict = "hold") {
+        scRes := WaitTwoStagePillGesture(startMX, startMY, downTick, scMap, UpdateSceneHold, UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
+        if (scRes.verdict = "long" || scRes.verdict = "very_long") {
             CoordMode("Mouse", prevMouseMode)
-            if (scRes.verdict = "hold")
-                ExecuteHostResetActiveScene(cfg, state)
+            act := (scRes.verdict = "very_long") ? scMap.veryLong : scMap.long
+            ExecutePrimaryPillGestureAction(cfg, state, "scene", act, scRes.verdict)
             return
         }
         if (scRes.verdict = "tap") {
             CoordMode("Mouse", prevMouseMode)
-            HandleHudPillClick(cfg, state, hwnd)
+            DispatchPillTapWithDoubleTap(state, "scene", scMap.single, scMap.double, (a, gk) => ExecutePrimaryPillGestureAction(cfg, state, "scene", a, gk))
             return
         }
-        if (scRes.verdict = "cancel") {
+        if (scRes.verdict = "cancel" || (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition)) {
             CoordMode("Mouse", prevMouseMode)
             return
         }

@@ -3253,7 +3253,8 @@ _ExecuteObsSceneResetPhase1(cfg, state, ctx) {
 
     doneFn := _CompleteResetActiveSceneCtx.Bind(cfg, state, ctx)
     state.sceneResetRestoreTimerFn := doneFn
-    try SetTimer(doneFn, -600)
+    delayMs := IsSet(GetSceneResetDelayMs) ? GetSceneResetDelayMs(cfg) : 150
+    try SetTimer(doneFn, -delayMs)
     return true
 }
 
@@ -3445,7 +3446,8 @@ _HandleResetActiveSceneItemList(cfg, state, rawMsg) {
     ; Capture exact targetScene + enabledIds so a scene change still re-enables the right items
     doneFn := _CompleteResetActiveSceneItems.Bind(cfg, state, targetScene, enabledIds)
     state.sceneResetRestoreTimerFn := doneFn
-    try SetTimer(doneFn, -600)
+    delayMs := IsSet(GetSceneResetDelayMs) ? GetSceneResetDelayMs(cfg) : 150
+    try SetTimer(doneFn, -delayMs)
     return true
 }
 

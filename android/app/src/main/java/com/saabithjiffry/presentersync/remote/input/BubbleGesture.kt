@@ -25,6 +25,217 @@ enum class BubbleGestureAction(
     }
 }
 
+enum class SceneGestureAction(
+    val rawValue: String,
+    val label: String,
+    val shortDesc: String
+) {
+    NONE("none", "None (Ignore)", "Do nothing when this gesture happens"),
+    TRANSITION_SCENE("transition_scene", "Transition Scene", "Trigger OBS Studio Mode or Scene Transition"),
+    OPEN_SCENE_MENU("open_scene_menu", "Open Scene Quick Menu", "Open the floating Scene-Only Switcher menu"),
+    RESET_ACTIVE_SCENE("reset_active_scene", "Reset Active Source", "Deactivate & reactivate active video/media sources");
+
+    companion object {
+        fun fromRaw(raw: String?): SceneGestureAction {
+            val clean = raw?.trim()?.lowercase().orEmpty()
+            return entries.firstOrNull { it.rawValue == clean || it.name.lowercase() == clean } ?: NONE
+        }
+    }
+}
+
+enum class RecordGestureAction(
+    val rawValue: String,
+    val label: String,
+    val shortDesc: String
+) {
+    NONE("none", "None (Ignore)", "Do nothing when this gesture happens"),
+    START_REC("start_rec", "Start Recording", "Start OBS Recording when idle"),
+    PAUSE_RESUME_REC("pause_resume_rec", "Pause / Resume (Active Only)", "Toggle pause while recording; ignored when idle"),
+    STOP_REC("stop_rec", "Stop Recording", "Stop active OBS Recording"),
+    OPEN_QUICK_MENU("open_quick_menu", "Open Quick Menu", "Show the floating Quick Menu");
+
+    companion object {
+        fun fromRaw(raw: String?): RecordGestureAction {
+            val clean = raw?.trim()?.lowercase().orEmpty()
+            return entries.firstOrNull { it.rawValue == clean || it.name.lowercase() == clean } ?: NONE
+        }
+    }
+}
+
+data class GenericGestureConfig<A>(
+    val enabled: Boolean = true,
+    val singleTapAction: A,
+    val doubleTapAction: A,
+    val longPressAction: A,
+    val veryLongPressAction: A,
+    val noneAction: A,
+    val longPressDurationMs: Long = 600L,
+    val veryLongPressDurationMs: Long = 1400L,
+    val doubleTapTimeoutMs: Long = 250L,
+    val fastSingleTapBypass: Boolean = false
+) {
+    fun clampedLongMs(): Long = longPressDurationMs.coerceIn(300L, 2000L)
+    fun clampedVeryLongMs(): Long = veryLongPressDurationMs.coerceIn(clampedLongMs() + 300L, 4000L)
+    fun shouldBypassDoubleTapDelay(): Boolean =
+        doubleTapAction == noneAction || (singleTapAction != noneAction && fastSingleTapBypass)
+}
+
+class FourStageGestureRecognizer<A>(
+    private val scheduler: GestureScheduler,
+    private val clockMs: () -> Long,
+    private val initialConfig: GenericGestureConfig<A>,
+    private val onActionTriggered: (gestureLabel: String, action: A) -> Unit,
+    private val onHoldStageChanged: (stage: BubbleHoldStage, progressFraction: Float) -> Unit
+) {
+    private var config = initialConfig
+    private var isDown = false
+    private var downAtMs = 0L
+    private var movedPastSlop = false
+    private var longPressReached = false
+    private var terminalHoldTriggered = false
+    private var awaitingSecondTap = false
+    private var inSecondTap = false
+
+    private var longTaskToken: Any? = null
+    private var veryLongTaskToken: Any? = null
+    private var doubleTapExpireToken: Any? = null
+
+    fun onDown(cfg: GenericGestureConfig<A>) {
+        config = cfg
+        cancelHoldTimers()
+        if (awaitingSecondTap) {
+            cancelDoubleTapTimer()
+            awaitingSecondTap = false
+            inSecondTap = true
+        } else {
+            inSecondTap = false
+        }
+        isDown = true
+        downAtMs = clockMs()
+        movedPastSlop = false
+        longPressReached = false
+        terminalHoldTriggered = false
+        if (!cfg.enabled) {
+            onHoldStageChanged(BubbleHoldStage.IDLE, 0f)
+            return
+        }
+        val hasLong = cfg.longPressAction != cfg.noneAction
+        val hasVeryLong = cfg.veryLongPressAction != cfg.noneAction
+        val longMs = cfg.clampedLongMs()
+        val veryLongMs = cfg.clampedVeryLongMs()
+        if (hasLong || hasVeryLong) {
+            longTaskToken = scheduler.schedule(longMs) {
+                longTaskToken = null
+                if (!isDown || movedPastSlop || terminalHoldTriggered) return@schedule
+                longPressReached = true
+                if (!hasVeryLong && hasLong) {
+                    terminalHoldTriggered = true
+                    onHoldStageChanged(BubbleHoldStage.REACHED_LONG, 1f)
+                    onActionTriggered("Long Press", config.longPressAction)
+                } else {
+                    onHoldStageChanged(BubbleHoldStage.REACHED_LONG, 1f)
+                }
+            }
+        }
+        if (hasVeryLong) {
+            veryLongTaskToken = scheduler.schedule(veryLongMs) {
+                veryLongTaskToken = null
+                if (!isDown || movedPastSlop || terminalHoldTriggered) return@schedule
+                terminalHoldTriggered = true
+                onHoldStageChanged(BubbleHoldStage.REACHED_VERY_LONG, 1f)
+                onActionTriggered("Very Long Press", config.veryLongPressAction)
+            }
+        }
+    }
+
+    fun onDragCancelledGesture() {
+        cancelHoldTimers()
+        cancelDoubleTapTimer()
+        movedPastSlop = true
+        awaitingSecondTap = false
+        inSecondTap = false
+        onHoldStageChanged(BubbleHoldStage.IDLE, 0f)
+    }
+
+    fun onUp() {
+        cancelHoldTimers()
+        onHoldStageChanged(BubbleHoldStage.IDLE, 0f)
+        if (!isDown) return
+        isDown = false
+        if (movedPastSlop || terminalHoldTriggered || !config.enabled) {
+            inSecondTap = false
+            return
+        }
+        if (longPressReached) {
+            inSecondTap = false
+            if (config.longPressAction != config.noneAction) {
+                onActionTriggered("Long Press", config.longPressAction)
+            }
+            return
+        }
+        val elapsed = (clockMs() - downAtMs).coerceAtLeast(0L)
+        if (elapsed >= config.clampedLongMs() &&
+            (config.longPressAction != config.noneAction || config.veryLongPressAction != config.noneAction)
+        ) {
+            inSecondTap = false
+            if (config.veryLongPressAction != config.noneAction && elapsed >= config.clampedVeryLongMs()) {
+                onActionTriggered("Very Long Press", config.veryLongPressAction)
+            } else if (config.longPressAction != config.noneAction) {
+                onActionTriggered("Long Press", config.longPressAction)
+            }
+            return
+        }
+        if (inSecondTap) {
+            inSecondTap = false
+            if (config.doubleTapAction != config.noneAction) {
+                onActionTriggered("Double Tap", config.doubleTapAction)
+            } else if (config.singleTapAction != config.noneAction) {
+                onActionTriggered("Single Tap", config.singleTapAction)
+            }
+            return
+        }
+        if (config.shouldBypassDoubleTapDelay()) {
+            if (config.singleTapAction != config.noneAction) {
+                onActionTriggered("Single Tap", config.singleTapAction)
+            }
+            return
+        }
+        awaitingSecondTap = true
+        doubleTapExpireToken = scheduler.schedule(config.doubleTapTimeoutMs.coerceIn(140L, 600L)) {
+            doubleTapExpireToken = null
+            val wasWaiting = awaitingSecondTap
+            awaitingSecondTap = false
+            if (wasWaiting && config.singleTapAction != config.noneAction) {
+                onActionTriggered("Single Tap", config.singleTapAction)
+            }
+        }
+    }
+
+    fun onCancel() {
+        cancelHoldTimers()
+        cancelDoubleTapTimer()
+        isDown = false
+        movedPastSlop = false
+        longPressReached = false
+        terminalHoldTriggered = false
+        awaitingSecondTap = false
+        inSecondTap = false
+        onHoldStageChanged(BubbleHoldStage.IDLE, 0f)
+    }
+
+    private fun cancelHoldTimers() {
+        longTaskToken?.let { scheduler.cancel(it) }
+        longTaskToken = null
+        veryLongTaskToken?.let { scheduler.cancel(it) }
+        veryLongTaskToken = null
+    }
+
+    private fun cancelDoubleTapTimer() {
+        doubleTapExpireToken?.let { scheduler.cancel(it) }
+        doubleTapExpireToken = null
+    }
+}
+
 enum class BubbleHoldStage {
     IDLE,
     PROGRESS_LONG,

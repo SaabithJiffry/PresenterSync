@@ -12,7 +12,9 @@ import android.widget.Toast
 import com.saabithjiffry.presentersync.remote.input.BubbleGestureAction
 import com.saabithjiffry.presentersync.remote.input.BubbleGestureRecognizer
 import com.saabithjiffry.presentersync.remote.input.BubbleHoldStage
+import com.saabithjiffry.presentersync.remote.input.FourStageGestureRecognizer
 import com.saabithjiffry.presentersync.remote.input.GestureScheduler
+import com.saabithjiffry.presentersync.remote.input.SceneGestureAction
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
@@ -74,7 +76,7 @@ class FloatingMicOverlayManager(
         get() = hiddenForEasterEgg || suppressedForPodium
     private var easterHoldRunnable: Runnable? = null
     private var easterProgressRunnable: Runnable? = null
-    private var activeSceneHoldController: ScenePillHoldController? = null
+    private var activeSceneRecognizer: FourStageGestureRecognizer<SceneGestureAction>? = null
     private var sceneHoldTickRunnable: Runnable? = null
     @Volatile
     private var isTouchActive = false
@@ -228,7 +230,7 @@ class FloatingMicOverlayManager(
             activeTouchController?.onCancel()
             sceneHoldTickRunnable?.let { handler.removeCallbacks(it) }
             sceneHoldTickRunnable = null
-            activeSceneHoldController?.onCancel()
+            activeSceneRecognizer?.onCancel()
             visView?.visibility = if (suppressedForPodium) View.GONE else View.INVISIBLE
         } else {
             visView?.visibility = View.VISIBLE
@@ -377,8 +379,8 @@ class FloatingMicOverlayManager(
         activeTouchController = null
         sceneHoldTickRunnable?.let { handler.removeCallbacks(it) }
         sceneHoldTickRunnable = null
-        activeSceneHoldController?.onCancel()
-        activeSceneHoldController = null
+        activeSceneRecognizer?.onCancel()
+        activeSceneRecognizer = null
         handler.removeCallbacks(restoreDodgeRunnable)
         handler.removeCallbacks(idleDimRunnable)
         isAutoDodged = false
@@ -988,28 +990,19 @@ class FloatingMicOverlayManager(
             sceneView.setHoldVisualState(BubbleHoldStage.IDLE, 0f)
         }
 
-        val holdCtrl = ScenePillHoldController(
+        val sceneRecognizer = createScenePillGestureRecognizer(
+            context = context,
             scheduler = scheduler,
-            onTapTransition = {
-                runCatching { sceneView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
-                connectionManager.sendTransitionScene("scene_hud")
-            },
-            onOpenSceneMenu = {
-                runCatching { sceneView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
-                showGroupedSceneQuickMenu()
-            },
-            onResetActiveScene = {
-                runCatching { sceneView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
-                if (connectionManager.sendResetActiveScene("scene_hud")) {
-                    Toast.makeText(context, "Resetting active scene sources...", Toast.LENGTH_SHORT).show()
-                }
-            },
-            onHoldStageUpdate = { st, prog -> sceneView.setHoldVisualState(st, prog) }
+            view = sceneView,
+            configProvider = { currentConfig },
+            connectionManager = connectionManager,
+            onOpenSceneMenu = { showGroupedSceneQuickMenu() }
         )
-        activeSceneHoldController = holdCtrl
+        activeSceneRecognizer = sceneRecognizer
 
         fun startSceneHoldTick() {
             stopSceneHoldTick()
+            val cfgNow = currentConfig.toSceneGestureConfig()
             val holdStartedMs = SystemClock.uptimeMillis()
             val ticker = object : Runnable {
                 override fun run() {
@@ -1017,24 +1010,11 @@ class FloatingMicOverlayManager(
                         stopSceneHoldTick()
                         return
                     }
-                    val elapsed = (SystemClock.uptimeMillis() - holdStartedMs).coerceAtLeast(0L)
-                    if (elapsed >= ScenePillHoldController.STAGE2_HOLD_MS) {
-                        sceneView.setHoldVisualState(BubbleHoldStage.REACHED_VERY_LONG, 1f)
-                        return
+                    val stagePair = computeGenericHoldVisualState(cfgNow, SystemClock.uptimeMillis() - holdStartedMs)
+                    sceneView.setHoldVisualState(stagePair.first, stagePair.second)
+                    if (stagePair.first != BubbleHoldStage.REACHED_VERY_LONG) {
+                        handler.postDelayed(this, 40L)
                     }
-                    val stage = if (elapsed >= ScenePillHoldController.STAGE1_HOLD_MS) {
-                        BubbleHoldStage.PROGRESS_VERY_LONG
-                    } else {
-                        BubbleHoldStage.PROGRESS_LONG
-                    }
-                    val frac = if (elapsed < ScenePillHoldController.STAGE1_HOLD_MS) {
-                        elapsed.toFloat() / ScenePillHoldController.STAGE1_HOLD_MS.toFloat()
-                    } else {
-                        (elapsed - ScenePillHoldController.STAGE1_HOLD_MS).toFloat() /
-                            (ScenePillHoldController.STAGE2_HOLD_MS - ScenePillHoldController.STAGE1_HOLD_MS).toFloat()
-                    }
-                    sceneView.setHoldVisualState(stage, frac.coerceIn(0f, 1f))
-                    handler.postDelayed(this, 40L)
                 }
             }
             sceneHoldTickRunnable = ticker
@@ -1057,7 +1037,7 @@ class FloatingMicOverlayManager(
                     startParamX = params.x
                     startParamY = params.y
                     movedPastSlop = false
-                    holdCtrl.onDown()
+                    sceneRecognizer.onDown(currentConfig.toSceneGestureConfig())
                     startSceneHoldTick()
                     true
                 }
@@ -1068,7 +1048,7 @@ class FloatingMicOverlayManager(
                         if (!movedPastSlop && (abs(dx) > lockCancelSlopPx || abs(dy) > lockCancelSlopPx)) {
                             movedPastSlop = true
                             stopSceneHoldTick()
-                            holdCtrl.onDragCancelled()
+                            sceneRecognizer.onDragCancelledGesture()
                         }
                         return@setOnTouchListener true
                     }
@@ -1076,7 +1056,7 @@ class FloatingMicOverlayManager(
                         movedPastSlop = true
                         isDragging = true
                         stopSceneHoldTick()
-                        holdCtrl.onDragCancelled()
+                        sceneRecognizer.onDragCancelledGesture()
                         stopBreathing()
                     }
                     if (movedPastSlop) {
@@ -1091,19 +1071,19 @@ class FloatingMicOverlayManager(
                     if (isDragging) {
                         isDragging = false
                         finishStackDragAndPersist(stack, params, density)
-                        holdCtrl.onDragCancelled()
+                        sceneRecognizer.onDragCancelledGesture()
                         if (currentConn.connected && currentConn.isMuted) {
                             startBreathing()
                         }
                     } else {
-                        holdCtrl.onUp()
+                        sceneRecognizer.onUp()
                     }
                     true
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     isTouchActive = false
                     stopSceneHoldTick()
-                    holdCtrl.onCancel()
+                    sceneRecognizer.onCancel()
                     isDragging = false
                     if (currentConn.connected && currentConn.isMuted) {
                         startBreathing()

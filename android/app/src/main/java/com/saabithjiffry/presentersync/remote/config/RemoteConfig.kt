@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.saabithjiffry.presentersync.remote.input.BubbleGestureAction
 import com.saabithjiffry.presentersync.remote.input.BubbleGestureConfig
+import com.saabithjiffry.presentersync.remote.input.GenericGestureConfig
+import com.saabithjiffry.presentersync.remote.input.RecordGestureAction
+import com.saabithjiffry.presentersync.remote.input.SceneGestureAction
 import com.saabithjiffry.presentersync.remote.network.RelayCrypto
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -186,6 +189,16 @@ data class RemoteConfig(
     val veryLongPressAction: BubbleGestureAction = BubbleGestureAction.NONE,
     val longPressDurationMs: Int = 600,
     val veryLongPressDurationMs: Int = 1400,
+    val sceneResetDelayMs: Int = 150,
+    val gestureConfigVersion: Int = CURRENT_GESTURE_CONFIG_VERSION,
+    val sceneSingleTapAction: SceneGestureAction = SceneGestureAction.NONE,
+    val sceneDoubleTapAction: SceneGestureAction = SceneGestureAction.NONE,
+    val sceneLongPressAction: SceneGestureAction = SceneGestureAction.TRANSITION_SCENE,
+    val sceneVeryLongPressAction: SceneGestureAction = SceneGestureAction.RESET_ACTIVE_SCENE,
+    val recSingleTapAction: RecordGestureAction = RecordGestureAction.NONE,
+    val recDoubleTapAction: RecordGestureAction = RecordGestureAction.NONE,
+    val recLongPressAction: RecordGestureAction = RecordGestureAction.PAUSE_RESUME_REC,
+    val recVeryLongPressAction: RecordGestureAction = RecordGestureAction.STOP_REC,
     val enableMagneticSnap: Boolean = true,
     val hudClickThrough: Boolean = false,
     val hdmiHdcpRecoveryEnabled: Boolean = false,
@@ -232,6 +245,32 @@ data class RemoteConfig(
         longPressDurationMs = longPressDurationMs.toLong(),
         veryLongPressDurationMs = veryLongPressDurationMs.toLong()
     )
+
+    fun toSceneGestureConfig(): GenericGestureConfig<SceneGestureAction> = GenericGestureConfig(
+        enabled = enableHudClickActions,
+        singleTapAction = sceneSingleTapAction,
+        doubleTapAction = sceneDoubleTapAction,
+        longPressAction = sceneLongPressAction,
+        veryLongPressAction = sceneVeryLongPressAction,
+        noneAction = SceneGestureAction.NONE,
+        longPressDurationMs = longPressDurationMs.toLong(),
+        veryLongPressDurationMs = veryLongPressDurationMs.toLong()
+    )
+
+    fun toRecordGestureConfig(): GenericGestureConfig<RecordGestureAction> = GenericGestureConfig(
+        enabled = enableHudClickActions,
+        singleTapAction = recSingleTapAction,
+        doubleTapAction = recDoubleTapAction,
+        longPressAction = recLongPressAction,
+        veryLongPressAction = recVeryLongPressAction,
+        noneAction = RecordGestureAction.NONE,
+        longPressDurationMs = longPressDurationMs.toLong(),
+        veryLongPressDurationMs = veryLongPressDurationMs.toLong()
+    )
+
+    companion object {
+        const val CURRENT_GESTURE_CONFIG_VERSION = 2
+    }
 
     fun withNormalizedPttMutualExclusion(prev: RemoteConfig = this): RemoteConfig {
         if (!enablePushToTalk) return this
@@ -301,14 +340,79 @@ class RemoteConfigStore private constructor(
 
         val longMs = prefs.getInt("longPressDurationMs", 600).coerceIn(300, 2000)
         val veryLongMs = prefs.getInt("veryLongPressDurationMs", 1400).coerceIn(longMs + 300, 4000)
-        val singleTap = prefs.getString("singleTapAction", null)?.let { BubbleGestureAction.fromRaw(it) }
-            ?: BubbleGestureAction.NONE
-        val doubleTap = prefs.getString("doubleTapAction", null)?.let { BubbleGestureAction.fromRaw(it) }
-            ?: BubbleGestureAction.OPEN_QUICK_MENU
-        val longPress = prefs.getString("longPressAction", null)?.let { BubbleGestureAction.fromRaw(it) }
-            ?: BubbleGestureAction.TOGGLE_MUTE
-        val veryLongPress = prefs.getString("veryLongPressAction", null)?.let { BubbleGestureAction.fromRaw(it) }
-            ?: BubbleGestureAction.NONE
+        val storedGestureVer = prefs.getInt("gestureConfigVersion", 0)
+        val resetDelayMs = prefs.getInt("sceneResetDelayMs", 150).coerceIn(50, 1500)
+        val showScenePref: Boolean
+        val singleTap: BubbleGestureAction
+        val doubleTap: BubbleGestureAction
+        val longPress: BubbleGestureAction
+        val veryLongPress: BubbleGestureAction
+        val scSingle: SceneGestureAction
+        val scDouble: SceneGestureAction
+        val scLong: SceneGestureAction
+        val scVeryLong: SceneGestureAction
+        val recSingle: RecordGestureAction
+        val recDouble: RecordGestureAction
+        val recLong: RecordGestureAction
+        val recVeryLong: RecordGestureAction
+        if (storedGestureVer < RemoteConfig.CURRENT_GESTURE_CONFIG_VERSION) {
+            showScenePref = false
+            singleTap = BubbleGestureAction.NONE
+            doubleTap = BubbleGestureAction.OPEN_QUICK_MENU
+            longPress = BubbleGestureAction.TOGGLE_MUTE
+            veryLongPress = BubbleGestureAction.NONE
+            scSingle = SceneGestureAction.NONE
+            scDouble = SceneGestureAction.NONE
+            scLong = SceneGestureAction.TRANSITION_SCENE
+            scVeryLong = SceneGestureAction.RESET_ACTIVE_SCENE
+            recSingle = RecordGestureAction.NONE
+            recDouble = RecordGestureAction.NONE
+            recLong = RecordGestureAction.PAUSE_RESUME_REC
+            recVeryLong = RecordGestureAction.STOP_REC
+            prefs.edit()
+                .putInt("gestureConfigVersion", RemoteConfig.CURRENT_GESTURE_CONFIG_VERSION)
+                .putBoolean("showSceneIndicator", false)
+                .putString("singleTapAction", singleTap.rawValue)
+                .putString("doubleTapAction", doubleTap.rawValue)
+                .putString("longPressAction", longPress.rawValue)
+                .putString("veryLongPressAction", veryLongPress.rawValue)
+                .putString("sceneSingleTapAction", scSingle.rawValue)
+                .putString("sceneDoubleTapAction", scDouble.rawValue)
+                .putString("sceneLongPressAction", scLong.rawValue)
+                .putString("sceneVeryLongPressAction", scVeryLong.rawValue)
+                .putString("recSingleTapAction", recSingle.rawValue)
+                .putString("recDoubleTapAction", recDouble.rawValue)
+                .putString("recLongPressAction", recLong.rawValue)
+                .putString("recVeryLongPressAction", recVeryLong.rawValue)
+                .putInt("sceneResetDelayMs", resetDelayMs)
+                .apply()
+        } else {
+            showScenePref = prefs.getBoolean("showSceneIndicator", false)
+            singleTap = prefs.getString("singleTapAction", null)?.let { BubbleGestureAction.fromRaw(it) }
+                ?: BubbleGestureAction.NONE
+            doubleTap = prefs.getString("doubleTapAction", null)?.let { BubbleGestureAction.fromRaw(it) }
+                ?: BubbleGestureAction.OPEN_QUICK_MENU
+            longPress = prefs.getString("longPressAction", null)?.let { BubbleGestureAction.fromRaw(it) }
+                ?: BubbleGestureAction.TOGGLE_MUTE
+            veryLongPress = prefs.getString("veryLongPressAction", null)?.let { BubbleGestureAction.fromRaw(it) }
+                ?: BubbleGestureAction.NONE
+            scSingle = prefs.getString("sceneSingleTapAction", null)?.let { SceneGestureAction.fromRaw(it) }
+                ?: SceneGestureAction.NONE
+            scDouble = prefs.getString("sceneDoubleTapAction", null)?.let { SceneGestureAction.fromRaw(it) }
+                ?: SceneGestureAction.NONE
+            scLong = prefs.getString("sceneLongPressAction", null)?.let { SceneGestureAction.fromRaw(it) }
+                ?: SceneGestureAction.TRANSITION_SCENE
+            scVeryLong = prefs.getString("sceneVeryLongPressAction", null)?.let { SceneGestureAction.fromRaw(it) }
+                ?: SceneGestureAction.RESET_ACTIVE_SCENE
+            recSingle = prefs.getString("recSingleTapAction", null)?.let { RecordGestureAction.fromRaw(it) }
+                ?: RecordGestureAction.NONE
+            recDouble = prefs.getString("recDoubleTapAction", null)?.let { RecordGestureAction.fromRaw(it) }
+                ?: RecordGestureAction.NONE
+            recLong = prefs.getString("recLongPressAction", null)?.let { RecordGestureAction.fromRaw(it) }
+                ?: RecordGestureAction.PAUSE_RESUME_REC
+            recVeryLong = prefs.getString("recVeryLongPressAction", null)?.let { RecordGestureAction.fromRaw(it) }
+                ?: RecordGestureAction.STOP_REC
+        }
 
         val rawPtm = prefs.getBoolean("enablePushToMute", false)
         val rawPtt = prefs.getBoolean("enablePushToTalk", false)
@@ -340,7 +444,7 @@ class RemoteConfigStore private constructor(
             exitShortcut = prefs.getString("exitShortcut", "Alt+Shift+F12").orEmpty().ifBlank { "Alt+Shift+F12" },
             hotkeysSuspended = prefs.getBoolean("hotkeysSuspended", false),
             showIndicator = prefs.getBoolean("showIndicator", true),
-            showSceneIndicator = prefs.getBoolean("showSceneIndicator", false),
+            showSceneIndicator = showScenePref,
             groupSceneWithMicHud = prefs.getBoolean("groupSceneWithMicHud", true),
             themeMode = ThemeMode.fromRaw(prefs.getString("themeMode", "System")),
             hudColorPreset = HudColorPalettes.normalize(prefs.getString("hudColorPreset", "Standard").orEmpty()),
@@ -369,6 +473,16 @@ class RemoteConfigStore private constructor(
             veryLongPressAction = if (rawPtt) BubbleGestureAction.NONE else veryLongPress,
             longPressDurationMs = longMs,
             veryLongPressDurationMs = veryLongMs,
+            sceneResetDelayMs = resetDelayMs,
+            gestureConfigVersion = RemoteConfig.CURRENT_GESTURE_CONFIG_VERSION,
+            sceneSingleTapAction = scSingle,
+            sceneDoubleTapAction = scDouble,
+            sceneLongPressAction = scLong,
+            sceneVeryLongPressAction = scVeryLong,
+            recSingleTapAction = recSingle,
+            recDoubleTapAction = recDouble,
+            recLongPressAction = recLong,
+            recVeryLongPressAction = recVeryLong,
             enableMagneticSnap = prefs.getBoolean("enableMagneticSnap", true),
             hudClickThrough = prefs.getBoolean("hudClickThrough", false),
             hdmiHdcpRecoveryEnabled = prefs.getBoolean("hdmiHdcpRecoveryEnabled", false),
@@ -669,6 +783,16 @@ class RemoteConfigStore private constructor(
             .putString("veryLongPressAction", c.veryLongPressAction.rawValue)
             .putInt("longPressDurationMs", c.longPressDurationMs)
             .putInt("veryLongPressDurationMs", c.veryLongPressDurationMs)
+            .putInt("sceneResetDelayMs", c.sceneResetDelayMs.coerceIn(50, 1500))
+            .putInt("gestureConfigVersion", RemoteConfig.CURRENT_GESTURE_CONFIG_VERSION)
+            .putString("sceneSingleTapAction", c.sceneSingleTapAction.rawValue)
+            .putString("sceneDoubleTapAction", c.sceneDoubleTapAction.rawValue)
+            .putString("sceneLongPressAction", c.sceneLongPressAction.rawValue)
+            .putString("sceneVeryLongPressAction", c.sceneVeryLongPressAction.rawValue)
+            .putString("recSingleTapAction", c.recSingleTapAction.rawValue)
+            .putString("recDoubleTapAction", c.recDoubleTapAction.rawValue)
+            .putString("recLongPressAction", c.recLongPressAction.rawValue)
+            .putString("recVeryLongPressAction", c.recVeryLongPressAction.rawValue)
             .putBoolean("enableMagneticSnap", c.enableMagneticSnap)
             .putBoolean("hudClickThrough", c.hudClickThrough)
             .putBoolean("hdmiHdcpRecoveryEnabled", c.hdmiHdcpRecoveryEnabled)

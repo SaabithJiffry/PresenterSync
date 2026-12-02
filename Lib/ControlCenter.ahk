@@ -678,6 +678,99 @@ _ApplyLiveHotkeyRebindOrReload(state, dlg := "") {
         try state.refreshHelpFn.Call()
 }
 
+ShowHudGestureSettingsUI(cfg, state := "", surface := "primary", *) {
+    if (!IsObject(cfg))
+        return ""
+    isRemote := (StrLower(Trim(surface)) = "remote")
+    _BuildChoices(pk, curVal) {
+        ids := GetAllowedPillGestureActions(pk)
+        labels := []
+        chooseIdx := 1
+        for i, actId in ids {
+            labels.Push(GetPillGestureDisplayLabel(actId))
+            if (StrLower(actId) = StrLower(curVal))
+                chooseIdx := i
+        }
+        return { ids: ids, labels: labels, chooseIdx: chooseIdx }
+    }
+
+    micIds := GetAllowedPillGestureActions("mic")
+    recIds := GetAllowedPillGestureActions("rec")
+    scnIds := GetAllowedPillGestureActions("scene")
+    mS := _BuildChoices("mic", ResolvePillGestureAction(cfg, "mic", "single", surface))
+    mD := _BuildChoices("mic", ResolvePillGestureAction(cfg, "mic", "double", surface))
+    mL := _BuildChoices("mic", ResolvePillGestureAction(cfg, "mic", "long", surface))
+    mV := _BuildChoices("mic", ResolvePillGestureAction(cfg, "mic", "very_long", surface))
+    rS := _BuildChoices("rec", ResolvePillGestureAction(cfg, "rec", "single", surface))
+    rD := _BuildChoices("rec", ResolvePillGestureAction(cfg, "rec", "double", surface))
+    rL := _BuildChoices("rec", ResolvePillGestureAction(cfg, "rec", "long", surface))
+    rV := _BuildChoices("rec", ResolvePillGestureAction(cfg, "rec", "very_long", surface))
+    sS := _BuildChoices("scene", ResolvePillGestureAction(cfg, "scene", "single", surface))
+    sD := _BuildChoices("scene", ResolvePillGestureAction(cfg, "scene", "double", surface))
+    sL := _BuildChoices("scene", ResolvePillGestureAction(cfg, "scene", "long", surface))
+    sV := _BuildChoices("scene", ResolvePillGestureAction(cfg, "scene", "very_long", surface))
+
+    curDelay := GetSceneResetDelayMs(cfg)
+    elements := [
+        { type: "Text", opts: "xm w520 h22 role:tabText", text: "OBS Source Reset Delay (ms, 50-1500, default 150):" },
+        { type: "Edit", id: "resetDelay", opts: "xm y+4 w120 h24", value: String(curDelay) },
+        { type: "Text", opts: "xm y+10 w520 h20 role:tabText", text: "Mute Pill Gestures (Single / Double / Long 0.6s / Very Long 1.4s):" },
+        { type: "DropDownList", id: "micS", opts: "xm y+4 w126 Choose" mS.chooseIdx, items: mS.labels },
+        { type: "DropDownList", id: "micD", opts: "x+6 yp w126 Choose" mD.chooseIdx, items: mD.labels },
+        { type: "DropDownList", id: "micL", opts: "x+6 yp w126 Choose" mL.chooseIdx, items: mL.labels },
+        { type: "DropDownList", id: "micV", opts: "x+6 yp w126 Choose" mV.chooseIdx, items: mV.labels },
+        { type: "Text", opts: "xm y+10 w520 h20 role:tabText", text: "OBS Recording Gestures (Pause/Resume ignores when idle):" },
+        { type: "DropDownList", id: "recS", opts: "xm y+4 w126 Choose" rS.chooseIdx, items: rS.labels },
+        { type: "DropDownList", id: "recD", opts: "x+6 yp w126 Choose" rD.chooseIdx, items: rD.labels },
+        { type: "DropDownList", id: "recL", opts: "x+6 yp w126 Choose" rL.chooseIdx, items: rL.labels },
+        { type: "DropDownList", id: "recV", opts: "x+6 yp w126 Choose" rV.chooseIdx, items: rV.labels },
+        { type: "Text", opts: "xm y+10 w520 h20 role:tabText", text: "OBS Scene Pill Gestures (Drag always cancels hold):" },
+        { type: "DropDownList", id: "scnS", opts: "xm y+4 w126 Choose" sS.chooseIdx, items: sS.labels },
+        { type: "DropDownList", id: "scnD", opts: "x+6 yp w126 Choose" sD.chooseIdx, items: sD.labels },
+        { type: "DropDownList", id: "scnL", opts: "x+6 yp w126 Choose" sL.chooseIdx, items: sL.labels },
+        { type: "DropDownList", id: "scnV", opts: "x+6 yp w126 Choose" sV.chooseIdx, items: sV.labels }
+    ]
+
+    SaveGestures(values, ctrls, dlg) {
+        dRaw := Trim(values["resetDelay"])
+        cfg.SceneResetDelayMs := IsInteger(dRaw) ? Max(50, Min(1500, Integer(dRaw))) : UIConstants.DEFAULT_SCENE_RESET_DELAY_MS
+        cfg.Write("Settings", "SceneResetDelayMs", cfg.SceneResetDelayMs)
+        cfg.GestureConfigVersion := UIConstants.CURRENT_GESTURE_CONFIG_VERSION
+        cfg.Write("Gestures", "GestureConfigVersion", cfg.GestureConfigVersion)
+
+        mapSpecs := [
+            ["MicSingleTapAction", ctrls["micS"].Value, micIds],
+            ["MicDoubleTapAction", ctrls["micD"].Value, micIds],
+            ["MicLongPressAction", ctrls["micL"].Value, micIds],
+            ["MicVeryLongPressAction", ctrls["micV"].Value, micIds],
+            ["RecSingleTapAction", ctrls["recS"].Value, recIds],
+            ["RecDoubleTapAction", ctrls["recD"].Value, recIds],
+            ["RecLongPressAction", ctrls["recL"].Value, recIds],
+            ["RecVeryLongPressAction", ctrls["recV"].Value, recIds],
+            ["SceneSingleTapAction", ctrls["scnS"].Value, scnIds],
+            ["SceneDoubleTapAction", ctrls["scnD"].Value, scnIds],
+            ["SceneLongPressAction", ctrls["scnL"].Value, scnIds],
+            ["SceneVeryLongPressAction", ctrls["scnV"].Value, scnIds]
+        ]
+        for _, sp in mapSpecs {
+            idx := Max(1, Min(sp[3].Length, Integer(sp[2])))
+            actVal := sp[3][idx]
+            cfg.%sp[1]% := actVal
+            cfg.Write("Gestures", sp[1], actVal)
+        }
+        if (dlg.HasOwnProp("_releaseState"))
+            try dlg._releaseState.Call()
+        try dlg.Destroy()
+        if (IsSet(ShowCaptureSafeMicroToast))
+            try ShowCaptureSafeMicroToast("HUD Gestures & Reset Delay saved (" cfg.SceneResetDelayMs " ms).", 2200)
+    }
+
+    return BuildSettingsWindow("HUD Gestures & Reset Delay", elements, SaveGestures, {
+        saveBtnText: "Save & Apply",
+        saveBtnOpts: "xm w522 h32 Default y+16"
+    })
+}
+
 ChangeAppHotkeysUI(cfg, state := "", *) {
     hasLiveRebind := (IsObject(state) && state.HasOwnProp("rebindHotkeysFn") && state.rebindHotkeysFn)
     SaveAppHk(values, ctrls, dlg) {
@@ -2409,11 +2502,14 @@ ShowControlCenterWindow(cfg, state := "", *) {
     chkExcludeCapture := ccGui.Add("Checkbox", "x32 y456 w310 h22" (cfg.ExcludeFromCapture ? " Checked" : ""), "Hide HUD from Screen Share / Capture")
     chkExcludeSecCapture := ccGui.Add("Checkbox", "x360 y456 w320 h22" (cfg.ExcludeSecondaryFromCapture ? " Checked" : ""), "Hide Secondary Pill from Capture")
     chkShowZoomLayer := ccGui.Add("Checkbox", "x32 y480 w310 h22" (cfg.ShowZoomLayerHud ? " Checked" : ""), "Show Zoom Chat && Zoom Rec HUD (Row 2)")
+    btnHudGestures := ccGui.Add("Button", "x360 y478 w320 h26", "Configure HUD Gestures && Reset Delay...")
     Theme.RegisterControl(ccGui, chkShowRow2, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkShowRow3, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkExcludeCapture, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkExcludeSecCapture, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkShowZoomLayer, "Checkbox", "tabText")
+    Theme.RegisterControl(ccGui, btnHudGestures, "Button", "tabButton")
+    btnHudGestures.OnEvent("Click", (*) => ShowHudGestureSettingsUI(cfg, state, "primary"))
 
     ; ==========================================================================
     ; TAB 5: REMOTE COMPANION

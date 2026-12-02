@@ -1162,6 +1162,8 @@ StopAllRemoteTimers(state) {
         stopped += 1
     if (CancelRemoteBridgeHandshakeWatchdog(state))
         stopped += 1
+    if (IsSet(CancelPillTapTimers))
+        try CancelPillTapTimers(state)
     return stopped
 }
 

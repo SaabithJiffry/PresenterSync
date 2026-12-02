@@ -1931,11 +1931,32 @@ class ConnectionManager(
                     _events.tryEmit(RemoteEvent.ToastMessage("No active OBS scene selected to reset."))
                     false
                 } else {
-                    obs.sendResetSceneSources(curScene)
+                    obs.sendResetSceneSources(curScene, configStore.current.sceneResetDelayMs.toLong())
                 }
             },
             relayAction = { it.sendResetActiveScene() }
         )
+
+    fun executeRecordGestureAction(
+        action: com.saabithjiffry.presentersync.remote.input.RecordGestureAction,
+        source: String = "hud"
+    ): Boolean {
+        if (_uiState.value.isTallyOnly) {
+            _events.tryEmit(RemoteEvent.ToastMessage("Read-only Tally-Only role cannot control OBS recording."))
+            return false
+        }
+        val recActive = _uiState.value.recState != 0
+        return when (action) {
+            com.saabithjiffry.presentersync.remote.input.RecordGestureAction.NONE,
+            com.saabithjiffry.presentersync.remote.input.RecordGestureAction.OPEN_QUICK_MENU -> false
+            com.saabithjiffry.presentersync.remote.input.RecordGestureAction.START_REC ->
+                if (!recActive) sendToggleRecord(source) else false
+            com.saabithjiffry.presentersync.remote.input.RecordGestureAction.PAUSE_RESUME_REC ->
+                if (recActive) sendPauseRecord(source) else false
+            com.saabithjiffry.presentersync.remote.input.RecordGestureAction.STOP_REC ->
+                if (recActive) sendToggleRecord(source) else false
+        }
+    }
 
     fun sendTimerCommand(action: String, durationSec: Int = 0, source: String = "director"): Boolean {
         val st = _uiState.value
