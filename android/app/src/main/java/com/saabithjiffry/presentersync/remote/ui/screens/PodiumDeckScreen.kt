@@ -15,6 +15,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -197,6 +198,14 @@ fun PodiumDeckScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            if (conn.sceneFreezeState == "frozen" || conn.sceneFreezeState == "disconnected") {
+                PodiumFreezeAlertBanner(
+                    conn = conn,
+                    canControl = canControl,
+                    onResetSource = { podiumRunWithCooldown(deckTapGate, 250L) { app.connectionManager.sendResetActiveScene("podium_freeze") } }
+                )
+            }
+
             PodiumMuteTouchSurface(
                 conn = conn,
                 canControl = !conn.connected || !conn.isTallyOnly,
@@ -287,6 +296,63 @@ fun PodiumDeckScreen(
 }
 
 @Composable
+private fun PodiumFreezeAlertBanner(
+    conn: ConnectionUiState,
+    canControl: Boolean,
+    onResetSource: () -> Unit
+) {
+    val isLost = conn.sceneFreezeState == "disconnected"
+    val accent = if (isLost) Color(0xFFEF4444) else PodiumAmberAlert
+    val srcLabel = conn.sceneFreezeSource.ifBlank { conn.activeScene.ifBlank { "Active Source" } }
+    val reasonLabel = conn.sceneFreezeReason.replace('_', ' ').ifBlank { "Check video capture input" }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = accent.copy(alpha = 0.16f),
+        border = BorderStroke(1.5.dp, accent)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (isLost) "SIGNAL LOST" else "FEED FROZEN",
+                    color = accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp
+                )
+                Text(
+                    text = "$srcLabel ($reasonLabel)",
+                    color = Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (canControl) {
+                Button(
+                    onClick = onResetSource,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        contentColor = Color(0xFF0F172A)
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text("Reset Source", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun PodiumTopBar(
     conn: ConnectionUiState,
     onExitPodium: () -> Unit
@@ -317,6 +383,23 @@ private fun PodiumTopBar(
                         Text(
                             text = "TALLY-ONLY",
                             color = PodiumAmberAlert,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+                if (conn.sceneFreezeState == "frozen" || conn.sceneFreezeState == "disconnected") {
+                    val isLost = conn.sceneFreezeState == "disconnected"
+                    val badgeCol = if (isLost) Color(0xFFEF4444) else PodiumAmberAlert
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = badgeCol.copy(alpha = 0.22f),
+                        border = BorderStroke(1.dp, badgeCol.copy(alpha = 0.75f))
+                    ) {
+                        Text(
+                            text = if (isLost) "SIGNAL LOST" else "FEED FROZEN",
+                            color = badgeCol,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)

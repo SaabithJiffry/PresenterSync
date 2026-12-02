@@ -781,7 +781,8 @@ class HostCompanionBridge {
             || cmd = "ppt_next" || cmd = "ppt_prev" || cmd = "slide_start"
             || cmd = "timer_start" || cmd = "timer_pause" || cmd = "timer_reset"
             || cmd = "stage_nudge" || cmd = "add_bookmark"
-            || cmd = "switch_scene" || cmd = "transition_scene" || cmd = "reset_active_scene")
+            || cmd = "switch_scene" || cmd = "transition_scene" || cmd = "reset_active_scene"
+            || cmd = "presentation_pulse")
     }
 
     _SyncClientPolicyFromDevice(devId) {
@@ -2496,6 +2497,14 @@ class HostCompanionBridge {
                     ok := ExecuteHostResetActiveScene(this.cfg, this.state)
                 failCode := (!ok && IsObject(this.state) && this.state.HasOwnProp("sceneResetInProgress") && this.state.sceneResetInProgress) ? "reset_in_progress" : "obs_offline"
                 this._QueueCmdResult(c, "reset_active_scene", ok, cmdId, ok ? "" : failCode)
+            case "presentation_pulse":
+                sHash := JsonCodec.GetStr(msgObj, "screenHash")
+                sAdv := JsonCodec.GetBool(msgObj, "slideAdvance", false)
+                sTs := JsonCodec.GetInt(msgObj, "ts", 0)
+                okPulse := IsSet(RecordRemotePresentationPulse)
+                    ? RecordRemotePresentationPulse(this.state, this.cfg, c.deviceId, sHash, sAdv, sTs)
+                    : false
+                this._QueueCmdResult(c, "presentation_pulse", okPulse, cmdId)
             case "toggle_standby":
                 ok := ExecuteHostToggleStandby(this.cfg, this.state)
                 this._QueueCmdResult(c, "toggle_standby", ok, cmdId)
@@ -2690,10 +2699,14 @@ class HostCompanionBridge {
         tRem := this.state.HasOwnProp("timerRemainingSec") ? Integer(this.state.timerRemainingSec) : 600
         tPre := this.state.HasOwnProp("timerPresetSec") ? Integer(this.state.timerPresetSec) : 600
         lastActor := this.state.HasOwnProp("lastActionActor") ? String(this.state.lastActionActor) : ""
+        frzSt := (this.state.HasOwnProp("sceneFreezeState") && this.state.sceneFreezeState != "") ? String(this.state.sceneFreezeState) : "ok"
+        frzSrc := this.state.HasOwnProp("sceneFreezeSource") ? String(this.state.sceneFreezeSource) : ""
+        frzRsn := this.state.HasOwnProp("sceneFreezeReason") ? String(this.state.sceneFreezeReason) : ""
+        frzSince := (this.state.HasOwnProp("sceneFreezeSinceMs") && IsInteger(this.state.sceneFreezeSinceMs)) ? Max(0, Integer(this.state.sceneFreezeSinceMs)) : 0
         hostUuid := EnsureHostUuid(this.cfg)
         bootId := _HB_JsonEscape(this._EnsureBootId())
         ver := _HB_JsonEscape(UIConstants.APP_VERSION)
-        return '"protocolVersion":' HostBridgeConstants.PROTOCOL_VERSION ',"appVersion":"' ver '","hostBootId":"' bootId '","stateSeq":' this.stateSeq ',"hostUuid":"' _HB_JsonEscape(hostUuid) '","isMuted":' isMutedStr ',"lastActionActor":"' _HB_JsonEscape(lastActor) '","routingMode":' mode ',"targetMicName":"' _HB_JsonEscape(micName) '","conferencingApp":"' _HB_JsonEscape(confApp) '","detectedConfApp":"' _HB_JsonEscape(detConfApp) '","meetBgTabWarn":' meetBgWarnStr ',"cameraActive":' camActStr ',"raisedHandCount":' handsCnt ',"screenShareActive":' shareActStr ',"slideIndex":' sIdx ',"slideTotal":' sTot ',"slideTitle":"' _HB_JsonEscape(sTitle) '","slideNotes":"' _HB_JsonEscape(sNotes) '","recState":' recSt ',"obsRecState":' obsRecSt ',"confRecState":' confRecSt ',"recSourceTag":"' _HB_JsonEscape(recSrcTag) '","recSeconds":' recSec ',"obsConnected":' obsConnStr ',"studioModeActive":' studioActStr ',"previewSceneName":"' _HB_JsonEscape(prevScene) '","streamState":' strmSt ',"streamCongestion":' strmCong ',"streamSkippedFrames":' strmSkip ',"streamTotalFrames":' strmTotFrm ',"streamDurationMs":' strmDurMs ',"streamBitrateKbps":' strmKbps ',"streamHealthState":"' _HB_JsonEscape(strmHealth) '","vcamActive":' vcamStr ',"unreadChatCount":' unreadCnt ',"voicePeak":' vPeak ',"streamDropWarn":' streamWarnStr ',"voiceWhileMuted":' voiceMutedStr ',"osMicMutedDrift":' osDriftStr ',"lowDiskWarnLevel":' lowDiskLvl ',"lowDiskMb":' lowDiskMbVal ',"deadMicWarn":' deadMicStr ',"recStallWarn":' recStallStr ',"encoderOverloadWarn":' encOverStr ',"obsCrashedRecWarn":' obsCrashStr ',"forgotStopWarn":' forgotStopStr ',"obsStats":{"activeFps":' obsFps ',"renderSkippedFrames":' obsRSkip ',"outputSkippedFrames":' obsOSkip ',"averageFrameRenderTime":' obsAvgMs '},"quickNudges":' qnJson ',"activeScene":"' _HB_JsonEscape(activeScene) '","scenes":' scenesJson ',"isStandby":' standbyStr ',"isPanic":' panicStr ',"panicUnmuteLocked":' panicLockStr ',"standbyScene":"' _HB_JsonEscape(standbyScene) '","timerState":"' _HB_JsonEscape(tState) '","timerRemainingSec":' tRem ',"timerPresetSec":' tPre ',"version":"' ver '","timestamp":' A_TickCount
+        return '"protocolVersion":' HostBridgeConstants.PROTOCOL_VERSION ',"appVersion":"' ver '","hostBootId":"' bootId '","stateSeq":' this.stateSeq ',"hostUuid":"' _HB_JsonEscape(hostUuid) '","isMuted":' isMutedStr ',"lastActionActor":"' _HB_JsonEscape(lastActor) '","routingMode":' mode ',"targetMicName":"' _HB_JsonEscape(micName) '","conferencingApp":"' _HB_JsonEscape(confApp) '","detectedConfApp":"' _HB_JsonEscape(detConfApp) '","meetBgTabWarn":' meetBgWarnStr ',"cameraActive":' camActStr ',"raisedHandCount":' handsCnt ',"screenShareActive":' shareActStr ',"slideIndex":' sIdx ',"slideTotal":' sTot ',"slideTitle":"' _HB_JsonEscape(sTitle) '","slideNotes":"' _HB_JsonEscape(sNotes) '","recState":' recSt ',"obsRecState":' obsRecSt ',"confRecState":' confRecSt ',"recSourceTag":"' _HB_JsonEscape(recSrcTag) '","recSeconds":' recSec ',"obsConnected":' obsConnStr ',"studioModeActive":' studioActStr ',"previewSceneName":"' _HB_JsonEscape(prevScene) '","streamState":' strmSt ',"streamCongestion":' strmCong ',"streamSkippedFrames":' strmSkip ',"streamTotalFrames":' strmTotFrm ',"streamDurationMs":' strmDurMs ',"streamBitrateKbps":' strmKbps ',"streamHealthState":"' _HB_JsonEscape(strmHealth) '","vcamActive":' vcamStr ',"unreadChatCount":' unreadCnt ',"voicePeak":' vPeak ',"streamDropWarn":' streamWarnStr ',"voiceWhileMuted":' voiceMutedStr ',"osMicMutedDrift":' osDriftStr ',"lowDiskWarnLevel":' lowDiskLvl ',"lowDiskMb":' lowDiskMbVal ',"deadMicWarn":' deadMicStr ',"recStallWarn":' recStallStr ',"encoderOverloadWarn":' encOverStr ',"obsCrashedRecWarn":' obsCrashStr ',"forgotStopWarn":' forgotStopStr ',"sceneFreezeState":"' _HB_JsonEscape(frzSt) '","sceneFreezeSource":"' _HB_JsonEscape(frzSrc) '","sceneFreezeReason":"' _HB_JsonEscape(frzRsn) '","sceneFreezeSinceMs":' frzSince ',"obsStats":{"activeFps":' obsFps ',"renderSkippedFrames":' obsRSkip ',"outputSkippedFrames":' obsOSkip ',"averageFrameRenderTime":' obsAvgMs '},"quickNudges":' qnJson ',"activeScene":"' _HB_JsonEscape(activeScene) '","scenes":' scenesJson ',"isStandby":' standbyStr ',"isPanic":' panicStr ',"panicUnmuteLocked":' panicLockStr ',"standbyScene":"' _HB_JsonEscape(standbyScene) '","timerState":"' _HB_JsonEscape(tState) '","timerRemainingSec":' tRem ',"timerPresetSec":' tPre ',"version":"' ver '","timestamp":' A_TickCount
     }
 
     _BuildMuteStateJson() {

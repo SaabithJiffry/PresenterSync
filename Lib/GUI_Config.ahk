@@ -1548,6 +1548,10 @@ class Config {
     AutoMuteOnFirstObsConnect := false
     EnableLowDiskWatchdog := true
     EnableDeadMicWatchdog := true
+    FreezeMonitorEnabled := true
+    FreezeMonitorMode := "Auto"
+    FreezeCameraThresholdSec := 6
+    FreezeSlidesThresholdMs := 2500
     ShowVoiceMeter := true
     ShowRecTimer := true
     ShowStreamHud := true
@@ -1932,6 +1936,11 @@ class Config {
         this.LastUpdateCheckEpoch := IsInteger(lastUpd) ? Integer(lastUpd) : 0
         this.SkippedUpdateVersion := Trim(this.Read("Settings", "SkippedUpdateVersion", ""))
         this.SceneResetDelayMs := Max(50, Min(1500, this.ReadInt("Settings", "SceneResetDelayMs", UIConstants.DEFAULT_SCENE_RESET_DELAY_MS)))
+        this.FreezeMonitorEnabled := this.ReadBool("Settings", "FreezeMonitorEnabled", true)
+        fModeRaw := StrLower(Trim(this.Read("Settings", "FreezeMonitorMode", "Auto")))
+        this.FreezeMonitorMode := (fModeRaw = "camera") ? "Camera" : ((fModeRaw = "slides") ? "Slides" : ((fModeRaw = "off") ? "Off" : "Auto"))
+        this.FreezeCameraThresholdSec := Max(4, Min(15, this.ReadInt("Settings", "FreezeCameraThresholdSec", 6)))
+        this.FreezeSlidesThresholdMs := Max(2000, Min(10000, this.ReadInt("Settings", "FreezeSlidesThresholdMs", 2500)))
         this._LoadOrMigrateGesturePrefs()
 
         this.savedX := this.Read("Position", "X", "Default")
@@ -2138,6 +2147,10 @@ class Config {
             { sec: "Settings", key: "RemoteInfoHotkey", prop: "RemoteInfoHotkey", kind: "str" },
             { sec: "Settings", key: "ResetSceneHotkey", prop: "ResetSceneHotkey", kind: "str" },
             { sec: "Settings", key: "SceneResetDelayMs", prop: "SceneResetDelayMs", kind: "int" },
+            { sec: "Settings", key: "FreezeMonitorEnabled", prop: "FreezeMonitorEnabled", kind: "bool" },
+            { sec: "Settings", key: "FreezeMonitorMode", prop: "FreezeMonitorMode", kind: "str" },
+            { sec: "Settings", key: "FreezeCameraThresholdSec", prop: "FreezeCameraThresholdSec", kind: "int" },
+            { sec: "Settings", key: "FreezeSlidesThresholdMs", prop: "FreezeSlidesThresholdMs", kind: "int" },
             { sec: "Gestures", key: "GestureConfigVersion", prop: "GestureConfigVersion", kind: "int" },
             { sec: "Gestures", key: "MicSingleTapAction", prop: "MicSingleTapAction", kind: "str" },
             { sec: "Gestures", key: "MicDoubleTapAction", prop: "MicDoubleTapAction", kind: "str" },
@@ -2377,6 +2390,12 @@ class OverlayState {
     sceneHoldProgress := 0.0
     sceneResetInProgress := false
     pendingSceneResetTarget := ""
+    sceneFreezeState := "ok"
+    sceneFreezeSource := ""
+    sceneFreezeReason := ""
+    sceneFreezeSinceMs := 0
+    freezeMonitorTimerFn := ""
+    _freezeState := ""
 
     baseAlpha := 220
     currentAlpha := 220
@@ -2594,7 +2613,7 @@ class OverlayState {
             "streamTimerFn", "autoDodgeTimerFn", "obsTimerFn", "relayTimerFn",
             "sceneMarqueeTimerFn", "zoomTimerFn", "releaseSyncTimerFn", "autoProfileTimerFn",
             "_optimisticTimerFn", "_brbCountdownTimerFn", "sceneResetWatchdogFn",
-            "sceneResetRestoreTimerFn", "sceneResetVerifyTimerFn"
+            "sceneResetRestoreTimerFn", "sceneResetVerifyTimerFn", "freezeMonitorTimerFn"
         ]
         stopped := 0
         for _, prop in timerProps {
@@ -2603,6 +2622,8 @@ class OverlayState {
                 stopped += 1
             }
         }
+        if (IsSet(ShutdownSceneFreezeMonitor))
+            try ShutdownSceneFreezeMonitor(this)
         if (IsSet(CancelPillTapTimers))
             try CancelPillTapTimers(this)
         if (IsSet(CloseStreamDetailsPopover))

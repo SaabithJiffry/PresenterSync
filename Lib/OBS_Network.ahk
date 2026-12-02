@@ -1329,6 +1329,10 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
     confRecSt := (IsObject(state) && state.HasOwnProp("confRecState") && IsInteger(state.confRecState)) ? Integer(state.confRecState) : 0
     recSrcTag := (IsObject(state) && state.HasOwnProp("recSourceTag")) ? String(state.recSourceTag) : ""
     unreadCnt := (IsObject(state) && state.HasOwnProp("unreadChatCount") && IsInteger(state.unreadChatCount)) ? Max(0, Integer(state.unreadChatCount)) : 0
+    frzSt := (IsObject(state) && state.HasOwnProp("sceneFreezeState") && state.sceneFreezeState != "") ? String(state.sceneFreezeState) : "ok"
+    frzSrc := (IsObject(state) && state.HasOwnProp("sceneFreezeSource")) ? String(state.sceneFreezeSource) : ""
+    frzRsn := (IsObject(state) && state.HasOwnProp("sceneFreezeReason")) ? String(state.sceneFreezeReason) : ""
+    frzSince := (IsObject(state) && state.HasOwnProp("sceneFreezeSinceMs") && IsInteger(state.sceneFreezeSinceMs)) ? Max(0, Integer(state.sceneFreezeSinceMs)) : 0
 
     sceneList := _GetHostSceneListForRelay(state)
     dataStr := (cmd = "state") ? (isMuted ? "1" : "0") : ""
@@ -1362,6 +1366,10 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
             . ',"timerState":"' EscapeJsonStr(tSt) '"'
             . ',"timerRemainingSec":' tRem
             . ',"timerPresetSec":' tPre
+            . ',"sceneFreezeState":"' EscapeJsonStr(frzSt) '"'
+            . ',"sceneFreezeSource":"' EscapeJsonStr(frzSrc) '"'
+            . ',"sceneFreezeReason":"' EscapeJsonStr(frzRsn) '"'
+            . ',"sceneFreezeSinceMs":' frzSince
             . ',"activeScene":"' EscapeJsonStr(activeScene) '"'
             . ',"scenes":' scJson '}'
     }
@@ -2575,6 +2583,8 @@ HandleObsClose(cfg, state, ws, status, reason) {
     SyncVCamState(cfg, state, false)
     SyncStudioState(cfg, state, false)
     SyncSceneState(cfg, state, "Scene")
+    if (IsSet(StopSceneFreezeMonitor))
+        try StopSceneFreezeMonitor(state)
     state.previewSceneName := ""
     state.previousProgramScene := ""
     state.sceneList := []
@@ -2716,6 +2726,8 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
         SendObsRequest(ws, "GetStreamStatus", "InitStreamState")
         SendObsRequest(ws, "GetVirtualCamStatus", "InitVCamState")
         RequestObsInputList(ws)
+        if (IsSet(StartSceneFreezeMonitor))
+            try StartSceneFreezeMonitor(cfg, state)
         if (!(state.HasOwnProp("hasEverConnectedObsThisRun") && state.hasEverConnectedObsThisRun)) {
             state.hasEverConnectedObsThisRun := true
             if (IsObject(cfg) && cfg.HasOwnProp("AutoMuteOnFirstObsConnect") && cfg.AutoMuteOnFirstObsConnect) {
@@ -2778,6 +2790,8 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
         else if (InStr(msg, '"eventType":"CurrentProgramSceneChanged"') || InStr(msg, '"eventType": "CurrentProgramSceneChanged"')) {
             if (RegExMatch(msg, '"sceneName"\s*:\s*"((?:[^"\\]|\\.)*)"', &matchScene)) {
                 SyncSceneState(cfg, state, UnescapeJsonStr(matchScene[1]))
+                if (IsSet(NotifyFreezeMonitorSceneChanged))
+                    try NotifyFreezeMonitorSceneChanged(state)
             }
         }
         else if (InStr(msg, '"eventType":"CurrentPreviewSceneChanged"') || InStr(msg, '"eventType": "CurrentPreviewSceneChanged"')) {
@@ -2923,6 +2937,10 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
         }
         else if (RegExMatch(msg, '"requestId"\s*:\s*"(Reset(?:SceneCrawl|CheckDshow|VerifyDshow):[^"]+)"', &mRstId)) {
             _HandleObsSceneResetMessage(cfg, state, mRstId[1], msg)
+        }
+        else if (RegExMatch(msg, '"requestId"\s*:\s*"(Freeze(?:Crawl|CheckDshow|CheckMedia|Shot):[^"]+)"', &mFrzId)) {
+            if (IsSet(_HandleSceneFreezeObsMessage))
+                _HandleSceneFreezeObsMessage(cfg, state, mFrzId[1], msg)
         }
         else if (InStr(msg, '"requestId":"InitInputList"') || InStr(msg, '"requestId": "InitInputList"')) {
             parsedInputs := ParseObsInputList(msg)

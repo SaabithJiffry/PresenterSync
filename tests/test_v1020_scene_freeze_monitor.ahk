@@ -1,0 +1,189 @@
+#Requires AutoHotkey v2.0
+#SingleInstance Force
+
+OnError((err, mode) => (FileAppend("RUNTIME ERROR: " err.Message " (" err.File ":" err.Line ")`n", "*"), ExitApp(2)))
+
+#Include ..\Lib\SceneFreezeMonitor.ahk
+#Include ..\Lib\Gdip.ahk
+#Include ..\Lib\OBS_Network.ahk
+#Include ..\Lib\GUI_Config.ahk
+#Include ..\Lib\HostBridge.ahk
+#Include ..\Lib\WebRemoteUI.ahk
+
+global g_IsTestMode := true
+global pass := 0
+global fail := 0
+
+AssertTrue(cond, label) {
+    global pass, fail
+    if (cond) {
+        pass += 1
+        FileAppend("PASS: " label "`n", "*")
+    } else {
+        fail += 1
+        FileAppend("FAIL: " label "`n", "*")
+    }
+}
+
+MakeSampleLuma(seed, flat := false) {
+    buf := Buffer(3600, 0)
+    Loop 3600 {
+        val := flat ? seed : Mod((A_Index * 17 + seed * 31), 240)
+        NumPut("UChar", val, buf, A_Index - 1)
+    }
+    return { samples: buf, count: 3600, mean: Float(seed), variance: flat ? 0.0 : 1200.0 }
+}
+
+MakeMockState() {
+    return {
+        isMuted: false,
+        isStandby: false,
+        obsConnected: true,
+        currentSceneName: "Main Cam",
+        suppressNudgeBanners: true,
+        sceneFreezeState: "ok",
+        sceneFreezeSource: "",
+        sceneFreezeReason: "",
+        sceneFreezeSinceMs: 0
+    }
+}
+
+MakeMockCfg(mode := "Auto", camSec := 6, slidesMs := 2500) {
+    return {
+        FreezeMonitorEnabled: true,
+        FreezeMonitorMode: mode,
+        FreezeCameraThresholdSec: camSec,
+        FreezeSlidesThresholdMs: slidesMs,
+        AudioRoutingMode: 1,
+        targetMicName: "Mic/Aux",
+        ConferencingApp: "Zoom",
+        StandbySceneName: "BRB",
+        EnableWS: true,
+        HostUuid: "test-host-uuid"
+    }
+}
+
+; 1. Underlying active video/capture source selection (ignores overlays & hidden items)
+items := [
+    Map("sourceName", "Clock Overlay", "inputKind", "text_gdiplus_v2", "sceneItemEnabled", true),
+    Map("sourceName", "Hidden Cam", "inputKind", "dshow_input", "sceneItemEnabled", false),
+    Map("sourceName", "Logo", "inputKind", "image_source", "sceneItemEnabled", true),
+    Map("sourceName", "Mic", "inputKind", "wasapi_input_capture", "sceneItemEnabled", true),
+    Map("sourceName", "HDMI Slides", "inputKind", "dshow_input", "sceneItemEnabled", true, "sceneItemTransform", Map("width", 1920, "height", 1080))
+]
+sel := SelectFreezeTargetFromSceneItems(items, "Main")
+AssertTrue(IsObject(sel) && IsObject(sel.target), "Selector finds active video target")
+AssertTrue(sel.target.name = "HDMI Slides" && sel.target.kind = "camera", "Selector skips overlays/hidden/audio and picks underlying dshow source")
+
+collapsedItems := [
+    Map("sourceName", "Tiny Source", "inputKind", "monitor_capture", "sceneItemEnabled", true, "sceneItemTransform", Map("width", 0, "height", 1080))
+]
+selCol := SelectFreezeTargetFromSceneItems(collapsedItems, "Slides")
+AssertTrue(IsObject(selCol.target) && selCol.target.collapsed, "Selector detects 0x0 collapsed transform")
+
+; 2. Base64 PNG decode -> flat vs textured luma variance
+Gdip.Startup()
+pBmp := 0
+DllCall("gdiplus\GdipCreateBitmapFromScan0", "Int", 16, "Int", 16, "Int", 0, "Int", 0x26200A, "Ptr", 0, "Ptr*", &pBmp)
+pG := 0
+DllCall("gdiplus\GdipGetImageGraphicsContext", "Ptr", pBmp, "Ptr*", &pG)
+pBrush := 0
+DllCall("gdiplus\GdipCreateSolidFill", "UInt", 0xFF0000FF, "Ptr*", &pBrush)
+DllCall("gdiplus\GdipFillRectangleI", "Ptr", pG, "Ptr", pBrush, "Int", 0, "Int", 0, "Int", 16, "Int", 16)
+DllCall("gdiplus\GdipDeleteBrush", "Ptr", pBrush)
+DllCall("gdiplus\GdipDeleteGraphics", "Ptr", pG)
+; Write to stream with PNG CLSID {557CF406-1A04-11D3-9A73-0000F81EF32E}
+clsid := Buffer(16, 0)
+DllCall("ole32\CLSIDFromString", "WStr", "{557CF406-1A04-11D3-9A73-0000F81EF32E}", "Ptr", clsid)
+pStream := DllCall("Shlwapi\SHCreateMemStream", "Ptr", 0, "UInt", 0, "Ptr")
+DllCall("gdiplus\GdipSaveImageToStream", "Ptr", pBmp, "Ptr", pStream, "Ptr", clsid, "Ptr", 0)
+statStg := Buffer(80, 0)
+ComCall(12, pStream, "Ptr", statStg, "UInt", 1) ; IStream::Stat(STATFLAG_NONAME)
+szStream := NumGet(statStg, 16, "Int64")
+ComCall(5, pStream, "Int64", 0, "UInt", 0, "Ptr", 0) ; Seek 0
+pngBytes := Buffer(szStream, 0)
+readOut := 0
+ComCall(3, pStream, "Ptr", pngBytes.Ptr, "UInt", szStream, "UInt*", &readOut)
+ObjRelease(pStream)
+DllCall("gdiplus\GdipDisposeImage", "Ptr", pBmp)
+
+b64Len := 0
+DllCall("Crypt32\CryptBinaryToStringW", "Ptr", pngBytes.Ptr, "UInt", pngBytes.Size, "UInt", 0x40000001, "Ptr", 0, "UInt*", &b64Len)
+b64Buf := Buffer(b64Len * 2, 0)
+DllCall("Crypt32\CryptBinaryToStringW", "Ptr", pngBytes.Ptr, "UInt", pngBytes.Size, "UInt", 0x40000001, "Ptr", b64Buf.Ptr, "UInt*", &b64Len)
+b64Uri := "data:image/png;base64," StrGet(b64Buf)
+decLuma := DecodeBase64PngToLuma(b64Uri, 160, 90)
+AssertTrue(IsObject(decLuma) && decLuma.variance < 1.0, "DecodeBase64PngToLuma decodes PNG and measures flat-signal variance < 4.0")
+
+; 3. Tier 1: Disconnect / Device inactive / Flat signal
+st := MakeMockState()
+cfg := MakeMockCfg("Camera", 6, 2500)
+EvaluateSceneFreezeSample(cfg, st, { sourceName: "Cam", sourceKind: "camera", deviceActive: false }, 1000)
+AssertTrue(st.sceneFreezeState = "disconnected" && st.sceneFreezeReason = "device_inactive", "Tier 1 triggers disconnected on dshow active==false")
+
+; Auto-clear on motion recovery
+f1 := MakeSampleLuma(1)
+f2 := MakeSampleLuma(2)
+EvaluateSceneFreezeSample(cfg, st, { sourceName: "Cam", sourceKind: "camera", obsOk: true, deviceActive: true, obsLuma: f1 }, 2000)
+EvaluateSceneFreezeSample(cfg, st, { sourceName: "Cam", sourceKind: "camera", obsOk: true, deviceActive: true, obsLuma: f2 }, 3750)
+AssertTrue(st.sceneFreezeState = "ok" && st.sceneFreezeSource = "", "Auto-clears immediately when OBS frames resume moving")
+
+; Tier 1 flat signal (>= 2 flat samples)
+flatLuma := MakeSampleLuma(5, true)
+EvaluateSceneFreezeSample(cfg, st, { sourceName: "Cam", sourceKind: "camera", obsOk: true, obsLuma: flatLuma }, 5000)
+EvaluateSceneFreezeSample(cfg, st, { sourceName: "Cam", sourceKind: "camera", obsOk: true, obsLuma: flatLuma }, 6750)
+AssertTrue(st.sceneFreezeState = "disconnected" && st.sceneFreezeReason = "flat_signal", "Tier 1 triggers disconnected on sustained flat/no-signal frame")
+
+; 4. Tier 2: Camera MAD == 0 threshold (>= 6s)
+stCam := MakeMockState()
+EvaluateSceneFreezeSample(cfg, stCam, { sourceName: "SonyCam", sourceKind: "camera", obsOk: true, obsLuma: f1 }, 1000)
+EvaluateSceneFreezeSample(cfg, stCam, { sourceName: "SonyCam", sourceKind: "camera", obsOk: true, obsLuma: f1 }, 5000)
+AssertTrue(stCam.sceneFreezeState = "ok", "Tier 2 Camera does not trigger before threshold (4s < 6s)")
+EvaluateSceneFreezeSample(cfg, stCam, { sourceName: "SonyCam", sourceKind: "camera", obsOk: true, obsLuma: f1 }, 7500)
+AssertTrue(stCam.sceneFreezeState = "frozen" && stCam.sceneFreezeReason = "camera_frozen", "Tier 2 Camera triggers frozen at >= 6s identical pixels")
+
+; 5. Tier 3: Slides mode - zero false positive on static slide
+stSl := MakeMockState()
+cfgSl := MakeMockCfg("Slides", 6, 2500)
+EvaluateSceneFreezeSample(cfgSl, stSl, { sourceName: "Monitor2", sourceKind: "slides", obsOk: true, obsLuma: f1, localChanged: false }, 1000)
+EvaluateSceneFreezeSample(cfgSl, stSl, { sourceName: "Monitor2", sourceKind: "slides", obsOk: true, obsLuma: f1, localChanged: false }, 25000)
+AssertTrue(stSl.sceneFreezeState = "ok", "Tier 3 Slides never false-positives on static slide for 24s")
+
+; Scenario B local change + OBS identical >= 2.5s
+EvaluateSceneFreezeSample(cfgSl, stSl, { sourceName: "Monitor2", sourceKind: "slides", obsOk: true, obsLuma: f1, localChanged: true }, 26000)
+AssertTrue(stSl.sceneFreezeState = "ok", "Tier 3 Slides waits for 2.5s persistence after local change")
+EvaluateSceneFreezeSample(cfgSl, stSl, { sourceName: "Monitor2", sourceKind: "slides", obsOk: true, obsLuma: f1, localChanged: false }, 29000)
+AssertTrue(stSl.sceneFreezeState = "frozen" && stSl.sceneFreezeReason = "local_capture_frozen", "Tier 3 Scenario B triggers frozen when local display changed but OBS stayed identical >= 2.5s")
+
+; 6. Tier 3 Scenario A: Remote presentation_pulse correlation
+stRem := MakeMockState()
+EvaluateSceneFreezeSample(cfgSl, stRem, { sourceName: "HDMI", sourceKind: "camera", obsOk: true, obsLuma: f1 }, 1000)
+RecordRemotePresentationPulse(stRem, cfgSl, "laptop-1", "HASH1111", false, 1000, 1000)
+RecordRemotePresentationPulse(stRem, cfgSl, "laptop-1", "HASH2222", true, 2000, 2000)
+EvaluateSceneFreezeSample(cfgSl, stRem, { sourceName: "HDMI", sourceKind: "camera", obsOk: true, obsLuma: f1 }, 2000)
+EvaluateSceneFreezeSample(cfgSl, stRem, { sourceName: "HDMI", sourceKind: "camera", obsOk: true, obsLuma: f1 }, 4800)
+AssertTrue(stRem.sceneFreezeState = "frozen", "Tier 3 Scenario A triggers frozen when remote screenHash pulse changed while HDMI stayed identical >= 2.5s")
+
+; 7. HostBridge RBAC + JSON serialization + Relay JSON + WebRemote UI
+AssertTrue(HostCompanionBridge.HasPermissionForCmd("Presenter", "presentation_pulse"), "RBAC allows presentation_pulse for Presenter")
+AssertTrue(!HostCompanionBridge.HasPermissionForCmd("Tally-Only", "presentation_pulse"), "RBAC blocks presentation_pulse for Tally-Only")
+
+mockBridge := {
+    cfg: cfgSl,
+    state: stRem,
+    stateSeq: 9,
+    _EnsureBootId: (this) => "boot-1"
+}
+mockBridge.base := HostCompanionBridge.Prototype
+fieldsJson := mockBridge._BuildStateFieldsJson()
+AssertTrue(InStr(fieldsJson, '"sceneFreezeState":"frozen"') && InStr(fieldsJson, '"sceneFreezeSource":"HDMI"'), "HostBridge telemetry serializes sceneFreezeState and sceneFreezeSource")
+
+relayJson := FormatRelayStatePayload(cfgSl, stRem)
+AssertTrue(InStr(relayJson, '"sceneFreezeState":"frozen"') && InStr(relayJson, '"sceneFreezeSource":"HDMI"'), "Relay payload serializes sceneFreezeState and sceneFreezeSource")
+
+webHtml := BuildWebRemoteHtml("10.2.0", 4456)
+AssertTrue(InStr(webHtml, 'id="freezeBanner"') && InStr(webHtml, 'id="freezeResetBtn"') && InStr(webHtml, "sceneFreezeState"), "Web Remote UI includes freeze alert banner and RBAC-gated Reset Source button")
+
+Gdip.Shutdown()
+FileAppend("SUMMARY: PASS=" pass " FAIL=" fail "`n", "*")
+ExitApp(fail > 0 ? 1 : 0)

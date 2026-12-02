@@ -1951,6 +1951,24 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
             cfg.ShowRecTimer := !!vals.ShowRecTimer
             cfg.WriteBool("Settings", "ShowRecTimer", cfg.ShowRecTimer)
         }
+        if vals.HasOwnProp("FreezeMonitorMode") {
+            rawFm := StrLower(Trim(String(vals.FreezeMonitorMode)))
+            cfg.FreezeMonitorMode := (rawFm = "camera") ? "Camera" : ((rawFm = "slides") ? "Slides" : ((rawFm = "off") ? "Off" : "Auto"))
+            cfg.FreezeMonitorEnabled := (cfg.FreezeMonitorMode != "Off")
+            cfg.Write("Settings", "FreezeMonitorMode", cfg.FreezeMonitorMode)
+            cfg.WriteBool("Settings", "FreezeMonitorEnabled", cfg.FreezeMonitorEnabled)
+        }
+        if vals.HasOwnProp("FreezeCameraThresholdSec") {
+            cSec := IsInteger(vals.FreezeCameraThresholdSec) ? Integer(vals.FreezeCameraThresholdSec) : 6
+            cfg.FreezeCameraThresholdSec := Max(4, Min(15, cSec))
+            cfg.Write("Settings", "FreezeCameraThresholdSec", cfg.FreezeCameraThresholdSec)
+        }
+        if (IsObject(state) && IsSet(StartSceneFreezeMonitor)) {
+            if (cfg.FreezeMonitorEnabled && cfg.FreezeMonitorMode != "Off" && cfg.EnableWS && state.HasOwnProp("obsConnected") && state.obsConnected)
+                StartSceneFreezeMonitor(cfg, state)
+            else if (IsSet(StopSceneFreezeMonitor))
+                StopSceneFreezeMonitor(state)
+        }
 
         ; Tab 3: Pointer & Clicker
         if vals.HasOwnProp("PointerMode") {
@@ -2295,65 +2313,83 @@ ShowControlCenterWindow(cfg, state := "", *) {
     ; ==========================================================================
     tabs.UseTab(2)
     ccGui.SetFont("s11 w700 norm", Theme.UiFont)
-    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y60 w650", "OBS Studio WebSocket v5, Live Stream HUD & Fallback Shortcuts"), "Text", "tabText")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y54 w650", "OBS Studio WebSocket v5, Live Stream HUD && Freeze Monitor"), "Text", "tabText")
 
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    chkEnableWS := ccGui.Add("Checkbox", "x32 y98 w310 h24" (cfg.EnableWS ? " Checked" : ""), "Enable OBS WebSocket v5 Live Sync (Port 4455)")
-    chkEnableZoom := ccGui.Add("Checkbox", "x360 y98 w320 h24" (cfg.EnableZoom ? " Checked" : ""), "Enable Conferencing UIA Background Monitoring")
+    chkEnableWS := ccGui.Add("Checkbox", "x32 y84 w310 h24" (cfg.EnableWS ? " Checked" : ""), "Enable OBS WebSocket v5 Live Sync (Port 4455)")
+    chkEnableZoom := ccGui.Add("Checkbox", "x360 y84 w320 h24" (cfg.EnableZoom ? " Checked" : ""), "Enable Conferencing UIA Background Monitoring")
     Theme.RegisterControl(ccGui, chkEnableWS, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkEnableZoom, "Checkbox", "tabText")
 
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
-    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y140 w210", "OBS WebSocket Password:"), "Text", "tabText")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y118 w210", "OBS WebSocket Password:"), "Text", "tabText")
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    edObsPass := ccGui.Add("Edit", "x250 y136 w430 h26 Password", cfg.obsPassword)
+    edObsPass := ccGui.Add("Edit", "x250 y114 w430 h24 Password", cfg.obsPassword)
     Theme.RegisterControl(ccGui, edObsPass, "Edit")
 
-    chkStreamHud := ccGui.Add("Checkbox", "x32 y182 w320 h24" (cfg.ShowStreamHud ? " Checked" : ""), "Show 5th-Row Live Stream && Bitrate HUD")
-    chkRecTimer := ccGui.Add("Checkbox", "x360 y182 w320 h24" (cfg.ShowRecTimer ? " Checked" : ""), "Show Live Elapsed Recording / Stream Timer")
+    chkStreamHud := ccGui.Add("Checkbox", "x32 y146 w320 h24" (cfg.ShowStreamHud ? " Checked" : ""), "Show 5th-Row Live Stream && Bitrate HUD")
+    chkRecTimer := ccGui.Add("Checkbox", "x360 y146 w320 h24" (cfg.ShowRecTimer ? " Checked" : ""), "Show Live Elapsed Recording / Stream Timer")
     Theme.RegisterControl(ccGui, chkStreamHud, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkRecTimer, "Checkbox", "tabText")
 
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
-    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y228 w210", "OBS Mute Fallback Shortcut:"), "Text", "tabText")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y180 w210", "OBS Mute Fallback Shortcut:"), "Text", "tabText")
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    edObsMute := ccGui.Add("Edit", "x250 y224 w306 h26", cfg.ObsMuteHotkey)
+    edObsMute := ccGui.Add("Edit", "x250 y176 w306 h24", cfg.ObsMuteHotkey)
     Theme.RegisterControl(ccGui, edObsMute, "Edit")
-    _AddCCCaptureBtn(ccGui, 562, 224, 118, 26, "Capture Keystroke", edObsMute, "Capture OBS Mute Shortcut")
+    _AddCCCaptureBtn(ccGui, 562, 176, 118, 24, "Capture Keystroke", edObsMute, "Capture OBS Mute Shortcut")
 
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
-    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y268 w210", "OBS Start/Stop Rec Shortcut:"), "Text", "tabText")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y212 w210", "OBS Start/Stop Rec Shortcut:"), "Text", "tabText")
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    edObsRec := ccGui.Add("Edit", "x250 y264 w306 h26", cfg.ObsRecHotkey)
+    edObsRec := ccGui.Add("Edit", "x250 y208 w306 h24", cfg.ObsRecHotkey)
     Theme.RegisterControl(ccGui, edObsRec, "Edit")
-    _AddCCCaptureBtn(ccGui, 562, 264, 118, 26, "Capture Keystroke", edObsRec, "Capture OBS Rec Shortcut")
+    _AddCCCaptureBtn(ccGui, 562, 208, 118, 24, "Capture Keystroke", edObsRec, "Capture OBS Rec Shortcut")
 
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
-    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y308 w210", "OBS Pause Rec Shortcut:"), "Text", "tabText")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y244 w210", "OBS Pause Rec Shortcut:"), "Text", "tabText")
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    edObsPause := ccGui.Add("Edit", "x250 y304 w306 h26", cfg.ObsPauseHotkey)
+    edObsPause := ccGui.Add("Edit", "x250 y240 w306 h24", cfg.ObsPauseHotkey)
     Theme.RegisterControl(ccGui, edObsPause, "Edit")
-    _AddCCCaptureBtn(ccGui, 562, 304, 118, 26, "Capture Keystroke", edObsPause, "Capture OBS Pause Shortcut")
+    _AddCCCaptureBtn(ccGui, 562, 240, 118, 24, "Capture Keystroke", edObsPause, "Capture OBS Pause Shortcut")
 
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
-    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y348 w210", "Standby (BRB) OBS Scene:"), "Text", "tabText")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y276 w210", "Standby (BRB) OBS Scene:"), "Text", "tabText")
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    edStandbyScene := ccGui.Add("Edit", "x250 y344 w430 h26", cfg.StandbySceneName)
+    edStandbyScene := ccGui.Add("Edit", "x250 y272 w430 h24", cfg.StandbySceneName)
     Theme.RegisterControl(ccGui, edStandbyScene, "Edit")
 
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
-    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y388 w210", "OBS Transition Shortcut (Fallback):"), "Text", "tabText")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y308 w210", "OBS Transition Shortcut (Fallback):"), "Text", "tabText")
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    edObsTransition := ccGui.Add("Edit", "x250 y384 w306 h26", cfg.ObsTransitionHotkey)
+    edObsTransition := ccGui.Add("Edit", "x250 y304 w306 h24", cfg.ObsTransitionHotkey)
     Theme.RegisterControl(ccGui, edObsTransition, "Edit")
-    _AddCCCaptureBtn(ccGui, 562, 384, 118, 26, "Capture Keystroke", edObsTransition, "Capture OBS Transition Shortcut")
+    _AddCCCaptureBtn(ccGui, 562, 304, 118, 24, "Capture Keystroke", edObsTransition, "Capture OBS Transition Shortcut")
 
-    chkAutoRecDrop := ccGui.Add("Checkbox", "x32 y428 w310 h24" (cfg.AutoRecordOnStreamDrop ? " Checked" : ""), "Auto-Start Local Backup Recording on Stream Drop")
-    chkLowDisk := ccGui.Add("Checkbox", "x360 y428 w320 h24" (cfg.EnableLowDiskWatchdog ? " Checked" : ""), "Warn on Low Disk Space While Recording")
-    chkConfirmStopRec := ccGui.Add("Checkbox", "x32 y460 w420 h24" (cfg.ConfirmBeforeStopRecording ? " Checked" : ""), "Require 2nd-Tap Confirm (3s) Before Stopping Recording")
+    chkAutoRecDrop := ccGui.Add("Checkbox", "x32 y338 w310 h24" (cfg.AutoRecordOnStreamDrop ? " Checked" : ""), "Auto-Start Local Backup Recording on Stream Drop")
+    chkLowDisk := ccGui.Add("Checkbox", "x360 y338 w320 h24" (cfg.EnableLowDiskWatchdog ? " Checked" : ""), "Warn on Low Disk Space While Recording")
+    chkConfirmStopRec := ccGui.Add("Checkbox", "x32 y366 w420 h24" (cfg.ConfirmBeforeStopRecording ? " Checked" : ""), "Require 2nd-Tap Confirm (3s) Before Stopping Recording")
     Theme.RegisterControl(ccGui, chkAutoRecDrop, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkLowDisk, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkConfirmStopRec, "Checkbox", "tabText")
+
+    ccGui.SetFont("s9 w600 norm", Theme.UiFont)
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y402 w180", "Freeze / Signal Monitor:"), "Text", "tabText")
+    ccGui.SetFont("s9 w400 norm", Theme.UiFont)
+    freezeModes := ["Auto", "Camera", "Slides", "Off"]
+    fmIdx := 1
+    for idx, fm in freezeModes {
+        if (StrLower(cfg.FreezeMonitorMode) = StrLower(fm))
+            fmIdx := idx
+    }
+    ddlFreezeMode := ccGui.Add("DropDownList", "x218 y398 w118 Choose" fmIdx, freezeModes)
+    Theme.RegisterControl(ccGui, ddlFreezeMode, "DropDownList")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x348 y402 w124", "Cam Freeze (4-15s):"), "Text", "tabText")
+    edFreezeCamSec := ccGui.Add("Edit", "x476 y398 w52 h24 Number", String(cfg.FreezeCameraThresholdSec))
+    Theme.RegisterControl(ccGui, edFreezeCamSec, "Edit")
+    ccGui.SetFont("s8 w400 norm", Theme.UiFont)
+    lblFreezeHint := ccGui.Add("Text", "x32 y428 w648 h30", "Detects signal loss on all sources, camera freezes, local slide freezes, and Secondary HDMI slide freezes (requires Windows Remote running on secondary laptop for HDMI pulse).")
+    Theme.RegisterControl(ccGui, lblFreezeHint, "Text", "tabMuted")
 
     ; ==========================================================================
     ; TAB 3: POINTER & CLICKER
@@ -2736,6 +2772,11 @@ ShowControlCenterWindow(cfg, state := "", *) {
         edObsPass.Value := cfg.obsPassword
         chkStreamHud.Value := cfg.ShowStreamHud ? 1 : 0
         chkRecTimer.Value := cfg.ShowRecTimer ? 1 : 0
+        for idx, fm in freezeModes {
+            if (StrLower(cfg.FreezeMonitorMode) = StrLower(fm))
+                ddlFreezeMode.Choose(idx)
+        }
+        edFreezeCamSec.Value := String(cfg.FreezeCameraThresholdSec)
         edObsMute.Value := cfg.ObsMuteHotkey
         edObsRec.Value := cfg.ObsRecHotkey
         edObsPause.Value := cfg.ObsPauseHotkey
@@ -2862,6 +2903,8 @@ ShowControlCenterWindow(cfg, state := "", *) {
             obsPassword: edObsPass.Value,
             ShowStreamHud: chkStreamHud.Value,
             ShowRecTimer: chkRecTimer.Value,
+            FreezeMonitorMode: ddlFreezeMode.Text,
+            FreezeCameraThresholdSec: edFreezeCamSec.Value,
             ObsMuteHotkey: edObsMute.Value,
             ObsRecHotkey: edObsRec.Value,
             ObsPauseHotkey: edObsPause.Value,

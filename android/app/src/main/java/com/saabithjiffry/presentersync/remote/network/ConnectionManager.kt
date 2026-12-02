@@ -110,7 +110,11 @@ data class ConnectionUiState(
     val lastNudgeSender: String = "",
     val lastNudgeId: String = "",
     val lastNudgeUrgency: String = "whisper",
-    val lastNudgeRequiresAck: Boolean = false
+    val lastNudgeRequiresAck: Boolean = false,
+    val sceneFreezeState: String = "ok",
+    val sceneFreezeSource: String = "",
+    val sceneFreezeReason: String = "",
+    val sceneFreezeSinceMs: Long = 0L
 ) {
     val currentSceneName: String
         get() = activeScene
@@ -469,6 +473,10 @@ class ConnectionManager(
             recStallWarn = false,
             encoderOverloadWarn = false,
             obsCrashedRecWarn = false,
+            sceneFreezeState = "ok",
+            sceneFreezeSource = "",
+            sceneFreezeReason = "",
+            sceneFreezeSinceMs = 0L,
             isStandby = if (clearSessionTelemetry) false else cur.isStandby,
             standbyScene = if (clearSessionTelemetry) "BRB" else cur.standbyScene,
             timerState = if (clearSessionTelemetry) "stopped" else cur.timerState,
@@ -1260,7 +1268,11 @@ class ConnectionManager(
                             standbyScene = _uiState.value.standbyScene,
                             timerState = telemetry.timerState,
                             timerRemainingSec = telemetry.timerRemainingSec,
-                            timerPresetSec = telemetry.timerPresetSec
+                            timerPresetSec = telemetry.timerPresetSec,
+                            sceneFreezeState = telemetry.sceneFreezeState,
+                            sceneFreezeSource = telemetry.sceneFreezeSource,
+                            sceneFreezeReason = telemetry.sceneFreezeReason,
+                            sceneFreezeSinceMs = telemetry.sceneFreezeSinceMs
                         )
                     )
                 }
@@ -1489,7 +1501,11 @@ class ConnectionManager(
             slideIndex = telemetry.slideIndex,
             slideTotal = telemetry.slideTotal,
             slideTitle = telemetry.slideTitle,
-            slideNotes = telemetry.slideNotes
+            slideNotes = telemetry.slideNotes,
+            sceneFreezeState = telemetry.sceneFreezeState,
+            sceneFreezeSource = telemetry.sceneFreezeSource,
+            sceneFreezeReason = telemetry.sceneFreezeReason,
+            sceneFreezeSinceMs = telemetry.sceneFreezeSinceMs
         )
         if (activeVoiceWarn && !prev.voiceWhileMuted && configStore.current.enableVoiceWhileMutedAlert) {
             _events.tryEmit(RemoteEvent.VoiceWhileMutedAlert)

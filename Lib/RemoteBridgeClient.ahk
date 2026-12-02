@@ -1147,7 +1147,7 @@ StopAllRemoteTimers(state) {
     static timerProps := [
         "dragTimerFn", "breathTimerFn", "_muteAnimTimerFn", "autoDodgeTimerFn", "idleDimTimerFn",
         "reconnectTimerFn", "heartbeatTimerFn", "lanRepromoteTimerFn",
-        "presenterTickFn", "recTickFn", "rebuildTrayFn",
+        "presenterTickFn", "recTickFn", "rebuildTrayFn", "presentationPulseTimerFn",
         "sceneMarqueeTimerFn", "_optimisticTimerFn", "sceneResetWatchdogFn",
         "sceneResetRestoreTimerFn", "sceneResetVerifyTimerFn"
     ]
@@ -1363,6 +1363,11 @@ BuildRemoteBridgeTimerJson(cfg, action, durationSec := 0) {
 BuildRemoteBridgeNudgeJson(cfg, message, sender := "", accentHex := "F59E0B") {
     snd := (Trim(String(sender)) != "") ? Trim(String(sender)) : GetRemoteDisplayDeviceName(cfg)
     return '{"type":"stage_nudge","cmdId":"' _RBC_JsonEscape(_RBC_NextCmdId(cfg)) '","message":"' _RBC_JsonEscape(message) '","sender":"' _RBC_JsonEscape(snd) '","accentHex":"' _RBC_JsonEscape(accentHex) '","deviceId":"' _RBC_JsonEscape(_RBC_GetDeviceId(cfg)) '"}'
+}
+
+BuildRemotePresentationPulseJson(cfg, screenHash := "", slideAdvance := false, ts := 0) {
+    tVal := (Integer(ts) > 0) ? Integer(ts) : A_TickCount
+    return '{"type":"presentation_pulse","cmdId":"' _RBC_JsonEscape(_RBC_NextCmdId(cfg)) '","ts":' tVal ',"screenHash":"' _RBC_JsonEscape(screenHash) '","slideAdvance":' (slideAdvance ? "true" : "false") ',"deviceId":"' _RBC_JsonEscape(_RBC_GetDeviceId(cfg)) '"}'
 }
 
 ParseHostBridgeWsEvent(rawText) {

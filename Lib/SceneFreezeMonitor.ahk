@@ -1,0 +1,879 @@
+; ==============================================================================
+; Library: SceneFreezeMonitor.ahk
+; Description: Non-blocking OBS underlying video/capture source freeze and
+;              signal-loss monitor with Tier 1/2/3 detection and Primary alert.
+; ==============================================================================
+
+NormalizeFreezeMonitorMode(mode) {
+    m := StrLower(Trim(String(mode)))
+    if (m = "camera" || m = "cam")
+        return "Camera"
+    if (m = "slides" || m = "slide" || m = "capture" || m = "presentation")
+        return "Slides"
+    if (m = "off" || m = "disabled" || m = "none" || m = "0" || m = "false")
+        return "Off"
+    return "Auto"
+}
+
+GetFreezeCameraThresholdMs(cfg := "") {
+    sec := (IsObject(cfg) && cfg.HasOwnProp("FreezeCameraThresholdSec") && IsInteger(cfg.FreezeCameraThresholdSec))
+        ? Integer(cfg.FreezeCameraThresholdSec) : 6
+    return Max(4, Min(15, sec)) * 1000
+}
+
+GetFreezeSlidesThresholdMs(cfg := "") {
+    ms := (IsObject(cfg) && cfg.HasOwnProp("FreezeSlidesThresholdMs") && IsInteger(cfg.FreezeSlidesThresholdMs))
+        ? Integer(cfg.FreezeSlidesThresholdMs) : 2500
+    return Max(2000, Min(10000, ms))
+}
+
+ClassifyFreezeSourceKind(inputKind) {
+    kd := StrLower(Trim(String(inputKind)))
+    if (kd = "dshow_input" || kd = "v4l2_input" || kd = "av_capture_input_v2" || kd = "av_capture_input")
+        return "camera"
+    if (kd = "monitor_capture" || kd = "window_capture" || kd = "game_capture"
+        || kd = "mac_screen_capture" || kd = "xshm_input" || kd = "xcomposite_input"
+        || kd = "pipewire-screen-capture-source" || kd = "display_capture")
+        return "slides"
+    if (kd = "ffmpeg_source" || kd = "vlc_source")
+        return "media"
+    return ""
+}
+
+_IsSceneItemTransformCollapsed(item) {
+    if (!IsObject(item) || !item.Has("sceneItemTransform"))
+        return false
+    tr := item["sceneItemTransform"]
+    if !(tr is Map)
+        return false
+    if (tr.Has("width") && tr.Has("height")) {
+        try {
+            if (Float(tr["width"]) <= 0.5 || Float(tr["height"]) <= 0.5)
+                return true
+        }
+    }
+    if (tr.Has("scaleX") && tr.Has("scaleY")) {
+        try {
+            if (Abs(Float(tr["scaleX"])) <= 0.001 || Abs(Float(tr["scaleY"])) <= 0.001)
+                return true
+        }
+    }
+    return false
+}
+
+; Pure selector over OBS GetSceneItemList items: skips hidden items, overlays
+; (text/image/color/browser/audio), and prefers camera > slides > media.
+SelectFreezeTargetFromSceneItems(items, sceneName := "") {
+    if !(items is Array)
+        return ""
+    best := ""
+    bestRank := 99
+    nested := []
+    for _, item in items {
+        if !(item is Map)
+            continue
+        enabled := item.Has("sceneItemEnabled") ? !!item["sceneItemEnabled"] : true
+        if (!enabled)
+            continue
+        srcName := item.Has("sourceName") ? Trim(String(item["sourceName"])) : ""
+        srcType := item.Has("sourceType") ? Trim(String(item["sourceType"])) : ""
+        inKind := item.Has("inputKind") ? Trim(String(item["inputKind"])) : ""
+        isGrp := item.Has("isGroup") ? !!item["isGroup"] : false
+        if (isGrp || srcType = "OBS_SOURCE_TYPE_SCENE") {
+            if (srcName != "")
+                nested.Push({ name: srcName, isGroup: isGrp })
+            continue
+        }
+        fKind := ClassifyFreezeSourceKind(inKind)
+        if (fKind = "" || srcName = "")
+            continue
+        rank := (fKind = "camera") ? 1 : ((fKind = "slides") ? 2 : 3)
+        collapsed := _IsSceneItemTransformCollapsed(item)
+        if (rank < bestRank) {
+            bestRank := rank
+            best := {
+                name: srcName,
+                kind: fKind,
+                inputKind: StrLower(inKind),
+                scene: sceneName,
+                collapsed: collapsed,
+                rank: rank
+            }
+        }
+    }
+    return { target: best, nested: nested }
+}
+
+EnsureFreezeState(state) {
+    if (!IsObject(state))
+        return ""
+    if (!state.HasOwnProp("sceneFreezeState"))
+        state.sceneFreezeState := "ok"
+    if (!state.HasOwnProp("sceneFreezeSource"))
+        state.sceneFreezeSource := ""
+    if (!state.HasOwnProp("sceneFreezeReason"))
+        state.sceneFreezeReason := ""
+    if (!state.HasOwnProp("sceneFreezeSinceMs"))
+        state.sceneFreezeSinceMs := 0
+    if (!state.HasOwnProp("_freezeState") || !IsObject(state._freezeState)) {
+        state._freezeState := {
+            sourceName: "",
+            sourceKind: "",
+            prevObsLuma: "",
+            prevLocalLuma: "",
+            lastObsVariance: 99.0,
+            lastFrameChangeTick: 0,
+            flatStreak: 0,
+            failStreak: 0,
+            camFreezeSince: 0,
+            slidesFreezeSince: 0,
+            lastStimulusTick: 0,
+            lastStimulusType: "",
+            slideAdvanceTicks: [],
+            remoteSlideTicks: [],
+            lastRemoteHash: "",
+            pollInFlight: false,
+            pollSeq: 0,
+            crawlCtx: "",
+            dismissedKey: "",
+            activeGui: ""
+        }
+    }
+    return state._freezeState
+}
+
+_ComputeLumaSamplesFromBgraPtr(scan0, stride, w, h, step := 2) {
+    if (!scan0 || w <= 0 || h <= 0)
+        return ""
+    cols := Max(1, (w + step - 1) // step)
+    rows := Max(1, (h + step - 1) // step)
+    count := cols * rows
+    out := Buffer(count, 0)
+    sum := 0.0
+    sumSq := 0.0
+    idx := 0
+    y := 0
+    while (y < h) {
+        rowPtr := scan0 + (y * stride)
+        x := 0
+        while (x < w) {
+            px := NumGet(rowPtr + (x * 4), 0, "UInt")
+            b := px & 0xFF
+            g := (px >> 8) & 0xFF
+            r := (px >> 16) & 0xFF
+            luma := (77 * r + 150 * g + 29 * b) >> 8
+            NumPut("UChar", luma, out, idx)
+            sum += luma
+            sumSq += (luma * luma)
+            idx += 1
+            x += step
+        }
+        y += step
+    }
+    mean := sum / Max(1, idx)
+    variance := Max(0.0, (sumSq / Max(1, idx)) - (mean * mean))
+    return { samples: out, count: idx, mean: mean, variance: variance }
+}
+
+ComputeLumaMad(bufA, bufB) {
+    if !(bufA is Buffer) || !(bufB is Buffer)
+        return -1.0
+    len := Min(bufA.Size, bufB.Size)
+    if (len <= 0)
+        return -1.0
+    diffSum := 0
+    ptrA := bufA.Ptr
+    ptrB := bufB.Ptr
+    Loop len {
+        off := A_Index - 1
+        d := Abs(NumGet(ptrA + off, 0, "UChar") - NumGet(ptrB + off, 0, "UChar"))
+        diffSum += d
+    }
+    return Float(diffSum) / Float(len)
+}
+
+ComputeLumaHashString(lumaObj) {
+    if (!IsObject(lumaObj) || !lumaObj.HasOwnProp("samples") || !(lumaObj.samples is Buffer))
+        return ""
+    buf := lumaObj.samples
+    h := 2166136261
+    ptr := buf.Ptr
+    len := buf.Size
+    step := Max(1, len // 256)
+    i := 0
+    while (i < len) {
+        b := NumGet(ptr + i, 0, "UChar")
+        h := ((h ^ (b >> 2)) * 16777619) & 0xFFFFFFFF
+        i += step
+    }
+    return Format("{:08X}", h)
+}
+
+DecodeBase64PngToLuma(b64DataUri, maxW := 160, maxH := 90) {
+    s := Trim(String(b64DataUri))
+    if (s = "")
+        return ""
+    commaPos := InStr(s, ",")
+    if (commaPos > 0 && commaPos <= 64 && InStr(SubStr(s, 1, commaPos), "base64"))
+        s := SubStr(s, commaPos + 1)
+    s := RegExReplace(s, "\s+", "")
+    if (s = "")
+        return ""
+
+    if (IsSet(Gdip) && !Gdip._token)
+        Gdip.Startup()
+
+    binLen := 0
+    if (!DllCall("Crypt32\CryptStringToBinaryW", "WStr", s, "UInt", StrLen(s), "UInt", 1, "Ptr", 0, "UInt*", &binLen, "Ptr", 0, "Ptr", 0) || binLen <= 0)
+        return ""
+    rawBuf := Buffer(binLen, 0)
+    if (!DllCall("Crypt32\CryptStringToBinaryW", "WStr", s, "UInt", StrLen(s), "UInt", 1, "Ptr", rawBuf.Ptr, "UInt*", &binLen, "Ptr", 0, "Ptr", 0))
+        return ""
+
+    pStream := DllCall("Shlwapi\SHCreateMemStream", "Ptr", rawBuf.Ptr, "UInt", binLen, "Ptr")
+    if (!pStream)
+        return ""
+    pBitmap := 0
+    locked := false
+    bd := Buffer(A_PtrSize == 8 ? 32 : 24, 0)
+    try {
+        if (DllCall("gdiplus\GdipCreateBitmapFromStream", "Ptr", pStream, "Ptr*", &pBitmap) != 0 || !pBitmap)
+            return ""
+        w := 0, h := 0
+        DllCall("gdiplus\GdipGetImageWidth", "Ptr", pBitmap, "UInt*", &w)
+        DllCall("gdiplus\GdipGetImageHeight", "Ptr", pBitmap, "UInt*", &h)
+        if (w <= 0 || h <= 0)
+            return ""
+        rc := Buffer(16, 0)
+        NumPut("Int", 0, "Int", 0, "Int", w, "Int", h, rc)
+        ; PixelFormat32bppARGB = 0x26200A
+        if (DllCall("gdiplus\GdipBitmapLockBits", "Ptr", pBitmap, "Ptr", rc, "UInt", 1, "Int", 0x26200A, "Ptr", bd) != 0)
+            return ""
+        locked := true
+        stride := NumGet(bd, 8, "Int")
+        scan0 := NumGet(bd, 16, "Ptr")
+        step := Max(1, Max(w // maxW, h // maxH) * 2)
+        return _ComputeLumaSamplesFromBgraPtr(scan0, stride, w, h, step)
+    } finally {
+        if (locked && pBitmap)
+            try DllCall("gdiplus\GdipBitmapUnlockBits", "Ptr", pBitmap, "Ptr", bd)
+        if (pBitmap)
+            try DllCall("gdiplus\GdipDisposeImage", "Ptr", pBitmap)
+        if (pStream)
+            try ObjRelease(pStream)
+    }
+}
+
+_GetLocalSlideCaptureRect() {
+    cnt := 1
+    try cnt := MonitorGetCount()
+    prim := 1
+    try prim := MonitorGetPrimary()
+    targetMon := prim
+    if (cnt > 1) {
+        Loop cnt {
+            if (A_Index != prim) {
+                targetMon := A_Index
+                break
+            }
+        }
+    }
+    mL := 0, mT := 0, mR := A_ScreenWidth, mB := A_ScreenHeight
+    try MonitorGet(targetMon, &mL, &mT, &mR, &mB)
+    return { x: mL, y: mT, w: Max(1, mR - mL), h: Max(1, mB - mT) }
+}
+
+CaptureLocalDesktopLuma(targetW := 160, targetH := 90) {
+    rc := _GetLocalSlideCaptureRect()
+    hdcScreen := 0
+    hdcMem := 0
+    hbm := 0
+    obm := 0
+    pBits := 0
+    try {
+        hdcScreen := DllCall("GetDC", "Ptr", 0, "Ptr")
+        if (!hdcScreen)
+            return ""
+        hdcMem := DllCall("CreateCompatibleDC", "Ptr", hdcScreen, "Ptr")
+        if (!hdcMem)
+            return ""
+        bi := Buffer(40, 0)
+        NumPut("UInt", 40, bi, 0)
+        NumPut("Int", targetW, bi, 4)
+        NumPut("Int", -targetH, bi, 8)
+        NumPut("UShort", 1, bi, 12)
+        NumPut("UShort", 32, bi, 14)
+        NumPut("UInt", 0, bi, 16)
+        hbm := DllCall("CreateDIBSection", "Ptr", hdcMem, "Ptr", bi, "UInt", 0, "Ptr*", &pBits, "Ptr", 0, "UInt", 0, "Ptr")
+        if (!hbm || !pBits)
+            return ""
+        obm := DllCall("SelectObject", "Ptr", hdcMem, "Ptr", hbm, "Ptr")
+        DllCall("SetStretchBltMode", "Ptr", hdcMem, "Int", 3)
+        okBlt := DllCall("StretchBlt", "Ptr", hdcMem, "Int", 0, "Int", 0, "Int", targetW, "Int", targetH,
+            "Ptr", hdcScreen, "Int", rc.x, "Int", rc.y, "Int", rc.w, "Int", rc.h, "UInt", 0x00CC0020)
+        if (!okBlt)
+            return ""
+        return _ComputeLumaSamplesFromBgraPtr(pBits, targetW * 4, targetW, targetH, 2)
+    } finally {
+        if (hdcMem && obm)
+            try DllCall("SelectObject", "Ptr", hdcMem, "Ptr", obm)
+        if (hbm)
+            try DllCall("DeleteObject", "Ptr", hbm)
+        if (hdcMem)
+            try DllCall("DeleteDC", "Ptr", hdcMem)
+        if (hdcScreen)
+            try DllCall("ReleaseDC", "Ptr", 0, "Ptr", hdcScreen)
+    }
+}
+
+NotifyFreezeMonitorSlideAdvance(state, nowTick := "") {
+    fst := EnsureFreezeState(state)
+    if (!IsObject(fst))
+        return false
+    t := (nowTick != "") ? Integer(nowTick) : A_TickCount
+    fst.lastStimulusTick := t
+    fst.lastStimulusType := "local_slide_key"
+    fst.slideAdvanceTicks.Push(t)
+    while (fst.slideAdvanceTicks.Length > 0 && (t - fst.slideAdvanceTicks[1]) > 15000)
+        fst.slideAdvanceTicks.RemoveAt(1)
+    return true
+}
+
+RecordRemotePresentationPulse(state, cfg, deviceId, screenHash := "", slideAdvance := false, ts := 0, nowTick := "") {
+    fst := EnsureFreezeState(state)
+    if (!IsObject(fst))
+        return false
+    t := (nowTick != "") ? Integer(nowTick) : A_TickCount
+    cleanHash := Trim(String(screenHash))
+    changed := false
+    if (cleanHash != "") {
+        if (fst.lastRemoteHash != "" && cleanHash != fst.lastRemoteHash)
+            changed := true
+        fst.lastRemoteHash := cleanHash
+    }
+    if (slideAdvance) {
+        fst.remoteSlideTicks.Push(t)
+        while (fst.remoteSlideTicks.Length > 0 && (t - fst.remoteSlideTicks[1]) > 15000)
+            fst.remoteSlideTicks.RemoveAt(1)
+        if (fst.remoteSlideTicks.Length >= 2)
+            changed := true
+    }
+    if (changed) {
+        fst.lastStimulusTick := t
+        fst.lastStimulusType := slideAdvance ? "remote_slide_pulse" : "remote_hash_pulse"
+    }
+    return true
+}
+
+_ClearFreezeStateToOk(cfg, state, fst, notify := true) {
+    wasBad := (state.sceneFreezeState != "ok")
+    state.sceneFreezeState := "ok"
+    state.sceneFreezeSource := ""
+    state.sceneFreezeReason := ""
+    state.sceneFreezeSinceMs := 0
+    fst.flatStreak := 0
+    fst.failStreak := 0
+    fst.camFreezeSince := 0
+    fst.slidesFreezeSince := 0
+    fst.lastStimulusTick := 0
+    fst.lastStimulusType := ""
+    fst.dismissedKey := ""
+    HideSceneFreezeBanner(state)
+    if (wasBad && notify)
+        _BroadcastSceneFreezeChange(cfg, state)
+}
+
+_SetSceneFreezeAlertState(cfg, state, fst, alertState, sourceName, reason, nowTick) {
+    changed := (state.sceneFreezeState != alertState || state.sceneFreezeSource != sourceName || state.sceneFreezeReason != reason)
+    if (changed) {
+        state.sceneFreezeState := alertState
+        state.sceneFreezeSource := sourceName
+        state.sceneFreezeReason := reason
+        state.sceneFreezeSinceMs := nowTick
+        if (IsSet(DiagnosticLogger))
+            try DiagnosticLogger.RecordBreadcrumb("FreezeMonitor", alertState, sourceName " reason=" reason)
+        if (IsSet(SessionTimeline) && (cfg is Config))
+            try SessionTimeline.Record("Alert", (alertState = "disconnected" ? "Signal lost: " : "Feed frozen: ") sourceName " (" reason ")", state)
+        _BroadcastSceneFreezeChange(cfg, state)
+    }
+    if (!IsSet(g_IsTestMode) || !g_IsTestMode) {
+        key := alertState "|" sourceName "|" reason
+        if (fst.dismissedKey != key)
+            ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason)
+    }
+}
+
+_BroadcastSceneFreezeChange(cfg, state) {
+    if (IsSet(HostBridgeBroadcastMuteState))
+        try HostBridgeBroadcastMuteState(cfg, state)
+    if (IsSet(BroadcastHostRelayDirectorState))
+        try BroadcastHostRelayDirectorState(cfg, state)
+    if (IsSet(BroadcastHostRelayMuteState))
+        try BroadcastHostRelayMuteState(cfg, state)
+}
+
+EvaluateSceneFreezeSample(cfg, state, sample, nowTick := "") {
+    fst := EnsureFreezeState(state)
+    if (!IsObject(fst))
+        return "ok"
+    t := (nowTick != "") ? Integer(nowTick) : A_TickCount
+    enabled := (!IsObject(cfg) || !cfg.HasOwnProp("FreezeMonitorEnabled")) ? true : !!cfg.FreezeMonitorEnabled
+    mode := NormalizeFreezeMonitorMode((IsObject(cfg) && cfg.HasOwnProp("FreezeMonitorMode")) ? cfg.FreezeMonitorMode : "Auto")
+    if (!enabled || mode = "Off") {
+        fst.prevObsLuma := ""
+        _ClearFreezeStateToOk(cfg, state, fst, true)
+        return "ok"
+    }
+
+    srcName := (IsObject(sample) && sample.HasOwnProp("sourceName")) ? Trim(String(sample.sourceName)) : ""
+    srcKind := (IsObject(sample) && sample.HasOwnProp("sourceKind")) ? StrLower(Trim(String(sample.sourceKind))) : ""
+    if (srcName != "" && fst.sourceName != srcName) {
+        fst.sourceName := srcName
+        fst.sourceKind := srcKind
+        fst.prevObsLuma := ""
+        fst.prevLocalLuma := ""
+        fst.lastFrameChangeTick := t
+        fst.flatStreak := 0
+        fst.failStreak := 0
+        fst.camFreezeSince := 0
+        fst.slidesFreezeSince := 0
+        fst.lastStimulusTick := 0
+        fst.lastStimulusType := ""
+        fst.dismissedKey := ""
+    }
+
+    obsOk := (IsObject(sample) && sample.HasOwnProp("obsOk")) ? !!sample.obsOk : true
+    collapsed := (IsObject(sample) && sample.HasOwnProp("transformCollapsed")) ? !!sample.transformCollapsed : false
+    devActive := (IsObject(sample) && sample.HasOwnProp("deviceActive")) ? !!sample.deviceActive : true
+    mediaErr := (IsObject(sample) && sample.HasOwnProp("mediaStoppedUnexpected")) ? !!sample.mediaStoppedUnexpected : false
+
+    if (collapsed) {
+        _SetSceneFreezeAlertState(cfg, state, fst, "disconnected", srcName, "transform_collapsed", t)
+        return state.sceneFreezeState
+    }
+    if (!devActive) {
+        _SetSceneFreezeAlertState(cfg, state, fst, "disconnected", srcName, "device_inactive", t)
+        return state.sceneFreezeState
+    }
+    if (mediaErr) {
+        _SetSceneFreezeAlertState(cfg, state, fst, "disconnected", srcName, "media_error", t)
+        return state.sceneFreezeState
+    }
+    if (!obsOk) {
+        fst.failStreak += 1
+        if (fst.failStreak >= 2) {
+            _SetSceneFreezeAlertState(cfg, state, fst, "disconnected", srcName, "screenshot_unavailable", t)
+        }
+        return state.sceneFreezeState
+    }
+    fst.failStreak := 0
+
+    obsLuma := (IsObject(sample) && sample.HasOwnProp("obsLuma")) ? sample.obsLuma : ""
+    if (!IsObject(obsLuma) || !obsLuma.HasOwnProp("samples"))
+        return state.sceneFreezeState
+
+    variance := obsLuma.HasOwnProp("variance") ? Float(obsLuma.variance) : 99.0
+    fst.lastObsVariance := variance
+    if (variance < 4.0) {
+        fst.flatStreak += 1
+        fst.camFreezeSince := 0
+        fst.slidesFreezeSince := 0
+        fst.prevObsLuma := obsLuma.samples
+        if (fst.flatStreak >= 2)
+            _SetSceneFreezeAlertState(cfg, state, fst, "disconnected", srcName, "flat_signal", t)
+        return state.sceneFreezeState
+    }
+    fst.flatStreak := 0
+
+    obsMad := IsObject(fst.prevObsLuma) ? ComputeLumaMad(fst.prevObsLuma, obsLuma.samples) : -1.0
+    fst.prevObsLuma := obsLuma.samples
+
+    if (obsMad < 0) {
+        if (fst.lastFrameChangeTick == 0)
+            fst.lastFrameChangeTick := t
+        return state.sceneFreezeState
+    }
+
+    ; Immediate auto-clear when OBS frames resume changing
+    if (obsMad > 0.5) {
+        fst.lastFrameChangeTick := t
+        _ClearFreezeStateToOk(cfg, state, fst, true)
+        return "ok"
+    }
+
+    ; Determine Tier mode cleanly
+    effMode := (mode = "Auto") ? ((srcKind = "slides") ? "Slides" : "Camera") : mode
+
+    if (effMode = "Camera") {
+        fst.slidesFreezeSince := 0
+        if (fst.camFreezeSince == 0)
+            fst.camFreezeSince := (fst.lastFrameChangeTick > 0) ? fst.lastFrameChangeTick : t
+        if ((t - fst.camFreezeSince) >= GetFreezeCameraThresholdMs(cfg))
+            _SetSceneFreezeAlertState(cfg, state, fst, "frozen", srcName, "camera_frozen", t)
+        return state.sceneFreezeState
+    }
+
+    ; Tier 3 (Slides / Capture): ONLY trigger when presenter side shows change while OBS stayed identical
+    fst.camFreezeSince := 0
+    stimActive := false
+    stimReason := "capture_frozen"
+    if (IsObject(sample) && sample.HasOwnProp("localChanged") && sample.localChanged) {
+        stimActive := true
+        stimReason := "local_capture_frozen"
+        fst.lastStimulusTick := t
+        fst.lastStimulusType := stimReason
+    } else if (IsObject(sample) && sample.HasOwnProp("slideAdvance") && sample.slideAdvance) {
+        stimActive := true
+        stimReason := "slide_advance_frozen"
+        fst.lastStimulusTick := t
+        fst.lastStimulusType := stimReason
+    } else if (IsObject(sample) && sample.HasOwnProp("remotePulseChanged") && sample.remotePulseChanged) {
+        stimActive := true
+        stimReason := "hdmi_capture_frozen"
+        fst.lastStimulusTick := t
+        fst.lastStimulusType := stimReason
+    } else if (fst.lastStimulusTick > 0 && (t - fst.lastStimulusTick) <= 15000) {
+        stimActive := true
+        stimReason := (fst.lastStimulusType != "") ? fst.lastStimulusType : "capture_frozen"
+    }
+
+    if (stimActive) {
+        if (fst.slidesFreezeSince == 0)
+            fst.slidesFreezeSince := t
+        if ((t - fst.slidesFreezeSince) >= GetFreezeSlidesThresholdMs(cfg))
+            _SetSceneFreezeAlertState(cfg, state, fst, "frozen", srcName, stimReason, t)
+    } else {
+        ; Static slide with no presenter changes -> zero false alarms
+        fst.slidesFreezeSince := 0
+    }
+    return state.sceneFreezeState
+}
+
+ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
+    fst := EnsureFreezeState(state)
+    if (!IsObject(fst))
+        return false
+    isLost := (alertState = "disconnected")
+    titleText := isLost ? "SIGNAL LOST" : "FEED FROZEN"
+    accHex := isLost ? "EF4444" : "F59E0B"
+    reasonLabel := _FormatFreezeReasonLabel(reason)
+    bodyText := (sourceName != "" ? sourceName : "Active Scene") " — " reasonLabel
+
+    if (IsObject(fst.activeGui)) {
+        try {
+            if (fst.activeGui.HasOwnProp("_freezeKey") && fst.activeGui._freezeKey = (alertState "|" sourceName "|" reason))
+                return true
+        }
+        HideSceneFreezeBanner(state)
+    }
+
+    fGui := ""
+    try {
+        fGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PresenterSyncFreezeBanner")
+        if (IsSet(ApplyWindowCaptureAffinity))
+            ApplyWindowCaptureAffinity(fGui.Hwnd, true)
+        fGui._freezeKey := alertState "|" sourceName "|" reason
+        isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
+        bgHex := isDark ? "1E293B" : "FFFFFF"
+        fgHex := isDark ? "F8FAFC" : "0F172A"
+        fGui.BackColor := bgHex
+        fGui.MarginX := 14
+        fGui.MarginY := 10
+        fGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
+        fGui.Add("Text", "xm y8 c" accHex, titleText)
+        fGui.SetFont("s10 w600", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
+        fGui.Add("Text", "xm y+2 w420 c" fgHex, bodyText)
+        btnReset := fGui.Add("Button", "xm y+8 w130 h26", "Reset Source")
+        btnReset.OnEvent("Click", (*) => (
+            fst.dismissedKey := "",
+            IsSet(ExecuteHostResetActiveScene) ? ExecuteHostResetActiveScene(cfg, state) : false,
+            HideSceneFreezeBanner(state)
+        ))
+        btnDismiss := fGui.Add("Button", "x+8 yp w96 h26", "Dismiss")
+        btnDismiss.OnEvent("Click", (*) => (
+            fst.dismissedKey := fGui._freezeKey,
+            HideSceneFreezeBanner(state)
+        ))
+        fGui.Show("AutoSize NoActivate Hide")
+        fGui.GetPos(, , &gw, &gh)
+        MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
+        xPos := mL + Round(((mR - mL) - gw) / 2)
+        yPos := mT + 84
+        fGui.Show("x" xPos " y" yPos " NoActivate")
+        WinSetAlwaysOnTop(1, "ahk_id " fGui.Hwnd)
+        fst.activeGui := fGui
+        return true
+    } catch {
+        if (IsObject(fGui))
+            try fGui.Destroy()
+        return false
+    }
+}
+
+_FormatFreezeReasonLabel(reason) {
+    switch reason {
+        case "transform_collapsed": return "Source bounds collapsed (0x0)"
+        case "device_inactive": return "Camera / capture device disconnected"
+        case "media_error": return "Media playback stopped / error"
+        case "screenshot_unavailable": return "No video frames from source"
+        case "flat_signal": return "Solid black / uniform no-signal frame"
+        case "camera_frozen": return "Camera frame stuck (identical pixels)"
+        case "local_capture_frozen": return "Display changed locally while OBS stayed frozen"
+        case "slide_advance_frozen": return "Slide advanced while OBS capture stayed frozen"
+        case "hdmi_capture_frozen", "remote_slide_pulse", "remote_hash_pulse":
+            return "Presenter screen changed while HDMI capture stayed frozen"
+        default: return "Source feed interrupted"
+    }
+}
+
+HideSceneFreezeBanner(state := "", *) {
+    if (!IsObject(state))
+        return
+    fst := state.HasOwnProp("_freezeState") ? state._freezeState : ""
+    if (IsObject(fst) && fst.HasOwnProp("activeGui") && IsObject(fst.activeGui)) {
+        try fst.activeGui.Destroy()
+        fst.activeGui := ""
+    }
+}
+
+StartSceneFreezeMonitor(cfg, state) {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    fst := EnsureFreezeState(state)
+    enabled := cfg.HasOwnProp("FreezeMonitorEnabled") ? !!cfg.FreezeMonitorEnabled : true
+    mode := NormalizeFreezeMonitorMode(cfg.HasOwnProp("FreezeMonitorMode") ? cfg.FreezeMonitorMode : "Auto")
+    if (!enabled || mode = "Off" || !cfg.HasOwnProp("EnableWS") || !cfg.EnableWS) {
+        StopSceneFreezeMonitor(state)
+        return false
+    }
+    if (!state.HasOwnProp("freezeMonitorTimerFn") || !IsObject(state.freezeMonitorTimerFn))
+        state.freezeMonitorTimerFn := _PollSceneFreezeTick.Bind(cfg, state)
+    try SetTimer(state.freezeMonitorTimerFn, 1750)
+    return true
+}
+
+StopSceneFreezeMonitor(state) {
+    if (!IsObject(state))
+        return
+    if (state.HasOwnProp("freezeMonitorTimerFn") && IsObject(state.freezeMonitorTimerFn)) {
+        try SetTimer(state.freezeMonitorTimerFn, 0)
+    }
+    if (state.HasOwnProp("_freezeState") && IsObject(state._freezeState)) {
+        fst := state._freezeState
+        fst.pollInFlight := false
+        fst.crawlCtx := ""
+        fst.prevObsLuma := ""
+        fst.prevLocalLuma := ""
+        fst.flatStreak := 0
+        fst.failStreak := 0
+        fst.camFreezeSince := 0
+        fst.slidesFreezeSince := 0
+    }
+    state.sceneFreezeState := "ok"
+    state.sceneFreezeSource := ""
+    state.sceneFreezeReason := ""
+    state.sceneFreezeSinceMs := 0
+    HideSceneFreezeBanner(state)
+}
+
+ShutdownSceneFreezeMonitor(state) {
+    StopSceneFreezeMonitor(state)
+    if (IsObject(state) && state.HasOwnProp("freezeMonitorTimerFn"))
+        state.freezeMonitorTimerFn := ""
+}
+
+NotifyFreezeMonitorSceneChanged(state) {
+    fst := EnsureFreezeState(state)
+    if (!IsObject(fst))
+        return
+    fst.prevObsLuma := ""
+    fst.flatStreak := 0
+    fst.failStreak := 0
+    fst.camFreezeSince := 0
+    fst.slidesFreezeSince := 0
+    fst.crawlCtx := ""
+    fst.pollInFlight := false
+}
+
+_PollSceneFreezeTick(cfg, state, *) {
+    if (!IsObject(cfg) || !IsObject(state))
+        return
+    if (!cfg.HasOwnProp("FreezeMonitorEnabled") || !cfg.FreezeMonitorEnabled || NormalizeFreezeMonitorMode(cfg.FreezeMonitorMode) = "Off") {
+        StopSceneFreezeMonitor(state)
+        return
+    }
+    if (!state.HasOwnProp("obsConnected") || !state.obsConnected || !state.HasOwnProp("obsWs") || !IsObject(state.obsWs))
+        return
+    sc := state.HasOwnProp("currentSceneName") ? Trim(String(state.currentSceneName)) : ""
+    if (sc = "" || sc = "Scene")
+        return
+    fst := EnsureFreezeState(state)
+    if (fst.pollInFlight && fst.HasOwnProp("_lastPollStart") && (A_TickCount - fst._lastPollStart) < 5000)
+        return
+
+    fst.pollSeq += 1
+    tok := String(fst.pollSeq)
+    fst.pollInFlight := true
+    fst._lastPollStart := A_TickCount
+    fst.crawlCtx := {
+        token: tok,
+        scene: sc,
+        pending: 1,
+        visited: Map("scn:" StrLower(sc), true),
+        bestTarget: "",
+        deviceActive: true,
+        mediaStoppedUnexpected: false
+    }
+    if (!SendObsRequest(state.obsWs, "GetSceneItemList", "FreezeCrawl:" tok ":0:" sc, '{"sceneName":"' EscapeJsonStr(sc) '"}')) {
+        fst.pollInFlight := false
+        fst.crawlCtx := ""
+    }
+}
+
+_HandleSceneFreezeObsMessage(cfg, state, reqId, rawMsg) {
+    fst := EnsureFreezeState(state)
+    if (!IsObject(fst))
+        return false
+    ctx := fst.HasOwnProp("crawlCtx") ? fst.crawlCtx : ""
+    if (!IsObject(ctx))
+        return false
+
+    obj := JsonCodec.Parse(rawMsg)
+    dObj := (IsObject(obj) && (obj is Map) && obj.Has("d") && (obj["d"] is Map)) ? obj["d"] : ""
+    reqStatus := (IsObject(dObj) && dObj.Has("requestStatus") && (dObj["requestStatus"] is Map)) ? dObj["requestStatus"] : ""
+    statusOk := (IsObject(reqStatus) && reqStatus.Has("result")) ? !!reqStatus["result"] : !RegExMatch(rawMsg, '"result"\s*:\s*false')
+    rd := (IsObject(dObj) && dObj.Has("responseData") && (dObj["responseData"] is Map)) ? dObj["responseData"] : ""
+
+    if (SubStr(reqId, 1, 12) = "FreezeCrawl:") {
+        rest := SubStr(reqId, 13)
+        parts := StrSplit(rest, ":", , 3)
+        if (parts.Length < 3 || parts[1] != ctx.token)
+            return true
+        depth := Integer(parts[2])
+        containerName := parts[3]
+        ctx.pending -= 1
+        if (statusOk && IsObject(rd) && rd.Has("sceneItems") && (rd["sceneItems"] is Array)) {
+            sel := SelectFreezeTargetFromSceneItems(rd["sceneItems"], containerName)
+            if (IsObject(sel)) {
+                if (IsObject(sel.target)) {
+                    if (!IsObject(ctx.bestTarget) || sel.target.rank < ctx.bestTarget.rank)
+                        ctx.bestTarget := sel.target
+                }
+                if (depth < 6) {
+                    for _, nest in sel.nested {
+                        pfx := nest.isGroup ? "grp:" : "scn:"
+                        vKey := pfx StrLower(nest.name)
+                        if (!ctx.visited.Has(vKey)) {
+                            ctx.visited[vKey] := true
+                            ctx.pending += 1
+                            reqType := nest.isGroup ? "GetGroupSceneItemList" : "GetSceneItemList"
+                            SendObsRequest(state.obsWs, reqType, "FreezeCrawl:" ctx.token ":" (depth + 1) ":" nest.name, '{"sceneName":"' EscapeJsonStr(nest.name) '"}')
+                        }
+                    }
+                }
+            }
+        }
+        if (ctx.pending <= 0) {
+            if (!IsObject(ctx.bestTarget)) {
+                fst.pollInFlight := false
+                return true
+            }
+            tgt := ctx.bestTarget
+            if (tgt.collapsed) {
+                fst.pollInFlight := false
+                EvaluateSceneFreezeSample(cfg, state, {
+                    sourceName: tgt.name,
+                    sourceKind: tgt.kind,
+                    obsOk: true,
+                    transformCollapsed: true,
+                    deviceActive: true,
+                    mediaStoppedUnexpected: false
+                })
+                return true
+            }
+            if (tgt.kind = "camera" && tgt.inputKind = "dshow_input") {
+                ctx.pending += 1
+                SendObsRequest(state.obsWs, "GetInputSettings", "FreezeCheckDshow:" ctx.token, '{"inputName":"' EscapeJsonStr(tgt.name) '"}')
+            } else if (tgt.kind = "media") {
+                ctx.pending += 1
+                SendObsRequest(state.obsWs, "GetMediaInputStatus", "FreezeCheckMedia:" ctx.token, '{"inputName":"' EscapeJsonStr(tgt.name) '"}')
+            }
+            ctx.pending += 1
+            SendObsRequest(state.obsWs, "GetSourceScreenshot", "FreezeShot:" ctx.token,
+                '{"sourceName":"' EscapeJsonStr(tgt.name) '","imageFormat":"png","imageWidth":160,"imageHeight":90}')
+        }
+        return true
+    }
+
+    if (SubStr(reqId, 1, 17) = "FreezeCheckDshow:") {
+        if (SubStr(reqId, 18) != ctx.token)
+            return true
+        ctx.pending -= 1
+        if (statusOk && IsObject(rd) && rd.Has("inputSettings") && (rd["inputSettings"] is Map) && rd["inputSettings"].Has("active"))
+            ctx.deviceActive := !!rd["inputSettings"]["active"]
+        _FinalizeFreezePollIfReady(cfg, state, fst, ctx)
+        return true
+    }
+
+    if (SubStr(reqId, 1, 17) = "FreezeCheckMedia:") {
+        if (SubStr(reqId, 18) != ctx.token)
+            return true
+        ctx.pending -= 1
+        if (statusOk && IsObject(rd) && rd.Has("mediaState")) {
+            ms := String(rd["mediaState"])
+            if (ms = "OBS_MEDIA_STATE_ERROR")
+                ctx.mediaStoppedUnexpected := true
+        }
+        _FinalizeFreezePollIfReady(cfg, state, fst, ctx)
+        return true
+    }
+
+    if (SubStr(reqId, 1, 11) = "FreezeShot:") {
+        if (SubStr(reqId, 12) != ctx.token)
+            return true
+        ctx.pending -= 1
+        ctx.shotOk := statusOk && IsObject(rd) && rd.Has("imageData") && Trim(String(rd["imageData"])) != ""
+        ctx.imageData := ctx.shotOk ? String(rd["imageData"]) : ""
+        _FinalizeFreezePollIfReady(cfg, state, fst, ctx)
+        return true
+    }
+    return false
+}
+
+_FinalizeFreezePollIfReady(cfg, state, fst, ctx) {
+    if (ctx.pending > 0 || !ctx.HasOwnProp("shotOk"))
+        return
+    fst.pollInFlight := false
+    tgt := ctx.bestTarget
+    if (!IsObject(tgt))
+        return
+
+    obsLuma := ctx.shotOk ? DecodeBase64PngToLuma(ctx.imageData, 160, 90) : ""
+    obsValid := IsObject(obsLuma) && obsLuma.HasOwnProp("samples")
+
+    localChanged := false
+    mode := NormalizeFreezeMonitorMode(cfg.HasOwnProp("FreezeMonitorMode") ? cfg.FreezeMonitorMode : "Auto")
+    effMode := (mode = "Auto") ? ((tgt.kind = "slides") ? "Slides" : "Camera") : mode
+    if (effMode = "Slides") {
+        loc := CaptureLocalDesktopLuma(160, 90)
+        if (IsObject(loc) && loc.HasOwnProp("samples")) {
+            if (IsObject(fst.prevLocalLuma)) {
+                locMad := ComputeLumaMad(fst.prevLocalLuma, loc.samples)
+                if (locMad > 1.5)
+                    localChanged := true
+            }
+            fst.prevLocalLuma := loc.samples
+        }
+    }
+
+    EvaluateSceneFreezeSample(cfg, state, {
+        sourceName: tgt.name,
+        sourceKind: tgt.kind,
+        obsOk: obsValid,
+        transformCollapsed: tgt.collapsed,
+        deviceActive: ctx.deviceActive,
+        mediaStoppedUnexpected: ctx.mediaStoppedUnexpected,
+        obsLuma: obsLuma,
+        localChanged: localChanged
+    })
+}

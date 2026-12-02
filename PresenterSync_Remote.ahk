@@ -1394,6 +1394,13 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
             state.activeHost := candidate.raw
             keepAliveMs := Max(10000, cfg.HeartbeatSeconds * 1000)
             SetTimer state.heartbeatTimerFn, keepAliveMs
+            if (!state.HasOwnProp("presentationPulseTimerFn") || !IsObject(state.presentationPulseTimerFn))
+                state.presentationPulseTimerFn := (*) => EmitRemotePresentationPulse(cfg, state, false)
+            if (cfg.HasOwnProp("SlideTargetMode") && cfg.SlideTargetMode = "Local") {
+                try SetTimer(state.presentationPulseTimerFn, 2000)
+            } else {
+                try SetTimer(state.presentationPulseTimerFn, 0)
+            }
             if (ev.hasMuted)
                 _RBC_PersistRemoteMute(cfg, state, ev.isMuted)
             RefreshRemoteMicHudAlpha(cfg, state)
@@ -2172,11 +2179,64 @@ _SendRemoteRelayAction(cfg, state, cmd, data := "1") {
     return PublishInternetRelayPacket(topic, BuildOutboundRelayPacket(cfg, state, "remote", cmd, data), GetEffectiveRelayBaseUrl(cfg), mockWs)
 }
 
+_CaptureRemoteScreenHash(targetW := 32, targetH := 18) {
+    hdcScreen := 0, hdcMem := 0, hbm := 0, obm := 0, pBits := 0
+    try {
+        hdcScreen := DllCall("GetDC", "Ptr", 0, "Ptr")
+        if (!hdcScreen)
+            return ""
+        hdcMem := DllCall("CreateCompatibleDC", "Ptr", hdcScreen, "Ptr")
+        if (!hdcMem)
+            return ""
+        bi := Buffer(40, 0)
+        NumPut("UInt", 40, bi, 0), NumPut("Int", targetW, bi, 4), NumPut("Int", -targetH, bi, 8)
+        NumPut("UShort", 1, bi, 12), NumPut("UShort", 32, bi, 14)
+        hbm := DllCall("CreateDIBSection", "Ptr", hdcMem, "Ptr", bi, "UInt", 0, "Ptr*", &pBits, "Ptr", 0, "UInt", 0, "Ptr")
+        if (!hbm || !pBits)
+            return ""
+        obm := DllCall("SelectObject", "Ptr", hdcMem, "Ptr", hbm, "Ptr")
+        DllCall("SetStretchBltMode", "Ptr", hdcMem, "Int", 3)
+        if (!DllCall("StretchBlt", "Ptr", hdcMem, "Int", 0, "Int", 0, "Int", targetW, "Int", targetH,
+            "Ptr", hdcScreen, "Int", 0, "Int", 0, "Int", A_ScreenWidth, "Int", A_ScreenHeight, "UInt", 0x00CC0020))
+            return ""
+        h := 2166136261
+        count := targetW * targetH
+        Loop count {
+            px := NumGet(pBits + ((A_Index - 1) * 4), 0, "UInt")
+            luma := ((77 * ((px >> 16) & 0xFF) + 150 * ((px >> 8) & 0xFF) + 29 * (px & 0xFF)) >> 10)
+            h := ((h ^ luma) * 16777619) & 0xFFFFFFFF
+        }
+        return Format("{:08X}", h)
+    } finally {
+        if (hdcMem && obm)
+            try DllCall("SelectObject", "Ptr", hdcMem, "Ptr", obm)
+        if (hbm)
+            try DllCall("DeleteObject", "Ptr", hbm)
+        if (hdcMem)
+            try DllCall("DeleteDC", "Ptr", hdcMem)
+        if (hdcScreen)
+            try DllCall("ReleaseDC", "Ptr", 0, "Ptr", hdcScreen)
+    }
+}
+
+EmitRemotePresentationPulse(cfg, state, slideAdvance := false) {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    if (!IsRemoteUsingBridgeChannel(cfg, state) || IsRemoteReadOnlyRole(cfg, state))
+        return false
+    if (!slideAdvance && (!cfg.HasOwnProp("SlideTargetMode") || cfg.SlideTargetMode != "Local"))
+        return false
+    sh := (cfg.HasOwnProp("SlideTargetMode") && cfg.SlideTargetMode = "Local") ? _CaptureRemoteScreenHash() : ""
+    return TrySendWsText(state.obsWs, BuildRemotePresentationPulseJson(cfg, sh, slideAdvance, A_TickCount))
+}
+
 SendRemoteBridgeDeckCommand(cfg, state, actionType) {
     static lastTransTick := 0
     actLow := StrLower(Trim(String(actionType)))
     if ((actLow = "ppt_next" || actLow = "ppt_prev") && IsObject(cfg) && cfg.HasOwnProp("SlideTargetMode") && cfg.SlideTargetMode = "Local") {
         res := TryDispatchFallbackSlideKey(actLow = "ppt_prev" ? "prev" : "next")
+        if (res.handled)
+            try EmitRemotePresentationPulse(cfg, state, true)
         return res.handled
     }
     if (actLow = "transition_scene") {

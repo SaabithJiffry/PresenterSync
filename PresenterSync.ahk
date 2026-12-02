@@ -23,6 +23,7 @@ SetKeyDelay -1, -1
 #Include <Crypto>
 #Include <Gdip>
 #Include <OBS_Network>
+#Include <SceneFreezeMonitor>
 #Include <GUI_Config>
 #Include <WindowFit>
 #Include <OperatorConsole>
@@ -509,6 +510,8 @@ ToggleWS(cfg, state, *) {
         SyncSceneState(cfg, state, "Scene")
         SyncStreamState(cfg, state, 0)
         SyncVCamState(cfg, state, false)
+        if (IsSet(StopSceneFreezeMonitor))
+            try StopSceneFreezeMonitor(state)
     }
 
     UpdateZoomMonitorTimer(cfg, state)
@@ -777,6 +780,8 @@ SendToPPT(cfg, Key) {
             try ControlSend Key, , "ahk_class screenClass ahk_exe POWERPNT.EXE"
         }
         try PollPowerPointSlideTelemetry(AppState)
+        if (IsSet(NotifyFreezeMonitorSlideAdvance))
+            try NotifyFreezeMonitorSlideAdvance(AppState)
         if (IsSet(HostBridgeBroadcastMuteState))
             try HostBridgeBroadcastMuteState(cfg, AppState)
     } else {
@@ -793,6 +798,8 @@ SendToPPT(cfg, Key) {
             fb := TryDispatchFallbackSlideKey(dir)
             if (!fb.handled)
                 SoundPlay "*16"
+            else if (IsSet(NotifyFreezeMonitorSlideAdvance))
+                try NotifyFreezeMonitorSlideAdvance(AppState)
         }
     }
     DiagnosticLogger.CheckLatency("Input", "SendToPPT", t0, 120, Key)

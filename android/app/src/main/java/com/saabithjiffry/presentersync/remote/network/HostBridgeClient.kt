@@ -44,7 +44,11 @@ data class BridgeTelemetryState(
     val slideIndex: Int = 0,
     val slideTotal: Int = 0,
     val slideTitle: String = "",
-    val slideNotes: String = ""
+    val slideNotes: String = "",
+    val sceneFreezeState: String = "ok",
+    val sceneFreezeSource: String = "",
+    val sceneFreezeReason: String = "",
+    val sceneFreezeSinceMs: Long = 0L
 )
 
 interface HostBridgeCallbacks {
@@ -282,7 +286,11 @@ class HostBridgeClient(
                             slideIndex = obj.optInt("slideIndex", 0).coerceAtLeast(0),
                             slideTotal = obj.optInt("slideTotal", 0).coerceAtLeast(0),
                             slideTitle = obj.optString("slideTitle", ""),
-                            slideNotes = obj.optString("slideNotes", "")
+                            slideNotes = obj.optString("slideNotes", ""),
+                            sceneFreezeState = obj.optString("sceneFreezeState", "ok").ifBlank { "ok" },
+                            sceneFreezeSource = obj.optString("sceneFreezeSource", ""),
+                            sceneFreezeReason = obj.optString("sceneFreezeReason", ""),
+                            sceneFreezeSinceMs = obj.optLong("sceneFreezeSinceMs", 0L).coerceAtLeast(0L)
                         )
                         callbacks.onMuteStateChanged(muted, mode, mic)
                         callbacks.onTelemetryChanged(telemetry)
