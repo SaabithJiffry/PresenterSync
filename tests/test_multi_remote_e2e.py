@@ -79,6 +79,9 @@ def write_remote_ini(path: str, bridge_port: int, session_code: str, instance_na
         "EnableHudClickActions=1\n"
         "EnableAudioCue=0\n"
         "EnableMuteToast=0\n"
+        "[Gestures]\n"
+        "GestureConfigVersion=2\n"
+        "MicSingleTapAction=ToggleMute\n"
         "[Pointer]\n"
         "EnablePointerMute=1\n"
     )
