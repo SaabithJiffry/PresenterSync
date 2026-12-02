@@ -145,7 +145,7 @@ jobs:
             if (Test-Path $errLog) { Get-Content $errLog }
             $failHits = @()
             Get-ChildItem "tests\*_results.log" -ErrorAction SilentlyContinue | ForEach-Object {
-              $hits = Select-String -Path $_.FullName -Pattern "\[FAIL\]" | ForEach-Object { $_.Line }
+              $hits = Select-String -Path $_.FullName -Pattern "\[FAIL\]|^FAIL:" | ForEach-Object { $_.Line }
               if ($hits) { $failHits += $hits }
             }
             if ($p.ExitCode -ne 0 -or $failHits.Count -gt 0) {

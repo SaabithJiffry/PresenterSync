@@ -236,12 +236,18 @@ AssertDialogLayoutClean(g, label) {
     WindowFit._Refresh(hwnd)
     AuditCurrentViewport(hwnd, label " [scrolled-wide]", false)
 
-    ; Restore baseline -> scroll must snap cleanly back to 0 without drift
-    DllCall("user32\SetWindowPos", "ptr", hwnd, "ptr", 0, "int", 0, "int", 0, "int", wr0.w, "int", wr0.h, "uint", 0x0016)
+    ; Restore full un-clamped baseline -> scroll must snap cleanly back to 0 without drift
+    baseW := Round(st.designW * dpi) + chromeW
+    baseH := Round(st.designH * dpi) + chromeH
+    DllCall("user32\SetWindowPos", "ptr", hwnd, "ptr", 0, "int", 0, "int", 0, "int", baseW, "int", baseH, "uint", 0x0016)
     Sleep(20)
     WindowFit.ApplyResponsiveLayout(hwnd)
     WindowFit._Refresh(hwnd)
-    AssertTrue(st.pos == 0, label ": scroll resets cleanly to 0 after restore")
+    restoredViewH := WindowFit._ViewH(hwnd)
+    if (st.contentH <= restoredViewH + 1)
+        AssertTrue(st.pos == 0, label ": scroll resets cleanly to 0 after restore (pos=" st.pos ")")
+    else
+        AssertTrue(st.pos <= Max(0, st.contentH - restoredViewH), label ": scroll clamps cleanly after restore on compact screen (pos=" st.pos ")")
     AuditCurrentViewport(hwnd, label " [restored]", true)
 }
 
