@@ -909,6 +909,21 @@ private fun SmartBoardErgonomicsCard(
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            if (cfg.showSceneIndicator || cfg.showPillMiniBadges) {
+                OutlinedButton(
+                    onClick = {
+                        configStore.update {
+                            it.copy(
+                                showSceneIndicator = false,
+                                showPillMiniBadges = false
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Disable All Extra HUDs (Keep Mic Pill Only)", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                }
+            }
             ExplorerSettingToggleRow(
                 title = "Show Active Scene Floating Pill (2nd HUD)",
                 subtitle = "OBS Scene pill (Tap = Transition • Hold = Quick Menu • Very-Long-Hold = Reset Scene)",

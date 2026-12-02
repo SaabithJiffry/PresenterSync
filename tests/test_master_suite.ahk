@@ -867,7 +867,7 @@ stRec.MicGui.Destroy(), stRec.RecGui.Destroy(), stRec.ChatGui.Destroy()
 ; SECTION 13: STAGE 6 (v2.3.0) - 4TH-TIER LIVE STREAM & VIRTUAL CAMERA HUD
 ; ==============================================================================
 cfgStrm := Config(testIni)
-Assert("ShowStreamHud defaults to true", cfgStrm.ShowStreamHud == true)
+Assert("ShowStreamHud defaults to false (#2)", cfgStrm.ShowStreamHud == false)
 
 stStrm := OverlayState(cfgStrm)
 InitHUD(cfgStrm, stStrm, false)
@@ -877,11 +877,11 @@ stStrm.refreshHudFn := (*) => (strmCb.hud += 1)
 
 ToggleStreamHud(cfgStrm, stStrm)
 cfgStrmReload := Config(testIni)
-Assert("ToggleStreamHud persists false to INI and triggers tray/HUD refresh",
-    cfgStrm.ShowStreamHud == false && cfgStrmReload.ShowStreamHud == false && strmCb.tray == 1 && strmCb.hud == 1)
+Assert("ToggleStreamHud persists true to INI, auto-enables ShowExtraHuds, and triggers tray/HUD refresh",
+    cfgStrm.ShowStreamHud == true && cfgStrm.ShowExtraHuds == true && cfgStrmReload.ShowStreamHud == true && strmCb.tray == 1 && strmCb.hud == 1)
 
 cfgStrm.ResetAppearance()
-Assert("ResetAppearance restores ShowStreamHud back to true", cfgStrm.ShowStreamHud == true)
+Assert("ResetAppearance restores ShowStreamHud back to false (#2)", cfgStrm.ShowStreamHud == false)
 
 mockWs6 := MockWebSocket()
 cfgStrm.EnableWS := true

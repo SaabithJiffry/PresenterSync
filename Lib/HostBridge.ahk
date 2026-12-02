@@ -884,7 +884,7 @@ class HostCompanionBridge {
         if (!this.pairedDevices.Has(devId))
             return false
         hrs := Float(ttlHours)
-        exp := (hrs > 0) ? (GetCurrentUnixEpoch() + Round(hrs * 3600)) : 0
+        exp := (hrs > 0) ? (GetCurrentUnixEpochSec() + Round(hrs * 3600)) : 0
         this.pairedDevices[devId].expiresAt := exp
         this._SyncClientPolicyFromDevice(devId)
         this.SavePairedDevices()
@@ -2072,7 +2072,7 @@ class HostCompanionBridge {
             c.allowDirectObsFallback := d.HasOwnProp("allowDirectObsFallback") ? !!d.allowDirectObsFallback : false
             c.inputPaused := d.HasOwnProp("paused") ? !!d.paused : false
             c.expiresAt := d.HasOwnProp("expiresAt") ? Integer(d.expiresAt) : 0
-            if (c.expiresAt > 0 && GetCurrentUnixEpoch() >= c.expiresAt) {
+            if (c.expiresAt > 0 && GetCurrentUnixEpochSec() >= c.expiresAt) {
                 c.authenticated := false
                 d.connected := false
                 this._QueueWsFrame(c, 0x1, '{"type":"auth_error","error":"Guest access expired"}')
@@ -2427,7 +2427,7 @@ class HostCompanionBridge {
         cmdId := JsonCodec.GetStr(msgObj, "cmdId")
         expSeq := JsonCodec.GetInt(msgObj, "expectedStateSeq", 0)
         cRole := (c.HasOwnProp("role") && c.role != "") ? HostCompanionBridge.NormalizeRole(c.role) : "Presenter"
-        if (c.HasOwnProp("expiresAt") && Integer(c.expiresAt) > 0 && GetCurrentUnixEpoch() >= Integer(c.expiresAt)) {
+        if (c.HasOwnProp("expiresAt") && Integer(c.expiresAt) > 0 && GetCurrentUnixEpochSec() >= Integer(c.expiresAt)) {
             this._QueueWsFrame(c, 0x1, '{"type":"auth_error","error":"Guest access expired"}')
             c.closeAfterSend := true
             this._FlushSendQueue(c)
@@ -2506,7 +2506,10 @@ class HostCompanionBridge {
                 wantRec := JsonCodec.HasKey(msgObj, "recording") ? JsonCodec.GetBool(msgObj, "recording", false)
                     : (JsonCodec.HasKey(msgObj, "active") ? JsonCodec.GetBool(msgObj, "active", false) : JsonCodec.GetBool(msgObj, "isRecording", false))
                 confirmed := JsonCodec.GetBool(msgObj, "confirmed", true)
-                curRec := (IsObject(this.state) && ((this.state.HasOwnProp("recState") && this.state.recState != 0) || (this.state.HasOwnProp("obsRecState") && this.state.obsRecState != 0)))
+                obsReady := (IsObject(this.cfg) && this.cfg.HasOwnProp("EnableWS") && this.cfg.EnableWS && IsObject(this.state) && this.state.HasOwnProp("obsConnected") && this.state.obsConnected)
+                curRec := obsReady
+                    ? (IsObject(this.state) && this.state.HasOwnProp("obsRecState") && this.state.obsRecState != 0)
+                    : (IsObject(this.state) && ((this.state.HasOwnProp("recState") && this.state.recState != 0) || (this.state.HasOwnProp("obsRecState") && this.state.obsRecState != 0)))
                 confirmCfg := !IsObject(this.cfg) || !this.cfg.HasOwnProp("ConfirmBeforeStopRecording") || this.cfg.ConfirmBeforeStopRecording
                 if (!wantRec && curRec && confirmCfg && !confirmed) {
                     this._QueueCmdResult(c, "set_record", false, cmdId, "confirm_required", "Explicit confirmation required before stopping recording")

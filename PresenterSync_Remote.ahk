@@ -3825,6 +3825,9 @@ BuildRemoteTrayMenu(cfg, state) {
     AppearanceMenu.Add("Snap HUD to Corner", SnapCornerMenu)
 
     AppearanceMenu.Add()
+    AppearanceMenu.Add("Disable All Extra HUDs", (*) => DisableRemoteExtraHudsLive(cfg, state))
+    if ((!cfg.HasOwnProp("ShowSceneIndicator") || !cfg.ShowSceneIndicator) && (!cfg.HasOwnProp("ShowPillMiniBadges") || !cfg.ShowPillMiniBadges))
+        try AppearanceMenu.Disable("Disable All Extra HUDs")
     _AddRemoteCheckedMenuItem(AppearanceMenu, "Show Active Scene Indicator", ToggleRemoteSceneIndicator.Bind(cfg, state), cfg.HasOwnProp("ShowSceneIndicator") && cfg.ShowSceneIndicator)
     _AddRemoteCheckedMenuItem(AppearanceMenu, "Group Scene with Mic HUD", ToggleRemoteGroupSceneHud.Bind(cfg, state), !cfg.HasOwnProp("GroupSceneWithMicHud") || cfg.GroupSceneWithMicHud)
     AppearanceMenu.Add("Reset Indicator Position", ResetRemotePositionAction.Bind(cfg, state))
@@ -3986,6 +3989,19 @@ ResetRemoteAppearanceAction(cfg, state, *) {
     cfg.ResetAppearance()
     RefreshRemoteHudAppearance(cfg, state)
     BuildRemoteTrayMenu(cfg, state)
+}
+
+DisableRemoteExtraHudsLive(cfg, state, *) {
+    if (!IsObject(cfg))
+        return false
+    cfg.ShowSceneIndicator := false
+    cfg.ShowPillMiniBadges := false
+    try cfg.WriteBool("Appearance", "ShowSceneIndicator", false)
+    try cfg.WriteBool("Appearance", "ShowPillMiniBadges", false)
+    RefreshRemoteHudAppearance(cfg, state)
+    BuildRemoteTrayMenu(cfg, state)
+    ShowCaptureSafeMicroToast("Extra HUDs: Disabled (Core Mic HUD active)", UIConstants.TOOLTIP_DURATION_MS)
+    return true
 }
 
 ToggleRemotePointerMute(cfg, state, *) {
@@ -4537,7 +4553,7 @@ ShowRemoteBridgePairDialog(cfg, state, onAppliedFn := "") {
     picBridgeQr := ""
     if (IsObject(qrRes) && qrRes.hBitmap) {
         bDlg._hBmp := qrRes.hBitmap
-        picBridgeQr := bDlg.Add("Picture", "x" (16 + 70) " y+10 w220 h220", "HBITMAP:" bDlg._hBmp)
+        picBridgeQr := bDlg.Add("Picture", "x" (16 + 70) " y+10 w220 h220", "HBITMAP:*" bDlg._hBmp)
     }
     bDlg.SetFont("s9 w600", Theme.UiFont)
     lblTimer := bDlg.Add("Text", "xm y+10 w360 Center", "Listening on " ipListTxt " :" started.port " • Expires in 120s")

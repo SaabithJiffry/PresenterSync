@@ -891,7 +891,11 @@ ShowWindowsUpdateAvailableDialog(updRes, cfg := "") {
     dlg.MarginY := 16
     Theme.ApplyToWindow(dlg)
 
+    dlg._closed := false
     CloseDlg(*) {
+        if (dlg._closed)
+            return
+        dlg._closed := true
         Theme.UnregisterWindow(dlg, "UpdateAvailablePrompt")
         Theme.ReleaseSuspend()
         try dlg.Destroy()

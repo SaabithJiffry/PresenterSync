@@ -121,6 +121,50 @@ AssertTrue((sx + sw) <= cw && (sy + sh) <= ch, "Stream details popover bottom/ri
 HandleHudPillClick(cfg, st, st.BitrateGui.Hwnd)
 AssertTrue(!IsObject(st._streamPopoverGui) && !WinExist("ahk_id " popHwnd), "Second click on BitrateGui closes popover cleanly")
 
+; 6. F-06: Primary HUD pill windows carry WS_EX_NOACTIVATE (+E0x08000000)
+prevDhwF06 := DetectHiddenWindows(true)
+AssertTrue((WinGetExStyle("ahk_id " st.MicGui.Hwnd) & 0x08000000) != 0, "F-06: Primary MicGui has WS_EX_NOACTIVATE")
+AssertTrue((WinGetExStyle("ahk_id " st.SceneGui.Hwnd) & 0x08000000) != 0, "F-06: Primary SceneGui has WS_EX_NOACTIVATE")
+DetectHiddenWindows(prevDhwF06)
+
+; 7. F-08: ComputeMagneticSnap resolves monitor via full MonitorGet bounds (including taskbar strip)
+fakeWork := { left: 1920, top: 0, right: 3840, bottom: 1032 }
+snapTaskbar := ComputeMagneticSnap(1934, 982, 120, 44, 0, 14, "", fakeWork)
+AssertTrue(snapTaskbar.x == 1930 && snapTaskbar.y == 978, "F-08: Snap clamps against Monitor 2 workArea using SCREEN_MIN_PAD=10", "got " snapTaskbar.x "," snapTaskbar.y)
+
+; 8. #2: Fresh installs default extra HUDs OFF; SchemaVersion 2->3 preserves existing users; opt-in & DisableAllExtraHuds
+freshIni := A_Temp "\ps_v1030_fresh_" A_TickCount ".ini"
+try FileDelete(freshIni)
+cfgFresh := Config(freshIni)
+AssertTrue(cfgFresh.ShowIndicator == true && !cfgFresh.ShowExtraHuds && !cfgFresh.ShowZoomLayerHud && !cfgFresh.ShowRow2RecChatHud && !cfgFresh.ShowRow3StudioSceneHud && !cfgFresh.ShowStreamHud,
+    "#2: Fresh install enables only ShowIndicator and defaults all extra HUDs OFF")
+try FileDelete(freshIni)
+try FileDelete(freshIni ".bak")
+
+legacyIni := A_Temp "\ps_v1030_legacy_" A_TickCount ".ini"
+try FileDelete(legacyIni)
+IniWrite("2", legacyIni, "ConfigMeta", "SchemaVersion")
+IniWrite("0", legacyIni, "Settings", "ShowText")
+IniWrite("0", legacyIni, "Settings", "ShowStreamHud")
+cfgLegacy := Config(legacyIni)
+AssertTrue(cfgLegacy.ShowExtraHuds && cfgLegacy.ShowRow2RecChatHud && cfgLegacy.ShowRow3StudioSceneHud && cfgLegacy.ShowZoomLayerHud && !cfgLegacy.ShowStreamHud,
+    "#2: SchemaVersion 2->3 migration preserves existing implicit ON extra HUDs while keeping explicit ShowStreamHud=0")
+try FileDelete(legacyIni)
+try FileDelete(legacyIni ".bak")
+
+cfgFresh.ShowExtraHuds := false
+cfgFresh.ShowRow2RecChatHud := false
+ToggleHudOptionAndRebuild(cfgFresh, st, "ShowRow2RecChatHud", "Settings", (*)=>0, (*)=>0)
+AssertTrue(cfgFresh.ShowRow2RecChatHud && cfgFresh.ShowExtraHuds, "#2: Enabling individual extra row auto-enables ShowExtraHuds")
+
+cfgFresh.ShowZoomLayerHud := true
+cfgFresh.ShowRow3StudioSceneHud := true
+cfgFresh.ShowStreamHud := true
+cfgFresh.ShowSecondaryMicHud := true
+DisableAllExtraHuds(cfgFresh, st)
+AssertTrue(cfgFresh.ShowIndicator && !cfgFresh.ShowExtraHuds && !cfgFresh.ShowZoomLayerHud && !cfgFresh.ShowRow2RecChatHud && !cfgFresh.ShowRow3StudioSceneHud && !cfgFresh.ShowStreamHud && !cfgFresh.ShowSecondaryMicHud,
+    "#2: DisableAllExtraHuds turns off all extra layers while preserving ShowIndicator")
+
 st.StopAllTimers()
 for _, g in GetHudGuiList(st, true)
     try g.Destroy()

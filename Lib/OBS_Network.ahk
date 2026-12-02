@@ -1060,7 +1060,7 @@ TrySendWsText(ws, payload) {
 
 SendObsRequest(ws, requestType, requestId, requestDataJson := "") {
     dataPart := (requestDataJson != "") ? (',"requestData":' requestDataJson) : ""
-    payload := '{"op":6,"d":{"requestType":"' requestType '","requestId":"' requestId '"' dataPart '}}'
+    payload := '{"op":6,"d":{"requestType":"' EscapeJsonStr(requestType) '","requestId":"' EscapeJsonStr(requestId) '"' dataPart '}}'
     return TrySendWsText(ws, payload)
 }
 
@@ -1864,10 +1864,13 @@ _DispatchZoomOrLocalRecordState(cfg, state, targetState) {
 ExecuteHostToggleRecord(cfg, state, requireStopConfirm := false) {
     if (!IsObject(cfg) || !IsObject(state))
         return false
-    isRecording := (state.HasOwnProp("recState") && state.recState != 0) || (state.HasOwnProp("obsRecState") && state.obsRecState != 0)
+    obsReady := (cfg.EnableWS && state.obsConnected && IsObject(state.obsWs))
+    isRecording := obsReady
+        ? (state.HasOwnProp("obsRecState") && state.obsRecState != 0)
+        : ((state.HasOwnProp("recState") && state.recState != 0) || (state.HasOwnProp("obsRecState") && state.obsRecState != 0))
     if (requireStopConfirm && isRecording && IsSet(TryConfirmStopRecording) && !TryConfirmStopRecording(cfg, state))
         return false
-    if (cfg.EnableWS && state.obsConnected && IsObject(state.obsWs))
+    if (obsReady)
         return SendObsRequest(state.obsWs, "ToggleRecord", "ClickToggleRec")
     return _DispatchZoomOrLocalRecordState(cfg, state, state.recState == 0 ? 1 : 0)
 }
@@ -1986,10 +1989,11 @@ ExecuteHostPauseRecord(cfg, state) {
         return true
     }
     if (cfg.HasOwnProp("EnableWS") && cfg.EnableWS && state.HasOwnProp("obsConnected") && state.obsConnected && state.HasOwnProp("obsWs") && IsObject(state.obsWs)) {
-        reqName := (state.recState == 1) ? "PauseRecord" : ((state.recState == 2) ? "ResumeRecord" : "ToggleRecordPause")
+        obsSt := state.HasOwnProp("obsRecState") ? state.obsRecState : 0
+        reqName := (obsSt == 1) ? "PauseRecord" : ((obsSt == 2) ? "ResumeRecord" : "ToggleRecordPause")
         ok := SendObsRequest(state.obsWs, reqName, "HostPauseRec")
-        if (ok && (state.recState == 1 || state.recState == 2))
-            SyncRecState(cfg, state, state.recState == 1 ? 2 : 1)
+        if (ok && (obsSt == 1 || obsSt == 2))
+            SyncRecState(cfg, state, obsSt == 1 ? 2 : 1, -1, "obs")
         return ok
     }
     if (cfg.EnableZoom && state.zoomConnected && cfg.HasOwnProp("ZoomPauseHotkey") && cfg.ZoomPauseHotkey != "" && cfg.ZoomPauseHotkey != "None") {
@@ -3800,7 +3804,12 @@ DetectZoomStates(targetSpec := "ahk_exe Zoom.exe", appType := "Zoom", mockElemen
 
     result.foundWindow := true
     normApp := NormalizeConferencingApp(appType)
+    totalBudgetMs := 12
+    pollStartTick := A_TickCount
     for hwnd in hwndList {
+        elapsedMs := A_TickCount - pollStartTick
+        if (elapsedMs >= totalBudgetMs)
+            break
         if !DllCall("IsWindowVisible", "Ptr", hwnd)
             continue
         ww := 0, wh := 0
@@ -3812,9 +3821,8 @@ DetectZoomStates(targetSpec := "ahk_exe Zoom.exe", appType := "Zoom", mockElemen
         minH := isModernZoom ? 20 : 50
         if (ww < minW || wh < minH)
             continue
-        nodes := UIA.FindConferencingNodes(hwnd, 12, 160)
-        if (nodes.Length == 0)
-            nodes := UIA.GetWindowElementNames(hwnd, false)
+        remBudget := Max(1, totalBudgetMs - (A_TickCount - pollStartTick))
+        nodes := UIA.FindConferencingNodes(hwnd, remBudget, 160)
         ParseConferencingElementNames(nodes, appType, hwnd, result, cfg)
         if (!result.hasMic && UIA.IsWindowElevatedMismatch(hwnd))
             result.uipiMismatch := true

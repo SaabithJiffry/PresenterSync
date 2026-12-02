@@ -272,11 +272,15 @@ BuildTrayMenu(cfg, state) {
 
     PanelsMenu := Menu()
     _AddCheckedMenuItem(PanelsMenu, "Show Mute Indicator", ToggleIndicator.Bind(cfg, state), cfg.ShowIndicator)
+    PanelsMenu.Add("Disable All Extra HUDs", DisableAllExtraHudsLive.Bind(cfg, state))
+    if (!cfg.ShowExtraHuds && !cfg.ShowZoomLayerHud && !cfg.ShowRow2RecChatHud && !cfg.ShowRow3StudioSceneHud && !cfg.ShowStreamHud && !cfg.ShowSecondaryMicHud)
+        try PanelsMenu.Disable("Disable All Extra HUDs")
+    PanelsMenu.Add()
     _AddCheckedMenuItem(PanelsMenu, "Show Extra HUDs", ToggleExtraHuds.Bind(cfg, state), cfg.ShowExtraHuds)
     _AddCheckedMenuItem(PanelsMenu, "Show Zoom Chat && Rec HUD (Row 2)", (*) => ToggleHudOptionAndRebuild(cfg, state, "ShowZoomLayerHud", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh), cfg.ShowZoomLayerHud)
     _AddCheckedMenuItem(PanelsMenu, "Show OBS Rec && VCam HUD (Row 3)", (*) => ToggleHudOptionAndRebuild(cfg, state, "ShowRow2RecChatHud", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh), cfg.ShowRow2RecChatHud)
     _AddCheckedMenuItem(PanelsMenu, "Show Studio && Scene HUD (Row 4)", (*) => ToggleHudOptionAndRebuild(cfg, state, "ShowRow3StudioSceneHud", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh), cfg.ShowRow3StudioSceneHud)
-    _AddCheckedMenuItem(PanelsMenu, "Show Stream && Bitrate HUD (Row 5)", ToggleStreamHud.Bind(cfg, state), cfg.ShowStreamHud)
+    _AddCheckedMenuItem(PanelsMenu, "Show Stream && Bitrate HUD (Row 5)", (*) => ToggleHudOptionAndRebuild(cfg, state, "ShowStreamHud", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh), cfg.ShowStreamHud)
     _AddCheckedMenuItem(PanelsMenu, "Show Secondary Mic Pill (Mic-Only)", ToggleSecondaryMicLive.Bind(cfg, state), cfg.ShowSecondaryMicHud)
     PanelsMenu.Add()
     _AddCheckedMenuItem(PanelsMenu, "Show Live Voice Activity Bar", ToggleVoiceMeter.Bind(cfg, state), cfg.ShowVoiceMeter)
@@ -570,6 +574,13 @@ ToggleExtraHuds(cfg, state, *) {
     BuildTrayMenu(cfg, state)
     NotifyHelpRefresh(state)
     ShowCaptureSafeMicroToast(cfg.ShowExtraHuds ? "Extra HUDs: ON" : "Extra HUDs: OFF", UIConstants.TOOLTIP_DURATION_MS)
+}
+
+DisableAllExtraHudsLive(cfg, state, *) {
+    HideCaptureSafeMicroToast()
+    DisableAllExtraHuds(cfg, state, BuildTrayMenu)
+    NotifyHelpRefresh(state)
+    ShowCaptureSafeMicroToast("Extra HUDs: All Disabled (Core Mute HUD active)", UIConstants.TOOLTIP_DURATION_MS)
 }
 
 ToggleSecondaryMicLive(cfg, state, *) {

@@ -8,7 +8,7 @@
 #DllLoad crypt32.dll
 
 class ConfigStore {
-    static CURRENT_SCHEMA_VERSION := 2
+    static CURRENT_SCHEMA_VERSION := 3
     static DPAPI_PREFIX := "DPAPI_B64:"
     static _RtlZeroAvailable := true
 
@@ -403,6 +403,18 @@ class ConfigStore {
                     protPin := this.ProtectSecret(rawPin)
                     if (protPin != "")
                         IniWrite(protPin, tmpPath, "Settings", "KioskPin")
+                }
+            } else if (curVer < 3) {
+                ; v10.3.0 (#2): Brand-new installs default extra HUDs OFF; preserve existing pre-v10.3 users' implicit ON defaults.
+                existingSettings := ""
+                try existingSettings := IniRead(tmpPath, "Settings", , "")
+                if (existingSettings != "") {
+                    for _, hudKey in ["ShowExtraHuds", "ShowZoomLayerHud", "ShowRow2RecChatHud", "ShowRow3StudioSceneHud", "ShowStreamHud"] {
+                        curHudVal := "__MISSING__"
+                        try curHudVal := IniRead(tmpPath, "Settings", hudKey, "__MISSING__")
+                        if (curHudVal = "__MISSING__")
+                            IniWrite("1", tmpPath, "Settings", hudKey)
+                    }
                 }
             }
             IniWrite(this.CURRENT_SCHEMA_VERSION, tmpPath, "ConfigMeta", "SchemaVersion")

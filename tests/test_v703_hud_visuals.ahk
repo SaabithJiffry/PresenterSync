@@ -42,8 +42,8 @@ if FileExist(tmpIni)
     FileDelete(tmpIni)
 
 cfg := Config(tmpIni)
-AssertTrue(cfg.ShowRow2RecChatHud == true, "ShowRow2RecChatHud defaults to true")
-AssertTrue(cfg.ShowRow3StudioSceneHud == true, "ShowRow3StudioSceneHud defaults to true")
+AssertTrue(cfg.ShowRow2RecChatHud == false, "ShowRow2RecChatHud defaults to false (#2)")
+AssertTrue(cfg.ShowRow3StudioSceneHud == false, "ShowRow3StudioSceneHud defaults to false (#2)")
 
 cfg.ShowRow2RecChatHud := false
 cfg.ShowRow3StudioSceneHud := true

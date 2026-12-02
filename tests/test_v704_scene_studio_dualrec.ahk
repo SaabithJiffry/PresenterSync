@@ -106,6 +106,32 @@ AssertTrue(InStr(json, '"obsRecState":1'), "_BuildMuteStateJson includes obsRecS
 AssertTrue(InStr(json, '"confRecState":2'), "_BuildMuteStateJson includes confRecState")
 AssertTrue(InStr(json, '"recSourceTag":"BOTH"'), "_BuildMuteStateJson includes recSourceTag")
 
+; 6. F-05b: Active Zoom recording does NOT block OBS StartRecord or send PauseRecord to idle OBS
+stDual := OverlayState(cfg)
+stDual.obsConnected := true
+wsDual := MockObsWs()
+stDual.obsWs := wsDual
+stDual.obsRecState := 0
+stDual.confRecState := 1
+stDual.recState := 1
+stDual.recSourceTag := "conf"
+ExecuteHostToggleRecord(cfg, stDual, false)
+AssertTrue(wsDual.sent.Length == 1 && InStr(wsDual.sent[1], '"ToggleRecord"'), "F-05b: ExecuteHostToggleRecord sends ToggleRecord to OBS")
+wsDual.sent := []
+ExecuteHostPauseRecord(cfg, stDual)
+AssertTrue(wsDual.sent.Length == 1 && InStr(wsDual.sent[1], '"ToggleRecordPause"') && !InStr(wsDual.sent[1], '"PauseRecord"'), "F-05b: ExecuteHostPauseRecord checks obsRecState rather than confRecState when OBS is idle")
+
+; 7. F-05a: RecTimerTick increments confRecElapsedSec and keeps ZoomRecGui synchronized without crashing
+InitHUD(cfg, stDual, false)
+stDual.confRecState := 1
+stDual.recState := 1
+stDual.confRecElapsedSec := 4
+RecTimerTick(cfg, stDual)
+AssertTrue(stDual.confRecElapsedSec == 5, "F-05a: RecTimerTick advances confRecElapsedSec cleanly")
+stDual.StopAllTimers()
+for _, g in GetHudGuiList(stDual, true)
+    try g.Destroy()
+
 try FileDelete(tmpIni)
 try FileAppend("PASS=" passed " FAIL=" failed "`n", "*")
 ExitApp(failed > 0 ? 1 : 0)

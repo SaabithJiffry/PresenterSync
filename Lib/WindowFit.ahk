@@ -781,7 +781,7 @@ class WindowFit {
         }
     }
 
-    static _OnCtrlFocus(wf, g, ctrl, *) {
+    static _OnCtrlFocus(g, ctrl, *) {
         try {
             hwnd := g.Hwnd
             if (!WindowFit._states.Has(hwnd))

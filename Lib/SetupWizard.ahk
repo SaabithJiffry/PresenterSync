@@ -851,7 +851,7 @@ ShowRemoteCompanionInfo(cfg, state := "", *) {
     Theme.RegisterControl(dlg, btnSaveQrPng, "Button", "accent")
     btnSaveQrPng.GetPos(, &hintY, , &hintH)
 
-    picQr := dlg.Add("Picture", "x544 y" qrTop " w180 h180 +0x800000", hQrBmp ? ("HBITMAP:" hQrBmp) : "")
+    picQr := dlg.Add("Picture", "x544 y" qrTop " w180 h180 +0x800000", hQrBmp ? ("HBITMAP:*" hQrBmp) : "")
     qrBottom := Max(qrTop + 180, hintY + hintH)
 
     dlg.SetFont("s9 w600", Theme.UiFont)
@@ -924,7 +924,7 @@ ShowRemoteCompanionInfo(cfg, state := "", *) {
         if (nextQr.hBitmap) {
             oldBmp := hQrBmp
             hQrBmp := nextQr.hBitmap
-            try picQr.Value := "*w180 *h180 HBITMAP:" hQrBmp
+            try picQr.Value := "*w180 *h180 HBITMAP:*" hQrBmp
             if (oldBmp)
                 DllCall("DeleteObject", "Ptr", oldBmp)
         }

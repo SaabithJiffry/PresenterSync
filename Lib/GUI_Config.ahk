@@ -1505,12 +1505,12 @@ class Config {
 
     ShowIndicator := true
     ShowPillMiniBadges := true
-    ShowExtraHuds := true
-    ShowZoomLayerHud := true
+    ShowExtraHuds := false
+    ShowZoomLayerHud := false
     ShowZoomChatHud := true
     ShowZoomRecHud := true
-    ShowRow2RecChatHud := true
-    ShowRow3StudioSceneHud := true
+    ShowRow2RecChatHud := false
+    ShowRow3StudioSceneHud := false
     ShowSecondaryMicHud := false
     HudVisibilityMode := "Always"
     ThemeMode := "System"
@@ -1554,7 +1554,7 @@ class Config {
     FreezeSlidesThresholdMs := 2500
     ShowVoiceMeter := true
     ShowRecTimer := true
-    ShowStreamHud := true
+    ShowStreamHud := false
     EnableHudClickActions := true
     EnableMagneticSnap := true
     HudClickThrough := false
@@ -1806,12 +1806,12 @@ class Config {
 
         this.ShowIndicator := this.ReadBool("Settings", "ShowIndicator", true)
         this.ShowPillMiniBadges := this.ReadBool("Settings", "ShowPillMiniBadges", true)
-        this.ShowExtraHuds := this.ReadBool("Settings", "ShowExtraHuds", true)
-        this.ShowZoomLayerHud := this.ReadBool("Settings", "ShowZoomLayerHud", true)
+        this.ShowExtraHuds := this.ReadBool("Settings", "ShowExtraHuds", false)
+        this.ShowZoomLayerHud := this.ReadBool("Settings", "ShowZoomLayerHud", false)
         this.ShowZoomChatHud := this.ReadBool("Settings", "ShowZoomChatHud", true)
         this.ShowZoomRecHud := this.ReadBool("Settings", "ShowZoomRecHud", true)
-        this.ShowRow2RecChatHud := this.ReadBool("Settings", "ShowRow2RecChatHud", true)
-        this.ShowRow3StudioSceneHud := this.ReadBool("Settings", "ShowRow3StudioSceneHud", true)
+        this.ShowRow2RecChatHud := this.ReadBool("Settings", "ShowRow2RecChatHud", false)
+        this.ShowRow3StudioSceneHud := this.ReadBool("Settings", "ShowRow3StudioSceneHud", false)
         this.ShowSecondaryMicHud := this.ReadBool("Settings", "ShowSecondaryMicHud", false)
         this.HudVisibilityMode := NormalizeHudVisibilityMode(this.Read("Settings", "HudVisibilityMode", "Always"))
         rawTheme := StrLower(Trim(this.Read("Settings", "ThemeMode", "System")))
@@ -1852,7 +1852,7 @@ class Config {
         this.EnableDeadMicWatchdog := this.ReadBool("Settings", "EnableDeadMicWatchdog", true)
         this.ShowVoiceMeter := this.ReadBool("Settings", "ShowVoiceMeter", true)
         this.ShowRecTimer := this.ReadBool("Settings", "ShowRecTimer", true)
-        this.ShowStreamHud := this.ReadBool("Settings", "ShowStreamHud", true)
+        this.ShowStreamHud := this.ReadBool("Settings", "ShowStreamHud", false)
         this.EnableHudClickActions := this.ReadBool("Settings", "EnableHudClickActions", true)
         this.EnableMagneticSnap := this.ReadBool("Settings", "EnableMagneticSnap", true)
         this.HudClickThrough := this.ReadBool("Settings", "HudClickThrough", false)
@@ -1974,12 +1974,13 @@ class Config {
     }
 
     ResetAppearance() {
-        this.ShowExtraHuds := true
-        this.ShowZoomLayerHud := true
+        this.ShowExtraHuds := false
+        this.ShowZoomLayerHud := false
         this.ShowZoomChatHud := true
         this.ShowZoomRecHud := true
-        this.ShowRow2RecChatHud := true
-        this.ShowRow3StudioSceneHud := true
+        this.ShowRow2RecChatHud := false
+        this.ShowRow3StudioSceneHud := false
+        this.ShowSecondaryMicHud := false
         this.ThemeMode := "System"
         this.HudColorPreset := "Standard"
         this.CustomLiveHex := "107C10"
@@ -1993,7 +1994,7 @@ class Config {
         this.EnableVoiceWhileMutedAlert := true
         this.ShowVoiceMeter := true
         this.ShowRecTimer := true
-        this.ShowStreamHud := true
+        this.ShowStreamHud := false
         this.EnableHudClickActions := true
         this.EnableMagneticSnap := true
         this.HudClickThrough := false
@@ -2002,12 +2003,13 @@ class Config {
         this.ExcludeSecondaryFromCapture := true
         this.OpacityLevel := UIConstants.OPACITY_FROSTED
         this.IndicatorScale := 1.0
-        this.Write("Settings", "ShowExtraHuds", 1)
-        this.Write("Settings", "ShowZoomLayerHud", 1)
+        this.Write("Settings", "ShowExtraHuds", 0)
+        this.Write("Settings", "ShowZoomLayerHud", 0)
         this.Write("Settings", "ShowZoomChatHud", 1)
         this.Write("Settings", "ShowZoomRecHud", 1)
-        this.Write("Settings", "ShowRow2RecChatHud", 1)
-        this.Write("Settings", "ShowRow3StudioSceneHud", 1)
+        this.Write("Settings", "ShowRow2RecChatHud", 0)
+        this.Write("Settings", "ShowRow3StudioSceneHud", 0)
+        this.Write("Settings", "ShowSecondaryMicHud", 0)
         this.Write("Settings", "ThemeMode", "System")
         this.Write("Settings", "HudColorPreset", "Standard")
         this.Write("Settings", "CustomLiveHex", "107C10")
@@ -2021,7 +2023,7 @@ class Config {
         this.Write("Settings", "EnableVoiceWhileMutedAlert", 1)
         this.Write("Settings", "ShowVoiceMeter", 1)
         this.Write("Settings", "ShowRecTimer", 1)
-        this.Write("Settings", "ShowStreamHud", 1)
+        this.Write("Settings", "ShowStreamHud", 0)
         this.Write("Settings", "EnableHudClickActions", 1)
         this.Write("Settings", "EnableMagneticSnap", 1)
         this.Write("Settings", "HudClickThrough", 0)

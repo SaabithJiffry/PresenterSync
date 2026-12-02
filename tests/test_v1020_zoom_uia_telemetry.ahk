@@ -148,6 +148,13 @@ AssertTrue(InStr(webHtml, "lastState.previewSceneName||lastState.previewScene"),
 AssertTrue(InStr(webHtml, "m.recSourceTag"), "WebRemoteUI displays recSourceTag")
 AssertTrue(InStr(webHtml, "lastSlidePrevKey"), "WebRemoteUI deduplicates slide preview image fetches")
 
+; 10. F-04: DetectZoomStates shares one 12ms budget across windows and does not call unbounded GetWindowElementNames
+obsNetSrc := FileRead(A_ScriptDir "\..\Lib\OBS_Network.ahk", "UTF-8")
+detPos := InStr(obsNetSrc, "DetectZoomStates(targetSpec")
+detSlice := SubStr(obsNetSrc, detPos, 1500)
+AssertTrue(InStr(detSlice, "totalBudgetMs := 12") > 0 && !InStr(detSlice, "GetWindowElementNames("),
+    "F-04: DetectZoomStates enforces shared 12ms loop budget without unbounded GetWindowElementNames fallback")
+
 try FileDelete(tmpIni)
 FileAppend("PASS=" passed " FAIL=" failed "`n", "*")
 ExitApp(failed > 0 ? 1 : 0)

@@ -199,6 +199,12 @@ AssertTrue(st.StopAllTimers() >= 0, "OverlayState.StopAllTimers cleanly handles 
 webHtml := BuildWebRemoteHtml("10.2.0", 4456)
 AssertTrue(InStr(webHtml, "GetGroupSceneItemList") && InStr(webHtml, "refreshnocache") && InStr(webHtml, "obsRstVerify:"), "WebRemoteUI implements recursive source-level reset")
 
+; 6. F-15: SendObsRequest escapes quotes and backslashes inside requestId cleanly
+mockWs.sent := []
+SendObsRequest(mockWs, "GetSceneItemList", 'FreezeCrawl:99:0:Cam "Main" \ Desk', '{"sceneName":"x"}')
+AssertTrue(mockWs.sent.Length == 1 && InStr(mockWs.sent[1], 'FreezeCrawl:99:0:Cam \"Main\" \\ Desk') > 0,
+    "F-15: SendObsRequest escapes quotes and backslashes in requestId")
+
 try FileDelete(tmpIni)
 FileAppend("PASS=" passed " FAIL=" failed "`n", "*")
 ExitApp(failed > 0 ? 1 : 0)

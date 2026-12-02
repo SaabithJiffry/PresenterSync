@@ -397,8 +397,32 @@ ApplyStudioAppearance(cfg, state) {
 
 ToggleStreamHud(cfg, state := "", *) {
     ToggleBoolSetting(cfg, state, "ShowStreamHud")
+    if (cfg.HasOwnProp("ShowStreamHud") && cfg.ShowStreamHud && (!cfg.HasOwnProp("ShowExtraHuds") || !cfg.ShowExtraHuds)) {
+        cfg.ShowExtraHuds := true
+        try cfg.WriteBool("Settings", "ShowExtraHuds", true)
+    }
     if (IsObject(state) && state.HasOwnProp("refreshHudFn") && state.refreshHudFn)
         try state.refreshHudFn.Call()
+}
+
+DisableAllExtraHuds(cfg, state := "", rebuildTrayFn := "", *) {
+    if (!IsObject(cfg))
+        return false
+    for _, k in ["ShowExtraHuds", "ShowZoomLayerHud", "ShowRow2RecChatHud", "ShowRow3StudioSceneHud", "ShowStreamHud", "ShowSecondaryMicHud"] {
+        if (cfg.HasOwnProp(k))
+            cfg.%k% := false
+        try cfg.WriteBool("Settings", k, false)
+    }
+    if (IsObject(state)) {
+        if (state.HasOwnProp("refreshHudFn") && IsObject(state.refreshHudFn)) {
+            try state.refreshHudFn.Call()
+        } else {
+            try RefreshHudAppearance(cfg, state)
+        }
+    }
+    if (IsObject(rebuildTrayFn))
+        try rebuildTrayFn.Call(cfg, state)
+    return true
 }
 
 _NotifyHostTelemetryChanged(cfg, state, includeRelayDirector := false) {
@@ -858,16 +882,20 @@ RecTimerTick(cfg, state) {
 
     if (Mod(state.recElapsedSec, 5) == 0)
         _NotifyHostTelemetryChanged(cfg, state, true)
-    if (cfg.ShowIndicator && cfg.ShowExtraHuds && (!cfg.HasOwnProp("ShowRecTimer") || cfg.ShowRecTimer) && !state.isDraggingHud && IsGuiValid(state.RecGui)) {
-        if (cfg.ShowText) {
-            oldW := state.recW
-            state.ComputeDimensions(cfg)
-            if (state.recW != oldW) {
-                UpdateHudLayout(state, state.savedX, state.savedY)
-                ApplyChatAppearance(cfg, state)
+    if (cfg.ShowIndicator && cfg.ShowExtraHuds && (!cfg.HasOwnProp("ShowRecTimer") || cfg.ShowRecTimer) && !state.isDraggingHud) {
+        if (IsGuiValid(state.ZoomRecGui) && state.HasOwnProp("confRecState") && state.confRecState == 1)
+            ApplyZoomRecAppearance(cfg, state)
+        if (IsGuiValid(state.RecGui)) {
+            if (cfg.ShowText) {
+                oldW := state.recW
+                state.ComputeDimensions(cfg)
+                if (state.recW != oldW) {
+                    UpdateHudLayout(state, state.savedX, state.savedY)
+                    ApplyVCamAppearance(cfg, state)
+                }
             }
+            ApplyRecAppearance(cfg, state)
         }
-        ApplyRecAppearance(cfg, state)
     }
 }
 
@@ -2425,11 +2453,21 @@ ComputeMagneticSnap(rawX, rawY, stackW, baseH, extraTopPad := 0, threshold := 14
         cx := rawX + (stackW // 2), cy := rawY + (baseH // 2)
         waIdx := 1
         monCount := MonitorGetCount()
+        matched := false
+        bestDistSq := 999999999999
         Loop monCount {
-            MonitorGetWorkArea(A_Index, &mL, &mT, &mR, &mB)
-            if (cx >= mL && cx <= mR && cy >= mT && cy <= mB) {
+            MonitorGet(A_Index, &mL, &mT, &mR, &mB)
+            if (cx >= mL && cx < mR && cy >= mT && cy < mB) {
                 waIdx := A_Index
+                matched := true
                 break
+            }
+            mcx := (mL + mR) / 2.0
+            mcy := (mT + mB) / 2.0
+            dSq := (cx - mcx) * (cx - mcx) + (cy - mcy) * (cy - mcy)
+            if (dSq < bestDistSq) {
+                bestDistSq := dSq
+                waIdx := A_Index
             }
         }
         MonitorGetWorkArea(waIdx, &waL, &waT, &waR, &waB)
@@ -2633,9 +2671,9 @@ InitHUD(cfg, state, showWindows := true) {
     Gdip.Startup()
     state.ComputeDimensions(cfg)
 
-    ; Create 7 Primary GDI+ WS_EX_LAYERED (+E0x80000) HUD windows + 1 Independent Secondary Mic Pill
+    ; Create 7 Primary GDI+ WS_EX_LAYERED (+E0x80000) + WS_EX_NOACTIVATE (+E0x08000000) HUD windows + 1 Independent Secondary Mic Pill
     for _, guiKey in _GetHudGuiPropNames(true)
-        state.%guiKey% := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x80000 -DPIScale")
+        state.%guiKey% := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x80000 +E0x08000000 -DPIScale")
     ApplyHudCaptureExclusion(cfg, state)
 
     RenderAllHudPills(cfg, state)
@@ -3404,7 +3442,10 @@ HandleHudPillClick(cfg, state, hwnd) {
         return isSecMic ? "secondary_mic" : "mic"
     }
     if (IsObject(state.RecGui) && hwnd == state.RecGui.Hwnd) {
-        wasRecState := state.recState
+        obsReady := (cfg.HasOwnProp("EnableWS") && cfg.EnableWS && state.HasOwnProp("obsConnected") && state.obsConnected)
+        wasRecState := obsReady
+            ? (state.HasOwnProp("obsRecState") ? state.obsRecState : 0)
+            : (state.HasOwnProp("recState") ? state.recState : 0)
         if (wasRecState == 1 || wasRecState == 2) {
             ExecuteHostPauseRecord(cfg, state)
             retTag := (wasRecState == 1) ? "rec_pause" : "rec_resume"
@@ -3638,7 +3679,10 @@ ExecutePrimaryPillGestureAction(cfg, state, pillKey, actionName, gestureKind := 
             SyncUIState(cfg, state, wantMute)
         return true
     }
-    isRecActive := (state.HasOwnProp("obsRecState") && state.obsRecState != 0) || (state.HasOwnProp("recState") && state.recState != 0)
+    obsReady := (cfg.HasOwnProp("EnableWS") && cfg.EnableWS && state.HasOwnProp("obsConnected") && state.obsConnected)
+    isRecActive := obsReady
+        ? (state.HasOwnProp("obsRecState") && state.obsRecState != 0)
+        : ((state.HasOwnProp("obsRecState") && state.obsRecState != 0) || (state.HasOwnProp("recState") && state.recState != 0))
     if (act = "StartRec") {
         if (!isRecActive)
             return ExecuteHostStartRecord(cfg, state)
@@ -3880,6 +3924,16 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
         dragInitiated := true
     }
 
+    if (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition) {
+        KeyWait "LButton"
+        MouseGetPos(&endMX, &endMY)
+        CoordMode("Mouse", prevMouseMode)
+        isShortClick := (Abs(endMX - startMX) <= 3 && Abs(endMY - startMY) <= 3 && (A_TickCount - downTick) < 400)
+        if (isShortClick && !dragInitiated)
+            HandleHudPillClick(cfg, state, hwnd)
+        return
+    }
+
     prevX := state.savedX
     prevY := state.savedY
     state.animSeq += 1
@@ -3992,6 +4046,12 @@ WM_DISPLAYCHANGE(cfg, state, *) {
 ToggleHudOptionAndRebuild(cfg, state, propName, cfgSection, refreshFn, rebuildTrayFn, afterFn := "") {
     cfg.%propName% := !cfg.%propName%
     cfg.WriteBool(cfgSection, propName, cfg.%propName%)
+    if (cfg.%propName% && cfgSection = "Settings" && (propName = "ShowZoomLayerHud" || propName = "ShowRow2RecChatHud" || propName = "ShowRow3StudioSceneHud" || propName = "ShowStreamHud")) {
+        if (!cfg.HasOwnProp("ShowExtraHuds") || !cfg.ShowExtraHuds) {
+            cfg.ShowExtraHuds := true
+            try cfg.WriteBool("Settings", "ShowExtraHuds", true)
+        }
+    }
     refreshFn.Call(cfg, state)
     rebuildTrayFn.Call(cfg, state)
     if IsObject(afterFn)

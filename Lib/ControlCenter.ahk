@@ -2079,6 +2079,14 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
                 cfg.WriteBool("Settings", bProp, cfg.%bProp%)
             }
         }
+        anyExtraOn := (vals.HasOwnProp("ShowZoomLayerHud") && vals.ShowZoomLayerHud)
+            || (vals.HasOwnProp("ShowRow2RecChatHud") && vals.ShowRow2RecChatHud)
+            || (vals.HasOwnProp("ShowRow3StudioSceneHud") && vals.ShowRow3StudioSceneHud)
+            || (vals.HasOwnProp("ShowStreamHud") && vals.ShowStreamHud)
+        if (anyExtraOn && (!vals.HasOwnProp("ShowExtraHuds") || vals.ShowExtraHuds)) {
+            cfg.ShowExtraHuds := true
+            cfg.WriteBool("Settings", "ShowExtraHuds", true)
+        }
 
         ; Tab 5: Remote Companion
         if vals.HasOwnProp("RemoteNetworkMode") {
@@ -2539,9 +2547,11 @@ ShowControlCenterWindow(cfg, state := "", *) {
     for hCtrl in [chkShowInd, chkShowExtra, chkShowText, chkMonoIcon, chkSleek, chkPulse, chkClickPills, chkMagSnap, chkAutoDodge, chkClickThru]
         Theme.RegisterControl(ccGui, hCtrl, "Checkbox", "tabText")
 
-    btnResetPos := ccGui.Add("Button", "x32 y332 w310 h28", "Reset HUD Position to Default")
-    btnResetApp := ccGui.Add("Button", "x360 y332 w320 h28", "Restore Default HUD Appearance")
+    btnResetPos := ccGui.Add("Button", "x32 y332 w198 h28", "Reset HUD Position")
+    btnDisableExtraHuds := ccGui.Add("Button", "x236 y332 w214 h28", "Disable All Extra HUDs")
+    btnResetApp := ccGui.Add("Button", "x456 y332 w224 h28", "Restore Default Appearance")
     Theme.RegisterControl(ccGui, btnResetPos, "Button", "tabButton")
+    Theme.RegisterControl(ccGui, btnDisableExtraHuds, "Button", "tabButton")
     Theme.RegisterControl(ccGui, btnResetApp, "Button", "tabButton")
     btnResetPos.OnEvent("Click", (*) => ResetTrayPosition(cfg, state))
 
@@ -2576,6 +2586,9 @@ ShowControlCenterWindow(cfg, state := "", *) {
     Theme.RegisterControl(ccGui, chkShowZoomLayer, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, btnHudGestures, "Button", "tabButton")
     btnHudGestures.OnEvent("Click", (*) => ShowHudGestureSettingsUI(cfg, state, "primary"))
+    for _, _optChk in [chkShowRow2, chkShowRow3, chkShowZoomLayer, chkStreamHud] {
+        _optChk.OnEvent("Click", ((c, *) => (c.Value ? chkShowExtra.Value := 1 : 0)).Bind(_optChk))
+    }
 
     ; ==========================================================================
     ; TAB 5: REMOTE COMPANION
@@ -2882,6 +2895,12 @@ ShowControlCenterWindow(cfg, state := "", *) {
         ddlProfile.Choose(pChoose)
         lblStatus.Value := "Active Profile: " cfg.ActiveProfile "  |  PresenterSync v" UIConstants.APP_VERSION
     }
+
+    btnDisableExtraHuds.OnEvent("Click", (*) => (
+        DisableAllExtraHuds(cfg, state),
+        SyncControlsFromConfig(),
+        lblStatus.Value := "All extra HUD layers disabled (Core Mute HUD active)."
+    ))
 
     btnResetApp.OnEvent("Click", (*) => (
         ResetAppearance(cfg, state),

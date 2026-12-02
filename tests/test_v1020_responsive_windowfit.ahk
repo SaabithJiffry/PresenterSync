@@ -460,6 +460,20 @@ updGui := ShowWindowsUpdateAvailableDialog(mockUpd, cfg)
 AssertDialogLayoutClean(updGui, "Primary.UpdateAvailablePrompt")
 CloseTestDialog(updGui)
 
+; F-09: Verify WindowFit._OnCtrlFocus auto-scrolls an off-viewport child control into view
+fGui := Gui("+Resize", "FocusScrollTest")
+fBtns := []
+Loop 16
+    fBtns.Push(fGui.Add("Button", "xm y+14 w240 h34", "Row " A_Index))
+WindowFit.Show(fGui, "w320 h200")
+fHwnd := fGui.Hwnd
+if (WindowFit._states.Has(fHwnd)) {
+    WindowFit._ScrollTo(fHwnd, 0)
+    WindowFit._OnCtrlFocus(fGui, fBtns[16])
+    AssertTrue(WindowFit._states[fHwnd].pos > 0, "F-09: WindowFit._OnCtrlFocus scrolls bottom off-screen control into view (pos=" WindowFit._states[fHwnd].pos ")")
+}
+CloseTestDialog(fGui)
+
 AssertTrue(OperatorConsole.Show(cfg, stOp), "OperatorConsole.Show opens")
 opHwnd := OperatorConsole._gui.Hwnd
 AssertTrue(OperatorConsole._gui.HasOwnProp("_isDark"), "OperatorConsole applies Theme.ApplyToWindow")
