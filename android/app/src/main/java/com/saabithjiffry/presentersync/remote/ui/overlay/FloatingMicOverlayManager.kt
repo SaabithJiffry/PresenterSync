@@ -780,7 +780,7 @@ class FloatingMicOverlayManager(
             viewWidthPx = params.width,
             viewHeightPx = params.height
         )
-        configStore.update {
+        currentConfig = configStore.update {
             it.copy(
                 savedX = params.x,
                 savedY = params.y,
@@ -994,7 +994,6 @@ class FloatingMicOverlayManager(
         var startParamX = 0
         var startParamY = 0
         var movedPastSlop = false
-        var lastSceneStage = BubbleHoldStage.IDLE
 
         val scheduler = object : GestureScheduler {
             override fun schedule(delayMs: Long, task: () -> Unit): Any {
@@ -1011,7 +1010,6 @@ class FloatingMicOverlayManager(
         fun stopSceneHoldTick() {
             sceneHoldTickRunnable?.let { handler.removeCallbacks(it) }
             sceneHoldTickRunnable = null
-            lastSceneStage = BubbleHoldStage.IDLE
             sceneView.setHoldVisualState(BubbleHoldStage.IDLE, 0f)
         }
 
@@ -1037,9 +1035,7 @@ class FloatingMicOverlayManager(
                         stopSceneHoldTick()
                         return
                     }
-                    val (nextStage, keepRunning) = syncSceneHoldVisualAndHaptics(sceneView, sceneRecognizer, lastSceneStage)
-                    lastSceneStage = nextStage
-                    if (keepRunning) {
+                    if (syncSceneHoldVisual(sceneView, sceneRecognizer)) {
                         handler.postDelayed(this, 32L)
                     } else {
                         sceneHoldTickRunnable = null
@@ -1067,7 +1063,6 @@ class FloatingMicOverlayManager(
                     startParamX = params.x
                     startParamY = params.y
                     movedPastSlop = false
-                    lastSceneStage = BubbleHoldStage.IDLE
                     sceneRecognizer.onDown(currentConfig.toSceneGestureConfig())
                     startSceneHoldTick()
                     true

@@ -82,6 +82,12 @@ class ScenePillGestureAndDisplayTest {
         assertEquals(SceneGestureAction.OPEN_SCENE_MENU, resetCfg.sceneDoubleTapAction)
         assertEquals(SceneGestureAction.TRANSITION_SCENE, resetCfg.sceneLongPressAction)
         assertEquals(SceneGestureAction.RESET_ACTIVE_SCENE, resetCfg.sceneVeryLongPressAction)
+
+        // Fresh install explicitly setting Double Tap -> NONE must survive restart (P1-1)
+        val freshCtx = InMemoryContext()
+        val freshStore = RemoteConfigStore(freshCtx, testCipher())
+        freshStore.update { it.copy(sceneDoubleTapAction = SceneGestureAction.NONE) }
+        assertEquals(SceneGestureAction.NONE, RemoteConfigStore(freshCtx, testCipher()).current.sceneDoubleTapAction)
     }
 
     @Test
@@ -141,6 +147,16 @@ class ScenePillGestureAndDisplayTest {
         // Hold-tolerant drag slop widens during long holds
         assertEquals(12f, resolveHoldTolerantDragSlopPx(12f, 2.0f, 1000L, 1100L), 0.01f)
         assertEquals(56f, resolveHoldTolerantDragSlopPx(12f, 2.0f, 1000L, 1300L), 0.01f)
+
+        // When Long Press = NONE & Very Long Press = RESET, hold progress stays PROGRESS_VERY_LONG past 600ms (P2-1)
+        val noLongCfg = RemoteConfig(
+            sceneLongPressAction = SceneGestureAction.NONE,
+            sceneVeryLongPressAction = SceneGestureAction.RESET_ACTIVE_SCENE
+        ).toSceneGestureConfig()
+        rec.onDown(noLongCfg)
+        sched.advanceBy(700L)
+        assertEquals(BubbleHoldStage.PROGRESS_VERY_LONG, rec.currentVisualHoldState().first)
+        rec.onCancel()
     }
 
     @Test

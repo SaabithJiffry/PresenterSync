@@ -241,12 +241,12 @@ class FourStageGestureRecognizer<A>(
         return when {
             terminalHoldTriggered && hasVeryLong -> BubbleHoldStage.REACHED_VERY_LONG to 1f
             terminalHoldTriggered -> BubbleHoldStage.REACHED_LONG to 1f
-            hasVeryLong && elapsed >= longMs -> {
+            hasVeryLong && hasLong && elapsed >= longMs -> {
                 val frac = ((elapsed - longMs).toFloat() / (veryLongMs - longMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
                 if (frac <= 0.05f) BubbleHoldStage.REACHED_LONG to 1f
                 else BubbleHoldStage.PROGRESS_VERY_LONG to frac
             }
-            elapsed < longMs -> {
+            elapsed < longMs || (hasVeryLong && !hasLong) -> {
                 val targetMs = if (hasLong) longMs else veryLongMs
                 val frac = (elapsed.toFloat() / targetMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
                 if (elapsed < 110L) BubbleHoldStage.IDLE to 0f
@@ -488,12 +488,12 @@ class BubbleGestureRecognizer(
         return when {
             terminalHoldTriggered && hasVeryLong -> BubbleHoldStage.REACHED_VERY_LONG to 1f
             terminalHoldTriggered -> BubbleHoldStage.REACHED_LONG to 1f
-            hasVeryLong && elapsed >= longMs -> {
+            hasVeryLong && hasLong && elapsed >= longMs -> {
                 val frac = ((elapsed - longMs).toFloat() / (veryLongMs - longMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
                 if (frac <= 0.05f) BubbleHoldStage.REACHED_LONG to 1f
                 else BubbleHoldStage.PROGRESS_VERY_LONG to frac
             }
-            elapsed < longMs -> {
+            elapsed < longMs || (hasVeryLong && !hasLong) -> {
                 val targetMs = if (hasLong) longMs else veryLongMs
                 val frac = (elapsed.toFloat() / targetMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
                 // Only show the radial arc after a subtle 110ms touch settle delay so quick taps don't flicker.
