@@ -114,5 +114,31 @@ AssertTrue(InStr(relayJson, '"micNoSignalState":"no_signal"') && InStr(relayJson
 webHtml := BuildWebRemoteHtml("10.2.0", 4456)
 AssertTrue(InStr(webHtml, 'id="micNoSigBanner"') && InStr(webHtml, "flMicNoSig") && InStr(webHtml, 'micNoSignalState'), "#7: Web Remote UI renders main & Float HUD no-signal warnings")
 
+; 6. M6A Audit Regression Checks (P1-1, P1-2, P2-1, P2-3)
+; P1-1: Idle PC with OBS off, Zoom off, and no slideshow must NOT arm dead-mic watchdog
+stIdle := { isMuted: false, isStandby: false, obsConnected: false, zoomConnected: false, deadMicWarn: false, micNoSignalState: "no_signal", micNoSignalSinceMs: 1000, _deadMicSinceTick: 1000, _lastDeadMicWarnTick: 1000 }
+SafetyWatchdogTick(cfgOn, stIdle)
+AssertTrue(!stIdle.deadMicWarn && stIdle.micNoSignalState = "ok" && stIdle._deadMicSinceTick == 0, "P1-1: SafetyWatchdogTick does not arm or stay armed on idle PC without OBS/Zoom/Slideshow")
+
+; P1-2: SyncUIState immediately clears micNoSignalState, micNoSignalSinceMs & banner on mute
+stSync := { isMuted: false, isStandby: false, obsConnected: true, deadMicWarn: true, micNoSignalState: "no_signal", micNoSignalSinceMs: 5555, _deadMicSinceTick: 5555, _deadMicDismissedEpisode: true, _deadMicBannerGui: "", voiceWhileMuted: false, osMicMutedDrift: false, mutedVoiceAboveSince: 0, mutedVoiceQuietSince: 0, _optimisticMutePending: false, _reconcileAttempts: 0 }
+ShowMicNoSignalBanner(cfgOn, stSync)
+cfgSync := { IsMuted: false, AudioRoutingMode: 1, EnableAudioCue: false, EnableMuteToast: false, ShowVoiceMeter: false, WriteBoolDeferred: (this, s, k, v, d := 0) => true, WriteBool: (this, s, k, v) => true }
+SyncUIState(cfgSync, stSync, true, false)
+AssertTrue(stSync.isMuted && !stSync.deadMicWarn && stSync.micNoSignalState = "ok" && stSync.micNoSignalSinceMs == 0 && stSync._deadMicBannerGui = "", "P1-2: SyncUIState clears micNoSignalState, SinceMs, and banner immediately on mute")
+
+; P2-3: InputVolumeMeters brace scan ignores {} in inputName AND peak-holds between 1s watchdog ticks
+jsonCurly := '{"op":5,"d":{"eventType":"InputVolumeMeters","eventData":{"inputs":[{"inputName":"Stage {Mic} 1","inputLevelsMul":[[0.1,0.52,0.7]]}]}}}'
+AssertTrue(Abs(ParseObsInputVolumeMeterPeak(jsonCurly, "Stage {Mic} 1") - 0.52) < 0.001, "P2-3: ParseObsInputVolumeMeterPeak ignores braces inside inputName")
+stHold := { obsWs: mockWs, obsMicPeak: -1.0, obsMicPeakTick: 0, _obsMicPeakConsumed: true, _lastObsMeterParseTick: 0 }
+HandleObsMessage(cfgOn, stHold, mockWs, jsonOrderA) ; 0.44
+Sleep(260)
+HandleObsMessage(cfgOn, stHold, mockWs, jsonEmptyFader) ; quiet sample before watchdog reads
+AssertTrue(Abs(stHold.obsMicPeak - 0.44) < 0.001 && !stHold._obsMicPeakConsumed, "P2-3: HandleObsMessage peak-holds 0.44 across 250ms quiet sample until SafetyWatchdogTick consumes it")
+
+; P2-1: GetActiveMonitorWorkArea checks MicGui safely
+hudSrc := FileRead(A_ScriptDir "\..\Lib\HudRenderer.ahk", "UTF-8")
+AssertTrue(InStr(hudSrc, 'state.HasOwnProp("MicGui")') > 0 && !InStr(hudSrc, 'state.HasOwnProp("MainGui")'), "P2-1: GetActiveMonitorWorkArea checks state.MicGui (never MainGui)")
+
 FileAppend("SUMMARY: PASS=" pass " FAIL=" fail "`n", "*")
 ExitApp(fail > 0 ? 1 : 0)

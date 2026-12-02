@@ -2584,6 +2584,7 @@ HandleObsClose(cfg, state, ws, status, reason) {
     state.obsConnected := false
     state.obsMicPeak := -1.0
     state.obsMicPeakTick := 0
+    state._obsMicPeakConsumed := true
     state._lastObsMeterParseTick := 0
     state.recordDirectory := ""
     state.streamDropWarn := false
@@ -2730,21 +2731,34 @@ ParseObsInputVolumeMeterPeak(rawJson, targetMicName) {
     if (!namePos)
         return -1.0
 
-    ; Locate enclosing {...} object around this input so field order (inputLevelsMul before/after inputName) never matters
+    ; Locate enclosing {...} object around this input ignoring braces inside JSON strings
     rawLen := StrLen(rawJson)
     objStart := 0
     depth := 0
-    i := namePos
+    inQuotes := false
+    i := namePos - 1
     while (i >= 1) {
         ch := SubStr(rawJson, i, 1)
-        if (ch = "}")
-            depth += 1
-        else if (ch = "{") {
-            if (depth = 0) {
-                objStart := i
-                break
+        if (ch = '"') {
+            ; Count preceding backslashes to distinguish escaped quotes
+            bs := 0
+            k := i - 1
+            while (k >= 1 && SubStr(rawJson, k, 1) = "\") {
+                bs += 1
+                k -= 1
             }
-            depth -= 1
+            if ((bs & 1) = 0)
+                inQuotes := !inQuotes
+        } else if (!inQuotes) {
+            if (ch = "}")
+                depth += 1
+            else if (ch = "{") {
+                if (depth = 0) {
+                    objStart := i
+                    break
+                }
+                depth -= 1
+            }
         }
         i -= 1
     }
@@ -2752,16 +2766,28 @@ ParseObsInputVolumeMeterPeak(rawJson, targetMicName) {
         return -1.0
     objEnd := 0
     depth := 0
+    inQuotes := false
     i := objStart
     while (i <= rawLen) {
         ch := SubStr(rawJson, i, 1)
-        if (ch = "{")
-            depth += 1
-        else if (ch = "}") {
-            depth -= 1
-            if (depth = 0) {
-                objEnd := i
-                break
+        if (inQuotes) {
+            if (ch = "\" && i + 1 <= rawLen) {
+                i += 2
+                continue
+            }
+            if (ch = '"')
+                inQuotes := false
+        } else {
+            if (ch = '"') {
+                inQuotes := true
+            } else if (ch = "{") {
+                depth += 1
+            } else if (ch = "}") {
+                depth -= 1
+                if (depth = 0) {
+                    objEnd := i
+                    break
+                }
             }
         }
         i += 1
@@ -2821,7 +2847,11 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
                 state._lastObsMeterParseTick := nowMs
                 pk := ParseObsInputVolumeMeterPeak(msg, cfg.targetMicName)
                 if (pk >= 0.0) {
-                    state.obsMicPeak := pk
+                    consumed := !state.HasOwnProp("_obsMicPeakConsumed") || state._obsMicPeakConsumed
+                    curPk := state.HasOwnProp("obsMicPeak") ? Float(state.obsMicPeak) : -1.0
+                    if (consumed || pk > curPk)
+                        state.obsMicPeak := pk
+                    state._obsMicPeakConsumed := false
                     state.obsMicPeakTick := nowMs
                 }
             }

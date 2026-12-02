@@ -797,7 +797,7 @@ GetHelpKnowledgeBase() {
         "web remote browser ios ipad mac linux chromebook 4456 aes gcm wan relay pip float custom url", 0, "cc:5")
 
     Add("rem-ergonomics", "Remote", "Remote Ergonomics & Android", "Windows & Android Remote Feature Parity (Podium, Gestures, QR & Alerts)",
-        "PresenterSync_Remote.exe  |  PresenterSync_Remote.apk", "Quick Deck / Podium / Widget / BT", "v10.3.0 Parity",
+        "PresenterSync_Remote.exe  |  PresenterSync_Remote.apk", "Quick Deck / Podium / Widget / BT", "Cross-Platform Parity",
         "Overview of Windows Remote Quick Deck, Android-as-Bridge QR, 4-Gesture Mapping, plus Android Podium Deck, Freeze/Mic No-Signal Banners & Widget.",
         "WINDOWS & ANDROID REMOTE FEATURE PARITY`r`n`r`n• Windows Remote: Single-click Tray Connection & Pairing, Android-as-Bridge QR pairing + Gallery image QR import, Grouped Mic+Scene HUD, Touch Quick Deck, 4-Gesture Mapping, Direct OBS :4455 failover, Reset Scene hotkey, Dual-Channel Stable/Nightly updater, and Sanitized Diagnostics Export.`r`n• Android Remote: High-DPI Smart Board Canvas (0.5x-5.0x), Full-Screen OLED Podium Deck with Freeze Reset & Mic No-Signal banners, Cutout-Safe Fullscreen overlay, 2x1 Home Screen App Widget, silent HapticAlertPlayer, Background BT Media Clicker, and Dual-Channel Updater.",
         "windows remote android quick deck podium widget haptics bt media clicker qr bridge gestures lock auto dim", 0, "cc:5")
@@ -843,8 +843,11 @@ BuildHelpEntryDetailText(entry) {
         . entry.body
 }
 
-GetHelpJumpActionLabel(jumpAction) {
-    switch String(jumpAction) {
+GetHelpJumpActionLabel(jumpAction, forRemote := false) {
+    act := String(jumpAction)
+    if (forRemote && (SubStr(act, 1, 3) = "cc:" || act = "remote_info"))
+        return "Open Connection & Pairing ->"
+    switch act {
         case "cc:1": return "Open Audio & Conf Settings ->"
         case "cc:2": return "Open OBS & Stream Settings ->"
         case "cc:3": return "Open Pointer Settings ->"
@@ -857,39 +860,38 @@ GetHelpJumpActionLabel(jumpAction) {
         case "rem:conn": return "Open Connection & Pairing ->"
         case "rem:qr": return "Pair via Android Phone (QR) ->"
         case "rem:gestures": return "Configure 4-Gesture Mapping ->"
-        default: return "Open Control Center ->"
+        default: return forRemote ? "Open Connection & Pairing ->" : "Open Control Center ->"
     }
 }
 
-ExecuteHelpJumpAction(jumpAction, cfg, state := "") {
+ExecuteHelpJumpAction(jumpAction, cfg, state := "", forRemote := false) {
     act := String(jumpAction)
-    if (SubStr(act, 1, 3) = "cc:") {
+    if (!forRemote && SubStr(act, 1, 3) = "cc:" && IsSet(ShowControlCenterWindow)) {
         tabNum := Integer(SubStr(act, 4))
-        if (IsSet(ShowControlCenterWindow))
-            return ShowControlCenterWindow(cfg, state, tabNum)
+        return ShowControlCenterWindow(cfg, state, tabNum)
     } else if (act = "gestures") {
-        if (IsSet(ShowGestureMappingDialog))
-            return ShowGestureMappingDialog(cfg, state)
-        if (IsSet(ShowControlCenterWindow))
+        if (IsSet(ShowHudGestureSettingsUI))
+            return ShowHudGestureSettingsUI(cfg, state, forRemote ? "remote" : "primary")
+        if (!forRemote && IsSet(ShowControlCenterWindow))
             return ShowControlCenterWindow(cfg, state, 4)
-    } else if (act = "remote_info") {
-        if (IsSet(ShowRemoteCompanionInfo))
-            return ShowRemoteCompanionInfo(cfg, state)
-    } else if (act = "updates") {
-        if (IsSet(CheckForUpdates))
-            return CheckForUpdates(UIConstants.APP_VERSION, "", false, "", cfg)
-    } else if (act = "rem:conn") {
-        if (IsSet(ShowRemoteConnectionUI))
-            return ShowRemoteConnectionUI(cfg, state, false)
-    } else if (act = "rem:qr") {
-        if (IsSet(ShowRemoteBridgePairDialog))
-            return ShowRemoteBridgePairDialog(cfg, state)
-    } else if (act = "rem:gestures") {
-        if (IsSet(ShowRemoteGestureMappingUI))
-            return ShowRemoteGestureMappingUI(cfg, state)
+    } else if (!forRemote && act = "remote_info" && IsSet(ShowRemoteCompanionInfo)) {
+        return ShowRemoteCompanionInfo(cfg, state)
+    } else if (act = "updates" && IsSet(CheckForUpdates)) {
+        binTarget := forRemote ? "PresenterSync_Remote.exe" : ""
+        return CheckForUpdates(UIConstants.APP_VERSION, "", false, binTarget, cfg)
+    } else if (act = "rem:conn" && IsSet(ShowRemoteConnectionUI)) {
+        return ShowRemoteConnectionUI(cfg, state, false)
+    } else if (act = "rem:qr" && IsSet(ShowRemoteBridgePairDialog)) {
+        return ShowRemoteBridgePairDialog(cfg, state, (*) => (IsSet(ResetAndReconnectRemoteSession) ? ResetAndReconnectRemoteSession(cfg, state) : 0))
+    } else if (act = "rem:gestures" && IsSet(ShowHudGestureSettingsUI)) {
+        return ShowHudGestureSettingsUI(cfg, state, "remote")
     }
+    if (forRemote && IsSet(ShowRemoteConnectionUI))
+        return ShowRemoteConnectionUI(cfg, state, false)
     if (IsSet(ShowControlCenterWindow))
         return ShowControlCenterWindow(cfg, state, 1)
+    if (IsSet(ShowRemoteConnectionUI))
+        return ShowRemoteConnectionUI(cfg, state, false)
     return ""
 }
 

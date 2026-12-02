@@ -4268,7 +4268,7 @@ ShowRemoteHelpUI(cfg, state, *) {
             cur := remResults[idx]
             edRemTopicDetail.Value := BuildHelpEntryDetailText(cur)
             act := (cur.HasOwnProp("jumpAction") && cur.jumpAction != "") ? cur.jumpAction : "rem:conn"
-            btnRemTryTopic.Text := IsSet(GetHelpJumpActionLabel) ? GetHelpJumpActionLabel(act) : "Open Connection & Pairing..."
+            btnRemTryTopic.Text := IsSet(GetHelpJumpActionLabel) ? GetHelpJumpActionLabel(act, true) : "Open Connection & Pairing..."
         } else {
             edRemTopicDetail.Value := "No Remote help topics matched '" edRemSearch.Value "'. Clear the filter or try 'qr', 'gestures', 'remote', 'pairing', 'cough', 'snap', or 'tray'."
         }
@@ -4276,7 +4276,7 @@ ShowRemoteHelpUI(cfg, state, *) {
     btnRemTryTopic.OnEvent("Click", (*) => (
         idx := lbRemItems.Value,
         act := (idx >= 1 && idx <= remResults.Length && remResults[idx].HasOwnProp("jumpAction") && remResults[idx].jumpAction != "") ? remResults[idx].jumpAction : "rem:conn",
-        IsSet(ExecuteHelpJumpAction) ? ExecuteHelpJumpAction(act, cfg, state) : ShowRemoteConnectionUI(cfg, state, false)
+        IsSet(ExecuteHelpJumpAction) ? ExecuteHelpJumpAction(act, cfg, state, true) : ShowRemoteConnectionUI(cfg, state, false)
     ))
 
     RunRemoteHelpSearch(*) {

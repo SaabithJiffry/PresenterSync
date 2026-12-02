@@ -101,11 +101,13 @@ webSrc := FileRead(A_ScriptDir "\..\Lib\WebRemoteUI.ahk", "UTF-8")
 AssertTrue(!InStr(webSrc, "/slide-preview.jpg?token=") && InStr(webSrc, "X-PresenterSync-Token") && InStr(webSrc, "URL.createObjectURL"),
     "F-22: WebRemoteUI fetches /slide-preview.jpg via X-PresenterSync-Token header instead of ?token= query param")
 
-; 6. F-13: Public Help Center has zero Sector Z disclosures
+; 6. F-13 / P1-3 / P2-2: Public Help Center has zero Sector Z disclosures, valid jump targets, & no stale version strings
 helpSrc := FileRead(A_ScriptDir "\..\Lib\HelpCenter.ahk", "UTF-8")
 ccSrc := FileRead(A_ScriptDir "\..\Lib\ControlCenter.ahk", "UTF-8")
 AssertTrue(!InStr(helpSrc, "Sector Z") && !InStr(ccSrc, "Sector Z") && InStr(helpSrc, "ExecuteHelpJumpAction"),
     "F-13/#3: Help Center & Control Center Help tab omit public Sector Z disclosures and include jump actions")
+AssertTrue(InStr(helpSrc, "ShowHudGestureSettingsUI") && !InStr(helpSrc, "ShowGestureMappingDialog") && !InStr(helpSrc, "ShowRemoteGestureMappingUI") && InStr(helpSrc, "ResetAndReconnectRemoteSession") && !InStr(helpSrc, "v10.3.0 Parity"),
+    "P1-3/P2-2: HelpCenter routes gestures to ShowHudGestureSettingsUI, passes ResetAndReconnectRemoteSession to QR bridge, and avoids hardcoded v10.3.0 copy")
 
 cfg.DeleteFile()
 

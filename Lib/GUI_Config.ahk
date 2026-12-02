@@ -538,24 +538,31 @@ class AudioMeter {
         }
     }
 
-    static GetPeak() {
+    static GetRawPeak() {
         this.CheckHotSwapRebind()
         try {
             if (!IsObject(this._meter)) {
                 meter := this._ActivateCaptureInterface("{C02216F6-8C67-4B5B-9D00-D008E73E0064}", "_nextRetryTick")
                 if (!IsObject(meter))
-                    return 0.0
+                    return -1.0
                 this._meter := meter
             }
             peak := 0.0
-            ComCall(3, this._meter, "Float*", &peak)
-            return AudioMeter.NormalizePeak(peak)
+            hr := ComCall(3, this._meter, "Float*", &peak)
+            if (hr != 0)
+                return -1.0
+            return Max(0.0, Float(peak))
         } catch {
             this._meter := ""
             this._enum := ""
             this._nextRetryTick := A_TickCount + 3000
-            return 0.0
+            return -1.0
         }
+    }
+
+    static GetPeak() {
+        raw := this.GetRawPeak()
+        return (raw >= 0.0) ? AudioMeter.NormalizePeak(raw) : 0.0
     }
 }
 
@@ -2448,6 +2455,7 @@ class OverlayState {
     micNoSignalSinceMs := 0
     obsMicPeak := -1.0
     obsMicPeakTick := 0
+    _obsMicPeakConsumed := true
     _lastObsMeterParseTick := 0
     _deadMicBannerGui := ""
     _deadMicDismissedEpisode := false

@@ -784,6 +784,7 @@ class ConnectionManager(
 
         // Prefer Primary Host Companion Bridge (4456) when Session Code or Token is present
         var bridgeAuthRejected = false
+        var bridgeAuthErrorReason = ""
         if (FailoverPolicy.hasBridgeCredentials(effectiveCfg)) {
             val bridgeUrl = "ws://$resolvedHost:${effectiveCfg.bridgePort}/ws"
             logInfo("Attempting Host Bridge WebSocket: $bridgeUrl (hasToken=${effectiveCfg.sessionToken.isNotBlank()})")
@@ -813,6 +814,7 @@ class ConnectionManager(
                         return LanCandidateStep(LanCandidateOutcome.STOP_LOOP, configStore.current)
                     }
                     bridgeAuthRejected = true
+                    bridgeAuthErrorReason = bridgeAttempt.authErrorReason
                 }
                 SessionOutcome.DISCONNECTED -> {
                     DiagnosticLogger.recordBreadcrumb(
@@ -834,6 +836,12 @@ class ConnectionManager(
         }
 
         // Direct OBS :4455 WebSocket fallback
+        if (bridgeAuthRejected) {
+            transitionToAuthFailed(
+                bridgeAuthErrorReason.ifBlank { "Host Bridge rejected authentication. Re-pair with Primary." }
+            )
+            return LanCandidateStep(LanCandidateOutcome.STOP_LOOP, effectiveCfg)
+        }
         if (FailoverPolicy.hasBridgeCredentials(effectiveCfg) && !effectiveCfg.directObsFallbackAllowed) {
             DiagnosticLogger.recordBreadcrumb(
                 "Failover",
@@ -2281,21 +2289,24 @@ class ConnectionManager(
             val isNewHostTarget = hostUuidChanged || hostsChanged || relayCodeChanged
             prev.copy(
                 networkMode = payload.networkMode,
-                hostAddress = payload.hostsCsv.ifBlank { prev.hostAddress },
+                hostAddress = payload.hostsCsv.ifBlank { if (isNewHostTarget) "" else prev.hostAddress },
                 hostPort = payload.obsPort,
                 bridgePort = payload.bridgePort,
                 sessionToken = if (isNewHostTarget) "" else prev.sessionToken,
                 obsPassword = if (payload.obsPassword.isNotEmpty()) payload.obsPassword else if (isNewHostTarget) "" else prev.obsPassword,
                 targetMicName = payload.targetMicName.ifBlank { prev.targetMicName },
-                sessionPairingCode = payload.sessionCode.ifBlank { prev.sessionPairingCode },
-                internetPairingCode = payload.internetPairingCode.ifBlank { prev.internetPairingCode },
+                sessionPairingCode = payload.sessionCode.ifBlank { if (isNewHostTarget) "" else prev.sessionPairingCode },
+                internetPairingCode = payload.internetPairingCode.ifBlank { if (isNewHostTarget) "" else prev.internetPairingCode },
                 relayBaseUrl = if (payload.relayBaseUrl.isNotBlank()) {
                     RelayCrypto.normalizeRelayBaseUrl(payload.relayBaseUrl)
+                } else if (isNewHostTarget) {
+                    RelayCrypto.DEFAULT_RELAY_BASE_URL
                 } else {
                     prev.relayBaseUrl
                 },
-                enableRelayFallback = if (payload.internetPairingCode.isNotBlank()) true else prev.enableRelayFallback,
-                pairedHostUuid = payload.hostUuid.ifBlank { prev.pairedHostUuid },
+                enableRelayFallback = if (payload.internetPairingCode.isNotBlank()) true else if (isNewHostTarget) false else prev.enableRelayFallback,
+                directObsFallbackAllowed = if (isNewHostTarget) payload.obsPassword.isNotEmpty() else prev.directObsFallbackAllowed,
+                pairedHostUuid = payload.hostUuid.ifBlank { if (isNewHostTarget) "" else prev.pairedHostUuid },
                 hudColorPreset = if (payload.hudColorPreset.isNotBlank()) {
                     HudColorPalettes.normalize(payload.hudColorPreset)
                 } else {

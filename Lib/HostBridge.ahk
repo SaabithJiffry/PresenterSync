@@ -828,7 +828,7 @@ class HostCompanionBridge {
         for _, cli in this.clients {
             if (cli.kind = "ws" && cli.authenticated && cli.deviceId = devId) {
                 cliRole := (cli.HasOwnProp("role") && cli.role != "") ? HostCompanionBridge.NormalizeRole(cli.role) : "Presenter"
-                allowFb := wsEnabled && ((cliRole = "Director") || (cli.HasOwnProp("allowDirectObsFallback") && !!cli.allowDirectObsFallback))
+                allowFb := wsEnabled && (cliRole != "Tally-Only") && ((cliRole = "Director") || (cli.HasOwnProp("allowDirectObsFallback") && !!cli.allowDirectObsFallback))
                 cliPass := allowFb ? obsPass : ""
                 payload := '{"type":"obs_fallback_update","protocolVersion":' HostBridgeConstants.PROTOCOL_VERSION ',"allowDirectObsFallback":' (allowFb ? "true" : "false") ',"obsFallback":{"port":' obsPort ',"targetMic":"' _HB_JsonEscape(micName) '","password":"' _HB_JsonEscape(cliPass) '","directObsAllowed":' (allowFb ? "true" : "false") '}}'
                 this._QueueWsFrame(cli, 0x1, payload)
@@ -845,7 +845,10 @@ class HostCompanionBridge {
     SetDeviceRole(devId, role) {
         if (!this.pairedDevices.Has(devId))
             return false
-        this.pairedDevices[devId].role := HostCompanionBridge.NormalizeRole(role)
+        normRole := HostCompanionBridge.NormalizeRole(role)
+        this.pairedDevices[devId].role := normRole
+        if (normRole = "Tally-Only")
+            this.pairedDevices[devId].allowDirectObsFallback := false
         this._SyncClientPolicyFromDevice(devId)
         this.SavePairedDevices()
         this._PushPolicyUpdateToDevice(devId, true)
@@ -864,7 +867,9 @@ class HostCompanionBridge {
     SetDeviceDirectObsFallback(devId, allow) {
         if (!this.pairedDevices.Has(devId))
             return false
-        this.pairedDevices[devId].allowDirectObsFallback := !!allow
+        dev := this.pairedDevices[devId]
+        devRole := dev.HasOwnProp("role") ? HostCompanionBridge.NormalizeRole(dev.role) : "Presenter"
+        dev.allowDirectObsFallback := (devRole = "Tally-Only") ? false : !!allow
         this._SyncClientPolicyFromDevice(devId)
         this.SavePairedDevices()
         this._PushPolicyUpdateToDevice(devId, false)
@@ -898,13 +903,8 @@ class HostCompanionBridge {
             if (tier != "Pinned Room")
                 toRemove.Push(devId)
         }
-        normCode := (IsObject(this.cfg) && this.cfg.HasOwnProp("SessionPairingCode") && this.cfg.SessionPairingCode != "")
-            ? NormalizePairingCode(this.cfg.SessionPairingCode) : ""
-        for _, devId in toRemove {
-            if (normCode != "")
-                this.revokedDeviceIds[devId] := normCode
-            this.DisconnectDevice(devId, true)
-        }
+        for _, devId in toRemove
+            this.UnpairDevice(devId, false)
         return toRemove.Length
     }
 
@@ -982,7 +982,7 @@ class HostCompanionBridge {
         for _, cli in this.clients {
             if (cli.kind = "ws" && cli.authenticated) {
                 cliRole := (cli.HasOwnProp("role") && cli.role != "") ? HostCompanionBridge.NormalizeRole(cli.role) : "Presenter"
-                allowFb := wsEnabled && ((cliRole = "Director") || (cli.HasOwnProp("allowDirectObsFallback") && !!cli.allowDirectObsFallback))
+                allowFb := wsEnabled && (cliRole != "Tally-Only") && ((cliRole = "Director") || (cli.HasOwnProp("allowDirectObsFallback") && !!cli.allowDirectObsFallback))
                 cliPass := allowFb ? obsPass : ""
                 payload := '{"type":"obs_fallback_update","protocolVersion":' HostBridgeConstants.PROTOCOL_VERSION ',"allowDirectObsFallback":' (allowFb ? "true" : "false") ',"obsFallback":{"port":' obsPort ',"targetMic":"' _HB_JsonEscape(micName) '","password":"' _HB_JsonEscape(cliPass) '","directObsAllowed":' (allowFb ? "true" : "false") '}}'
                 this._QueueWsFrame(cli, 0x1, payload)
@@ -1200,7 +1200,7 @@ class HostCompanionBridge {
         devRole := (IsObject(c) && c.HasOwnProp("role") && c.role != "") ? HostCompanionBridge.NormalizeRole(c.role) : "Presenter"
         devTier := (IsObject(c) && c.HasOwnProp("trustTier") && c.trustTier != "") ? HostCompanionBridge.NormalizeTrustTier(c.trustTier) : "Ephemeral Guest"
         wsAllowed := (IsObject(this.cfg) && (!this.cfg.HasOwnProp("EnableWS") || this.cfg.EnableWS))
-        allowObsFb := wsAllowed && ((devRole = "Director") || (IsObject(c) && c.HasOwnProp("allowDirectObsFallback") && !!c.allowDirectObsFallback))
+        allowObsFb := wsAllowed && (devRole != "Tally-Only") && ((devRole = "Director") || (IsObject(c) && c.HasOwnProp("allowDirectObsFallback") && !!c.allowDirectObsFallback))
         obsField := ""
         if (IsObject(this.cfg) && this.cfg.HasOwnProp("EnableWS") && this.cfg.EnableWS) {
             micName := (this.cfg.HasOwnProp("targetMicName") && Trim(String(this.cfg.targetMicName)) != "")
@@ -2053,7 +2053,8 @@ class HostCompanionBridge {
 
         if (qToken != "" || qCode != "") {
             if (!this._TryAuthenticateWsClient(c, qToken, qCode, qDevId, qDevName, qPlat)) {
-                this._QueueWsFrame(c, 0x1, '{"type":"auth_error","error":"Unauthorized"}')
+                errTxt := (c.HasOwnProp("lastAuthError") && c.lastAuthError != "") ? c.lastAuthError : "Unauthorized"
+                this._QueueWsFrame(c, 0x1, '{"type":"auth_error","error":"' _HB_JsonEscape(errTxt) '"}')
                 c.closeAfterSend := true
                 this._FlushSendQueue(c)
                 return
@@ -2105,7 +2106,7 @@ class HostCompanionBridge {
         }
         if (IsObject(msgObj) && msgObj.Has("clientFallbackState") && (msgObj["clientFallbackState"] is Map)) {
             cRole := c.HasOwnProp("role") ? HostCompanionBridge.NormalizeRole(c.role) : "Presenter"
-            canReconcile := (cRole = "Director" || (c.HasOwnProp("allowDirectObsFallback") && !!c.allowDirectObsFallback)) && (!c.HasOwnProp("inputPaused") || !c.inputPaused)
+            canReconcile := (cRole != "Tally-Only") && (cRole = "Director" || (c.HasOwnProp("allowDirectObsFallback") && !!c.allowDirectObsFallback)) && (!c.HasOwnProp("inputPaused") || !c.inputPaused)
             if (canReconcile)
                 this._ReconcileClientFallbackState(c, msgObj["clientFallbackState"])
         }
@@ -2116,6 +2117,7 @@ class HostCompanionBridge {
     }
 
     _TryAuthenticateWsClient(c, token, code, devId, devName, plat) {
+        c.lastAuthError := ""
         if (this._IsPairingRateLimited(c.ip))
             return false
 
@@ -2137,6 +2139,7 @@ class HostCompanionBridge {
         } else if (code != "" && normHostCode != "") {
             if (NormalizePairingCode(code) == normHostCode) {
                 if (devId != "" && this.revokedDeviceIds.Has(devId) && this.revokedDeviceIds[devId] == normHostCode) {
+                    c.lastAuthError := "Device was revoked by host"
                     this._RecordPairingFailure(c.ip)
                     return false
                 }
@@ -2153,10 +2156,15 @@ class HostCompanionBridge {
                 this._RecordPairingFailure(c.ip)
             }
         } else if (token != "") {
+            if (devId != "" && this.revokedDeviceIds.Has(devId))
+                c.lastAuthError := "Device was revoked by host"
             this._RecordPairingFailure(c.ip)
         }
-        if (!matched)
+        if (!matched) {
+            if (c.lastAuthError = "" && devId != "" && this.revokedDeviceIds.Has(devId))
+                c.lastAuthError := "Device was revoked by host"
             return false
+        }
 
         finalDevId := matchedByToken ? matchedDevId : ((devId != "") ? devId : ("ws-" c.ip "-" c.sock))
         hadCustom := this.pairedDevices.Has(finalDevId) && this.pairedDevices[finalDevId].HasOwnProp("customName") && this.pairedDevices[finalDevId].customName
@@ -2396,7 +2404,8 @@ class HostCompanionBridge {
             devName := JsonCodec.GetStr(msgObj, "deviceName")
             plat := JsonCodec.GetStr(msgObj, "platform")
             if (!this._TryAuthenticateWsClient(c, tok, code, devId, devName, plat)) {
-                this._QueueWsFrame(c, 0x1, '{"type":"auth_error","error":"Invalid token or pairing code"}')
+                errTxt := (c.HasOwnProp("lastAuthError") && c.lastAuthError != "") ? c.lastAuthError : "Invalid token or pairing code"
+                this._QueueWsFrame(c, 0x1, '{"type":"auth_error","error":"' _HB_JsonEscape(errTxt) '"}')
                 c.closeAfterSend := true
                 this._FlushSendQueue(c)
                 return

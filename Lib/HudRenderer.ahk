@@ -1322,9 +1322,9 @@ GetActiveMonitorWorkArea(state := "") {
     }
     if (!chosenMon && IsObject(state)) {
         try {
-            if (state.HasOwnProp("MainGui") && IsObject(state.MainGui) && WinExist("ahk_id " state.MainGui.Hwnd)) {
+            if (state.HasOwnProp("MicGui") && IsObject(state.MicGui) && WinExist("ahk_id " state.MicGui.Hwnd)) {
                 hx := 0, hy := 0, hw := 0, hh := 0
-                state.MainGui.GetPos(&hx, &hy, &hw, &hh)
+                state.MicGui.GetPos(&hx, &hy, &hw, &hh)
                 chosenMon := _findMonitorForPoint(hx + (hw // 2), hy + (hh // 2))
             }
         }
@@ -2106,7 +2106,7 @@ EvaluateDeadMicWatchdog(cfg, state, peak, isArmed, nowTick := "") {
     isStandby := (state.HasOwnProp("isStandby") && state.isStandby)
     floorLin := GetDeadMicFloorLinear(cfg)
     silent := (IsNumber(peak) && Float(peak) < floorLin)
-    wasWarn := !!state.deadMicWarn
+    wasWarn := (!!state.deadMicWarn || (state.HasOwnProp("micNoSignalState") && state.micNoSignalState != "ok"))
 
     if (!enabled || appMuted || isStandby || !isArmed || !silent) {
         state._deadMicSinceTick := 0
@@ -2189,23 +2189,30 @@ SafetyWatchdogTick(cfg, state) {
             EvaluateLowDiskWatchdog(cfg, state, -1, nowTick)
     }
 
-    wasapiAvail := (IsSet(AudioMeter) && AudioMeter.HasMethod("GetPeak")) ? (AudioMeter.GetPeak() >= 0.0) : false
-    isArmed := (obsConn || zoomConn || wasapiAvail)
+    hasSession := (obsConn || zoomConn || isSlideshow)
     isMutedNow := (state.HasOwnProp("isMuted") && state.isMuted)
     isStandbyNow := (state.HasOwnProp("isStandby") && state.isStandby)
     if ((!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
-        && !isMutedNow && !isStandbyNow && isArmed) {
+        && !isMutedNow && !isStandbyNow && hasSession) {
         obsFresh := obsConn && state.HasOwnProp("obsMicPeakTick") && state.obsMicPeakTick > 0
             && (nowTick - state.obsMicPeakTick) <= 2000
             && state.HasOwnProp("obsMicPeak") && IsNumber(state.obsMicPeak) && Float(state.obsMicPeak) >= 0.0
         if (obsFresh) {
             effPeak := Float(state.obsMicPeak)
+            state._obsMicPeakConsumed := true
+            EvaluateDeadMicWatchdog(cfg, state, effPeak, true, nowTick)
         } else {
-            livePeak := IsSet(AudioMeter) ? AudioMeter.GetPeak() : 0.0
-            curPeak := state.HasOwnProp("voicePeak") ? Float(state.voicePeak) : 0.0
-            effPeak := Max(livePeak, curPeak)
+            rawWasapi := (IsSet(AudioMeter) && AudioMeter.HasMethod("GetRawPeak"))
+                ? AudioMeter.GetRawPeak()
+                : (IsSet(AudioMeter) ? AudioMeter.GetPeak() : -1.0)
+            if (rawWasapi < 0.0) {
+                EvaluateDeadMicWatchdog(cfg, state, 0.0, false, nowTick)
+            } else {
+                curPeak := state.HasOwnProp("voicePeak") ? Float(state.voicePeak) : 0.0
+                effPeak := Max(rawWasapi, curPeak)
+                EvaluateDeadMicWatchdog(cfg, state, effPeak, true, nowTick)
+            }
         }
-        EvaluateDeadMicWatchdog(cfg, state, effPeak, true, nowTick)
     } else {
         EvaluateDeadMicWatchdog(cfg, state, 0.0, false, nowTick)
     }
@@ -2385,7 +2392,11 @@ SyncUIState(cfg, state, obsIsMuted, isOptimistic := false) {
                     state.osMicMutedDrift := false
                 if (state.HasOwnProp("deadMicWarn") && state.deadMicWarn)
                     state.deadMicWarn := false
+                state.micNoSignalState := "ok"
+                state.micNoSignalSinceMs := 0
+                state._deadMicDismissedEpisode := false
                 state._deadMicSinceTick := 0
+                DismissMicNoSignalBanner(state)
             }
             PlayMuteAnimation(cfg, state)
             UpdateVoiceMeterTimer(cfg, state)
@@ -2417,7 +2428,11 @@ SyncUIState(cfg, state, obsIsMuted, isOptimistic := false) {
                 state.osMicMutedDrift := false
             if (state.HasOwnProp("deadMicWarn") && state.deadMicWarn)
                 state.deadMicWarn := false
+            state.micNoSignalState := "ok"
+            state.micNoSignalSinceMs := 0
+            state._deadMicDismissedEpisode := false
             state._deadMicSinceTick := 0
+            DismissMicNoSignalBanner(state)
         }
         BroadcastHostRelayMuteState(cfg, state)
         if (stateChanged) {

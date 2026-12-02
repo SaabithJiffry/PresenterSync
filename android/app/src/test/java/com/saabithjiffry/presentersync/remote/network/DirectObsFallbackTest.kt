@@ -146,6 +146,53 @@ class DirectObsFallbackTest {
     }
 
     @Test
+    fun bridgeAuthRejectionNeverFallsThroughToDirectObs() = runBlocking {
+        val bridgeServer = MockWebServer()
+        val obsServer = MockWebServer()
+        bridgeServer.start()
+        obsServer.start()
+        try {
+            bridgeServer.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (text.contains("\"type\":\"auth\"")) {
+                        webSocket.send("""{"type":"auth_error","error":"Invalid token or pairing code"}""")
+                    }
+                }
+            }))
+
+            configStore.update {
+                it.copy(
+                    hostAddress = "127.0.0.1",
+                    bridgePort = bridgeServer.port,
+                    hostPort = obsServer.port,
+                    sessionToken = "",
+                    sessionPairingCode = "BAD-999",
+                    obsPassword = "SecretObsPassword!",
+                    directObsFallbackAllowed = true
+                )
+            }
+
+            val step = manager.attemptLanCandidate(
+                initialCfg = configStore.current,
+                cand = CandidateEndpoint(
+                    host = "127.0.0.1",
+                    port = obsServer.port,
+                    scheme = "ws",
+                    path = "",
+                    url = "ws://127.0.0.1:${obsServer.port}",
+                    raw = "ws://127.0.0.1:${obsServer.port}"
+                )
+            )
+
+            assertEquals(ConnectionManager.LanCandidateOutcome.STOP_LOOP, step.outcome)
+            assertEquals(0, obsServer.requestCount)
+        } finally {
+            runCatching { bridgeServer.shutdown() }
+            runCatching { obsServer.shutdown() }
+        }
+    }
+
+    @Test
     fun applyDeepLinkPayloadClearsStaleCrossHostSecrets() = runBlocking {
         configStore.update {
             it.copy(
@@ -153,31 +200,39 @@ class DirectObsFallbackTest {
                 hostAddress = "192.168.1.10",
                 pairedHostUuid = "host-uuid-a",
                 internetPairingCode = "PS-HOST-A",
+                sessionPairingCode = "AAA-111",
+                enableRelayFallback = true,
+                directObsFallbackAllowed = true,
                 sessionToken = "tok-host-a",
                 obsPassword = "pw-host-a"
             )
         }
         manager.applyDeepLinkPayload(
             ParsedConnectionPayload(
-                networkMode = NetworkMode.INTERNET,
+                networkMode = NetworkMode.LAN,
                 hostsCsv = "192.168.2.20",
                 obsPort = 4455,
                 bridgePort = 4456,
                 obsPassword = "",
                 targetMicName = "Mic/Aux",
-                sessionCode = "",
-                internetPairingCode = "PS-HOST-B",
+                sessionCode = "BBB-222",
+                internetPairingCode = "",
                 hostUuid = "host-uuid-b"
             )
         )
         assertEquals("", configStore.current.sessionToken)
         assertEquals("", configStore.current.obsPassword)
+        assertEquals("", configStore.current.internetPairingCode)
+        assertEquals("BBB-222", configStore.current.sessionPairingCode)
+        assertFalse(configStore.current.enableRelayFallback)
+        assertFalse(configStore.current.directObsFallbackAllowed)
     }
 
     private class InMemoryPrefsContext : ContextWrapper(null) {
         private val prefs = InMemorySharedPreferences()
         override fun getApplicationContext(): Context = this
         override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences = prefs
+        override fun getSystemService(name: String): Any? = null
     }
 
     private class InMemorySharedPreferences : SharedPreferences {
