@@ -109,6 +109,18 @@ try {
     AssertEq(hist.Length, 10, "GetStageNudgeHistory caps at Last-10 cues")
     AssertEq(hist[10].message, "Hist-12", "History retains newest cue")
 
+    ; F-12b/c & F-21: Verify WebRemoteUI Signal Host stage_back, Direct OBS rec/panic, PiP cleanup, recSourceTag clock, Float Reset 2-tap
+    webHtml := BuildWebRemoteHtml("StudioPC", "Mic/Aux")
+    AssertTrue(InStr(webHtml, 'type:"stage_nudge",direction:"stage_back"') > 0, "F-12b: Web Remote Signal Host sends stage_nudge with direction=stage_back")
+    AssertTrue(InStr(webHtml, 't==="toggle_record"') > 0 && InStr(webHtml, 't==="pause_record"') > 0 && InStr(webHtml, 't==="emergency_panic"') > 0,
+        "F-12c: Web Remote sendCmd handles toggle_record/pause_record/emergency_panic during Direct OBS fallback")
+    AssertTrue(InStr(webHtml, 'pipIdleT=setTimeout(()=>{pipIdleT=null;if(!document.pictureInPictureElement)stopVideoPip();},reapMs)') > 0,
+        "F-21: startVideoPipIndicator arms idle reap timer to tear down pipStream/pipTickT cleanly when PiP is rejected/unentered")
+    AssertTrue(InStr(webHtml, 'qs("recBadge").textContent=recTag+"REC "+fmtTime(lastState.recSeconds)') > 0,
+        "F-21: tickLocalClocks preserves recSourceTag prefix")
+    AssertTrue(InStr(webHtml, 'flResetBtn') > 0 && InStr(webHtml, 'b.textContent="Confirm?"') > 0,
+        "F-21: Float HUD Reset button enforces 2-tap Confirm? guard")
+
 } catch as err {
     g_Failed++
     g_FailMessages.Push("UNCAUGHT EXCEPTION: " err.Message " (" err.File ":" err.Line ")")

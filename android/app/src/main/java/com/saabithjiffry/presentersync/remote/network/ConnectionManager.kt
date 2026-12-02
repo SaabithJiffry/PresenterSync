@@ -14,6 +14,8 @@ import com.saabithjiffry.presentersync.remote.config.ParsedConnectionPayload
 import com.saabithjiffry.presentersync.remote.config.RemoteConfig
 import com.saabithjiffry.presentersync.remote.config.RemoteConfigStore
 import com.saabithjiffry.presentersync.remote.util.DiagnosticLogger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -39,6 +41,7 @@ import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 
 enum class ConnStatus {
     SEARCHING,
@@ -224,7 +227,18 @@ class ConnectionManager(
     private val configStore: RemoteConfigStore,
     private val clockMs: () -> Long = { SystemClock.elapsedRealtime() }
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scopeExceptionHandler = CoroutineExceptionHandler { _, throwable ->
+        if (throwable !is CancellationException) {
+            DiagnosticLogger.logIssue(
+                "ERROR",
+                "ConnectionManager",
+                throwable.message ?: throwable.javaClass.simpleName,
+                throwable.stackTraceToString().take(400)
+            )
+        }
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + scopeExceptionHandler)
+    private val pendingObsReenableItems = AtomicReference<List<ObsWebSocketClient.ReenableSceneItem>>(emptyList())
     private val mdnsResolver = MdnsResolver(context)
 
     private val httpClient: OkHttpClient = OkHttpClient.Builder()
@@ -1091,6 +1105,7 @@ class ConnectionManager(
             wsUrl = wsUrl,
             password = cfg.obsPassword,
             targetMicName = cfg.targetMicName,
+            sharedPendingReenableItems = pendingObsReenableItems,
             callbacks = object : ObsSessionCallbacks {
                 override fun onIdentified() {
                     handshakeTimeoutJob?.cancel()

@@ -269,4 +269,30 @@ class ObsWebSocketClientTest {
         assertTrue(sceneErrLatch.await(1, TimeUnit.SECONDS))
         assertEquals(Triple("RemoteSceneTransition", 507, "Studio mode disabled"), errInfo.get())
     }
+
+    @Test
+    fun sharedPendingReenableItemsSurviveObsClientReconstruction() {
+        val shared = AtomicReference(
+            listOf(ObsWebSocketClient.ReenableSceneItem("MainCam", 42, isDshow = true, inputName = "SonyCam"))
+        )
+        val client = ObsWebSocketClient(
+            httpClient = httpClient,
+            wsUrl = "ws://127.0.0.1:1/",
+            password = "",
+            targetMicName = "Mic/Aux",
+            sharedPendingReenableItems = shared,
+            callbacks = object : ObsSessionCallbacks {
+                override fun onIdentified() {}
+                override fun onAuthFailed() {}
+                override fun onMuteStateChanged(muted: Boolean) {}
+                override fun onMicError() {}
+                override fun onMicRecovered() {}
+                override fun onCloseRemoteSignal() {}
+                override fun onDisconnected(reason: String) {}
+            }
+        )
+        assertEquals(1, shared.get().size)
+        client.recoverOrphanSceneResetItems()
+        assertEquals(0, shared.get().size)
+    }
 }

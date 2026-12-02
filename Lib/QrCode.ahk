@@ -748,7 +748,7 @@ class QrCode {
             if (res.ok)
                 return res
             res := this._DecodeBinaryGrid(binGInv, sw, sh)
-            if (res.ok || (maxLum - minLum) >= 160)
+            if (res.ok)
                 return res
         }
 

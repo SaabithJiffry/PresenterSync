@@ -243,6 +243,19 @@ def main() -> int:
                     )
                     print("[PASS] Clean Disconnect tore down Float HUD & Video PiP stream with zero leaks")
 
+                    # F-21: Rejected / unentered Video PiP auto-reaps stream/canvas/timers after idle grace
+                    ok_pip = cdp.eval_js(
+                        """(async () => {
+                            return await window.PSFloatHud.startVideoPip(120);
+                        })()"""
+                    )
+                    time.sleep(0.3)
+                    pip_rej = cdp.eval_js("window.PSFloatHud.getState()")
+                    assert ok_pip is True and not pip_rej["hasPipStream"] and not pip_rej["hasPipCanvas"], (
+                        f"Rejected/unentered Video PiP leaked stream/canvas after idle grace: {pip_rej}"
+                    )
+                    print("[PASS] F-21: Rejected/unentered Video PiP auto-reaped stream & canvas cleanly")
+
                     cdp.drain_events(0.15)
                     assert not cdp.exceptions, f"Unhandled JS exceptions: {cdp.exceptions}"
                     assert not cdp.console_errors, f"Console errors: {cdp.console_errors}"

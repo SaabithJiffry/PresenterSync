@@ -38,7 +38,8 @@ class ObsWebSocketClient(
     private val wsUrl: String,
     private val password: String,
     private val targetMicName: String,
-    private val callbacks: ObsSessionCallbacks
+    private val callbacks: ObsSessionCallbacks,
+    private val sharedPendingReenableItems: AtomicReference<List<ReenableSceneItem>> = AtomicReference(emptyList())
 ) {
     private var webSocket: WebSocket? = null
     private val closed = AtomicBoolean(false)
@@ -51,10 +52,8 @@ class ObsWebSocketClient(
     private val resetSeq = AtomicInteger(0)
     private val resetLock = Any()
     private var activeResetCtx: RecursiveSceneResetCtx? = null
-    @Volatile
-    private var pendingReenableItems: List<ReenableSceneItem> = emptyList()
 
-    private data class ReenableSceneItem(
+    data class ReenableSceneItem(
         val sceneName: String,
         val sceneItemId: Int,
         val isDshow: Boolean,
@@ -460,9 +459,9 @@ class ObsWebSocketClient(
     }
 
     internal fun recoverOrphanSceneResetItems() {
-        val items = pendingReenableItems
-        if (items.isEmpty() || closed.get()) return
-        pendingReenableItems = emptyList()
+        if (closed.get()) return
+        val items = sharedPendingReenableItems.getAndSet(emptyList())
+        if (items.isEmpty()) return
         val seenRec = HashSet<String>()
         for (it in items) {
             sendRequest("SetSceneItemEnabled", "ResetRecOn_${it.sceneItemId}", JSONObject().apply {
@@ -640,7 +639,7 @@ class ObsWebSocketClient(
             resetInFlight.set(false)
             return
         }
-        pendingReenableItems = reEnable.toList()
+        sharedPendingReenableItems.set(reEnable.toList())
         try {
             resetScheduler.schedule({
                 try {
@@ -666,7 +665,7 @@ class ObsWebSocketClient(
                                 })
                             }
                         }
-                        pendingReenableItems = emptyList()
+                        sharedPendingReenableItems.set(emptyList())
                         if (ctx.dshowItems.isNotEmpty()) {
                             runCatching {
                                 resetScheduler.schedule({

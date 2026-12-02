@@ -173,6 +173,21 @@ relayFreezePayload := FormatRelayStatePayload(
 parsedFreeze := ParseRelayEnvelope(EncryptRelayPayload(relayFreezePayload, "ABCD1234", "pw"), "ABCD1234", "pw")
 AssertTrue(IsObject(parsedFreeze) && parsedFreeze.ok && parsedFreeze.hasTelemetry && parsedFreeze.sceneFreezeState = "frozen" && parsedFreeze.sceneFreezeSource = "Cam1" && parsedFreeze.sceneFreezeReason = "camera_frozen" && parsedFreeze.sceneFreezeSinceMs == 123456, "WAN Relay ParseRelayEnvelope preserves sceneFreeze* telemetry (P1-07)")
 
+; 7. #1 & #5: Windows Remote top-level Connection/QR tray menu, ClickCount=1, and Quick Pair card top placement
+remSrc := FileRead(A_ScriptDir "\..\PresenterSync_Remote.ahk", "UTF-8")
+trayPos := InStr(remSrc, "BuildRemoteTrayMenu(cfg, state) {")
+traySlice := SubStr(remSrc, trayPos, 1400)
+AssertTrue(InStr(traySlice, 'A_TrayMenu.Add("Connection && Pairing Settings..."') > 0
+    && InStr(traySlice, 'A_TrayMenu.Default := "Connection && Pairing Settings..."') > 0
+    && InStr(traySlice, 'A_TrayMenu.ClickCount := 1') > 0
+    && InStr(traySlice, 'A_TrayMenu.Add("Pair via Android Phone (QR)..."') > 0
+    && InStr(traySlice, 'A_TrayMenu.Add("Import Pairing QR Image..."') > 0,
+    "#1/#5: BuildRemoteTrayMenu exposes top-level Connection & QR Pairing entries with single-click default")
+connPos := InStr(remSrc, "ShowRemoteConnectionUI(cfg, state, isInitialBoot := false)")
+connHead := SubStr(remSrc, connPos, 1500)
+AssertTrue(InStr(connHead, "Quick Pair (Recommended)") > 0 && InStr(connHead, "btnPairPhone :=") > 0 && InStr(connHead, "btnImportQr :=") > 0 && InStr(connHead, "btnPasteUri :=") > 0,
+    "#1: ShowRemoteConnectionUI places Quick Pair card (Phone QR / Import QR / Paste URI) right at top of dialog")
+
 Gdip.Shutdown()
 FileAppend("SUMMARY: PASS=" pass " FAIL=" fail "`n", "*")
 ExitApp(fail > 0 ? 1 : 0)

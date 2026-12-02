@@ -3751,8 +3751,12 @@ BuildRemoteTrayMenu(cfg, state) {
     A_TrayMenu.Disable(statusText)
     A_TrayMenu.Add()
 
+    A_TrayMenu.Add("Connection && Pairing Settings...", (*) => ShowRemoteConnectionUI(cfg, state, false))
+    try A_TrayMenu.Default := "Connection && Pairing Settings..."
+    try A_TrayMenu.ClickCount := 1
+    A_TrayMenu.Add("Pair via Android Phone (QR)...", (*) => ShowRemoteBridgePairDialog(cfg, state, (*) => ResetAndReconnectRemoteSession(cfg, state)))
+    A_TrayMenu.Add("Import Pairing QR Image...", (*) => _ImportQrFromWizard("", "", cfg, state))
     A_TrayMenu.Add("Open Quick Deck...", (*) => ShowRemoteTouchDeckGUI(cfg, state))
-    try A_TrayMenu.Default := "Open Quick Deck..."
     _AddRemoteCheckedMenuItem(A_TrayMenu, "Show Mute Indicator", ToggleRemoteIndicator.Bind(cfg, state), cfg.ShowIndicator)
     A_TrayMenu.Add()
 
@@ -4356,7 +4360,7 @@ ShowRemoteFirstRunWizard(cfg, state := "", *) {
     dlg.SetFont("s11 w700", Theme.UiFont)
     Theme.RegisterControl(dlg, dlg.Add("Text", "xm w420", "3-Step Remote Setup"), "Text")
     dlg.SetFont("s9 w400", Theme.UiFont)
-    Theme.RegisterControl(dlg, dlg.Add("Text", "xm y+10 w420", "1. Connect to Primary Host (LAN IP or WAN Code) or Direct OBS."), "Text")
+    Theme.RegisterControl(dlg, dlg.Add("Text", "xm y+10 w420", "1. Pair in seconds via Android Phone (QR), QR Image, or LAN/WAN Connection Settings."), "Text")
     Theme.RegisterControl(dlg, dlg.Add("Text", "xm y+6 w420", "2. Drag the floating Mic Pill anywhere — even onto Monitor 2."), "Text")
     Theme.RegisterControl(dlg, dlg.Add("Text", "xm y+6 w420", "3. Right-click or middle-click the Pill for Quick Deck & Slide controls."), "Text")
     btnConn := dlg.Add("Button", "xm y+14 w142 h30 Default", "Open Connection Setup")
@@ -4427,14 +4431,16 @@ _ImportQrFromWizard(dlg, closeFn, cfg, state) {
             if (autoPair.HasOwnProp("hostUuid") && autoPair.hostUuid != "")
                 cfg.PairedHostUuid := autoPair.hostUuid
             SaveRemoteConnectionSettingsToIni(cfg)
-            closeFn()
+            if IsObject(closeFn)
+                closeFn()
             ResetAndReconnectRemoteSession(cfg, state)
             TrayTip("Paired via QR image and connecting...", "QR Imported", 1)
             return
         }
     }
     SaveRemoteConnectionSettingsToIni(cfg)
-    closeFn()
+    if IsObject(closeFn)
+        closeFn()
     if (!needsPw && wantInternet && cfg.InternetPairingCode != "" && cfg.ObsPassword != "") {
         ResetAndReconnectRemoteSession(cfg, state)
         TrayTip("Cross-network WAN QR imported and connecting...", "QR Imported", 1)
@@ -4705,9 +4711,17 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     dlg._testTimer := ""
 
     dlg.SetFont("s10 w600", Theme.UiFont)
-    AddThemedCtrl(dlg, "Text", "xm w360", "Connect to Primary Streaming Host")
+    AddThemedCtrl(dlg, "Text", "xm w360", "Quick Pair (Recommended)")
     dlg.SetFont("s9 w400", Theme.UiFont)
-    AddThemedCtrl(dlg, "Text", "xm w360 y+4", "Choose Same Router (LAN) or Different Networks (Over the Internet):", "Text", "muted")
+    AddThemedCtrl(dlg, "Text", "xm w360 y+4", "In Android Remote -> Connection Settings -> Pair a Windows Remote, then scan:", "Text", "muted")
+    btnPairPhone := dlg.Add("Button", "xm y+6 w360 h28", "Pair via Android Phone (QR Handoff)")
+    Theme.RegisterControl(dlg, btnPairPhone, "Button", "accent")
+    btnImportQr := dlg.Add("Button", "xm y+6 w176 h26", "Import QR Image...")
+    btnPasteUri := dlg.Add("Button", "x+8 yp w176 h26", "Paste Pairing URI")
+    Theme.RegisterControl(dlg, btnImportQr, "Button")
+    Theme.RegisterControl(dlg, btnPasteUri, "Button")
+
+    AddThemedCtrl(dlg, "Text", "xm w360 y+10 Center", "— Or Configure Manual LAN / WAN Details —", "Text", "muted")
 
     dlg.SetFont("s9 w600", Theme.UiFont)
     AddThemedCtrl(dlg, "Text", "xm w360 y+8", "Saved Host Profiles (Room Switching):")
@@ -4865,16 +4879,10 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     }
     btnPairCode.OnEvent("Click", PairByCodeAction)
 
-    btnTest := dlg.Add("Button", "xm w82 h30 y+8", "Test Conn")
-    btnPasteUri := dlg.Add("Button", "x+6 yp w84 h30", "Paste URI")
-    btnImportQr := dlg.Add("Button", "x+6 yp w122 h30", "Import QR Image...")
-    btnGuide := dlg.Add("Button", "x+6 yp w54 h30", "Guide")
-    btnPairPhone := dlg.Add("Button", "xm y+6 w360 h28", "Pair via Android Phone (QR Handoff)")
+    btnTest := dlg.Add("Button", "xm w176 h28 y+8", "Test Conn")
+    btnGuide := dlg.Add("Button", "x+8 yp w176 h28", "Pairing Guide")
     Theme.RegisterControl(dlg, btnTest, "Button")
-    Theme.RegisterControl(dlg, btnPasteUri, "Button")
-    Theme.RegisterControl(dlg, btnImportQr, "Button")
     Theme.RegisterControl(dlg, btnGuide, "Button")
-    Theme.RegisterControl(dlg, btnPairPhone, "Button")
 
     OnProfileSelected(*) {
         profSel := ddlProfiles.Text
@@ -5114,6 +5122,9 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     dlg.OnEvent("Close", (*) => CleanupDialog(isInitialBoot))
     dlg.OnEvent("Escape", (*) => CleanupDialog(isInitialBoot))
 
+    WindowFit.RegisterAnchor(dlg, btnPairPhone, {W: 1})
+    WindowFit.RegisterAnchor(dlg, btnImportQr, {FX: 0.0, FW: 0.5})
+    WindowFit.RegisterAnchor(dlg, btnPasteUri, {FX: 0.5, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, ddlProfiles, {W: 1})
     WindowFit.RegisterAnchor(dlg, btnSaveProf, {R: 1})
     WindowFit.RegisterAnchor(dlg, btnDelProf, {R: 1})
@@ -5129,11 +5140,8 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     WindowFit.RegisterAnchor(dlg, editPw, {W: 1})
     WindowFit.RegisterAnchor(dlg, editMic, {W: 1})
     WindowFit.RegisterAnchor(dlg, statusTxt, {W: 1})
-    WindowFit.RegisterAnchor(dlg, btnTest, {FX: 0.0, FW: 0.24})
-    WindowFit.RegisterAnchor(dlg, btnPasteUri, {FX: 0.24, FW: 0.24})
-    WindowFit.RegisterAnchor(dlg, btnImportQr, {FX: 0.48, FW: 0.35})
-    WindowFit.RegisterAnchor(dlg, btnGuide, {FX: 0.83, FW: 0.17})
-    WindowFit.RegisterAnchor(dlg, btnPairPhone, {W: 1})
+    WindowFit.RegisterAnchor(dlg, btnTest, {FX: 0.0, FW: 0.5})
+    WindowFit.RegisterAnchor(dlg, btnGuide, {FX: 0.5, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, btnSave, {W: 1, B: 1})
     WindowFit.Show(dlg, "AutoSize Center")
     return dlg

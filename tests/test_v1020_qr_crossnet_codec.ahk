@@ -175,6 +175,12 @@ try {
 
     pBad := ParsePairingUri("https://example.com/not-presentersync")
     AssertTrue(!pBad.ok, "ParsePairingUri rejects unrelated HTTPS URLs")
+
+    ; F-18: Verify QrCode.DecodeFromBitmap does NOT prematurely skip adaptive thresholding on high-contrast range
+    qrSrc := FileRead(A_ScriptDir "\..\Lib\QrCode.ahk", "UTF-8")
+    decPos := InStr(qrSrc, "static DecodeFromBitmap(")
+    decSlice := SubStr(qrSrc, decPos, 1800)
+    AssertTrue(!InStr(decSlice, "(maxLum - minLum) >= 160"), "F-18: DecodeFromBitmap falls through to adaptive thresholding even when maxLum-minLum >= 160")
 } finally {
     try DirDelete(tmpDir, true)
     Gdip.Shutdown()
