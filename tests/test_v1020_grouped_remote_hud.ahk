@@ -72,8 +72,8 @@ AssertTrue(backFromScene.x == anchorX && backFromScene.y == anchorY, "AnchorFrom
 backFromStream := AnchorFromHwnd(st, st.StreamGui.Hwnd, pos.streamX, pos.streamY)
 AssertTrue(backFromStream.x == anchorX && backFromStream.y == anchorY, "AnchorFromHwnd from StreamGui recovers exact Mic anchor")
 
-backFromVcam := AnchorFromHwnd(st, st.VCamGui.Hwnd, pos.vcamX, pos.vcamY)
-AssertTrue(backFromVcam.x == anchorX && backFromVcam.y == anchorY, "AnchorFromHwnd from VCamGui recovers exact Mic anchor")
+backFromBitrate := AnchorFromHwnd(st, st.BitrateGui.Hwnd, pos.bitrateX, pos.bitrateY)
+AssertTrue(backFromBitrate.x == anchorX && backFromBitrate.y == anchorY, "AnchorFromHwnd from BitrateGui recovers exact Mic anchor")
 
 ; Re-enable row 2 and re-verify
 cfg.ShowRow2RecChatHud := true

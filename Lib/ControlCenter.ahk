@@ -1836,6 +1836,10 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
             cfg.StandbySceneName := (brb != "") ? brb : "BRB"
             cfg.Write("Settings", "StandbySceneName", cfg.StandbySceneName)
         }
+        if vals.HasOwnProp("ShowZoomLayerHud") {
+            cfg.ShowZoomLayerHud := !!vals.ShowZoomLayerHud
+            cfg.WriteBool("Settings", "ShowZoomLayerHud", cfg.ShowZoomLayerHud)
+        }
         if vals.HasOwnProp("ShowStreamHud") {
             cfg.ShowStreamHud := !!vals.ShowStreamHud
             cfg.WriteBool("Settings", "ShowStreamHud", cfg.ShowStreamHud)
@@ -2200,7 +2204,7 @@ ShowControlCenterWindow(cfg, state := "", *) {
     edObsPass := ccGui.Add("Edit", "x250 y136 w430 h26 Password", cfg.obsPassword)
     Theme.RegisterControl(ccGui, edObsPass, "Edit")
 
-    chkStreamHud := ccGui.Add("Checkbox", "x32 y182 w320 h24" (cfg.ShowStreamHud ? " Checked" : ""), "Show 4th-Row Live Stream && Virtual Camera HUD")
+    chkStreamHud := ccGui.Add("Checkbox", "x32 y182 w320 h24" (cfg.ShowStreamHud ? " Checked" : ""), "Show 5th-Row Live Stream && Bitrate HUD")
     chkRecTimer := ccGui.Add("Checkbox", "x360 y182 w320 h24" (cfg.ShowRecTimer ? " Checked" : ""), "Show Live Elapsed Recording / Stream Timer")
     Theme.RegisterControl(ccGui, chkStreamHud, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkRecTimer, "Checkbox", "tabText")
@@ -2388,14 +2392,16 @@ ShowControlCenterWindow(cfg, state := "", *) {
     Theme.RegisterControl(ccGui, btnResetSecPos, "Button", "tabButton")
     btnResetSecPos.OnEvent("Click", (*) => ResetSecondaryTrayPosition(cfg, state))
 
-    chkShowRow2 := ccGui.Add("Checkbox", "x32 y430 w310 h22" (cfg.ShowRow2RecChatHud ? " Checked" : ""), "Show Recording && Chat HUD (Row 2)")
-    chkShowRow3 := ccGui.Add("Checkbox", "x360 y430 w320 h22" (cfg.ShowRow3StudioSceneHud ? " Checked" : ""), "Show Studio && Scene HUD (Row 3)")
+    chkShowRow2 := ccGui.Add("Checkbox", "x32 y430 w310 h22" (cfg.ShowRow2RecChatHud ? " Checked" : ""), "Show OBS Rec && VCam HUD (Row 3)")
+    chkShowRow3 := ccGui.Add("Checkbox", "x360 y430 w320 h22" (cfg.ShowRow3StudioSceneHud ? " Checked" : ""), "Show Studio && Scene HUD (Row 4)")
     chkExcludeCapture := ccGui.Add("Checkbox", "x32 y456 w310 h22" (cfg.ExcludeFromCapture ? " Checked" : ""), "Hide HUD from Screen Share / Capture")
     chkExcludeSecCapture := ccGui.Add("Checkbox", "x360 y456 w320 h22" (cfg.ExcludeSecondaryFromCapture ? " Checked" : ""), "Hide Secondary Pill from Capture")
+    chkShowZoomLayer := ccGui.Add("Checkbox", "x32 y480 w310 h22" (cfg.ShowZoomLayerHud ? " Checked" : ""), "Show Zoom Chat && Zoom Rec HUD (Row 2)")
     Theme.RegisterControl(ccGui, chkShowRow2, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkShowRow3, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkExcludeCapture, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkExcludeSecCapture, "Checkbox", "tabText")
+    Theme.RegisterControl(ccGui, chkShowZoomLayer, "Checkbox", "tabText")
 
     ; ==========================================================================
     ; TAB 5: REMOTE COMPANION
@@ -2652,6 +2658,7 @@ ShowControlCenterWindow(cfg, state := "", *) {
         chkShowExtra.Value := cfg.ShowExtraHuds ? 1 : 0
         chkShowRow2.Value := cfg.ShowRow2RecChatHud ? 1 : 0
         chkShowRow3.Value := cfg.ShowRow3StudioSceneHud ? 1 : 0
+        chkShowZoomLayer.Value := cfg.ShowZoomLayerHud ? 1 : 0
         chkSecondaryMic.Value := cfg.ShowSecondaryMicHud ? 1 : 0
         chkShowText.Value := cfg.ShowText ? 1 : 0
         chkMonoIcon.Value := cfg.MonoIcon ? 1 : 0
@@ -2768,6 +2775,7 @@ ShowControlCenterWindow(cfg, state := "", *) {
             ThemeMode: ddlTheme.Text,
             ShowIndicator: chkShowInd.Value,
             ShowExtraHuds: chkShowExtra.Value,
+            ShowZoomLayerHud: chkShowZoomLayer.Value,
             ShowRow2RecChatHud: chkShowRow2.Value,
             ShowRow3StudioSceneHud: chkShowRow3.Value,
             ShowSecondaryMicHud: chkSecondaryMic.Value,

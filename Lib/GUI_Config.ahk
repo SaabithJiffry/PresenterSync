@@ -23,12 +23,14 @@ class UIConstants {
     static BASE_HEIGHT := 40
     static HUD_GAP := 6
     static MIN_HUD_GAP := 2
+    static ROW_ZOOM_HEIGHT := 30
     static REC_HEIGHT := 34
     static ROW3_HEIGHT := 30
     static ROW4_HEIGHT := 26
-    static REC_WIDTH_RATIO := 0.54
+    static ZOOM_CHAT_WIDTH_RATIO := 0.44
+    static REC_WIDTH_RATIO := 0.56
     static STUDIO_WIDTH_RATIO := 0.38
-    static STREAM_WIDTH_RATIO := 0.54
+    static STREAM_WIDTH_RATIO := 0.44
     static SCREEN_MARGIN_X := 20
     static SCREEN_MARGIN_Y := 20
     static SCREEN_MIN_PAD := 10
@@ -53,10 +55,14 @@ class UIConstants {
     static REC_ICON_X := 8
     static CHAT_ICON_W := 18
     static CHAT_ICON_X := 8
+    static ZOOMREC_ICON_W := 16
+    static ZOOMREC_ICON_X := 7
     static STUDIO_ICON_W := 18
     static STUDIO_ICON_X := 8
     static STREAM_ICON_W := 16
     static STREAM_ICON_X := 7
+    static BITRATE_ICON_W := 14
+    static BITRATE_ICON_X := 6
     static VCAM_ICON_W := 16
     static VCAM_ICON_X := 7
     static SCENE_PAD_X := 6
@@ -82,8 +88,8 @@ class UIConstants {
     static MUTED_VOICE_TRIGGER_MS := 1500
     static MUTED_VOICE_CLEAR_MS := 1500
     static MUTED_VOICE_POLL_MS := 250
-    static STREAM_POLL_INTERVAL_MS := 5000
-    static STREAM_CONGESTION_WARN := 0.35
+    static STREAM_POLL_INTERVAL_MS := 2000
+    static STREAM_CONGESTION_WARN := 0.40
     static DODGE_POLL_INTERVAL_MS := 80
     static DODGE_ALPHA := 45
     static ZOOM_POLL_INTERVAL_MS := 500
@@ -135,6 +141,15 @@ class UIConstants {
     static ICON_STREAM_LIVE := "881337"
     static COLOR_STREAM_WARN := "EA580C"
     static ICON_STREAM_WARN := "7C2D12"
+
+    static COLOR_BITRATE_OFF := "374151"
+    static ICON_BITRATE_OFF := "9CA3AF"
+    static COLOR_BITRATE_HEALTHY := "107C10"
+    static ICON_BITRATE_HEALTHY := "D1FAE5"
+    static COLOR_BITRATE_DEGRADED := "D97706"
+    static ICON_BITRATE_DEGRADED := "FEF3C7"
+    static COLOR_BITRATE_CRITICAL := "C42B1C"
+    static ICON_BITRATE_CRITICAL := "FEE2E2"
 
     static COLOR_VCAM_OFF := "374151"
     static ICON_VCAM_OFF := "9CA3AF"
@@ -1486,6 +1501,9 @@ class Config {
     ShowIndicator := true
     ShowPillMiniBadges := true
     ShowExtraHuds := true
+    ShowZoomLayerHud := true
+    ShowZoomChatHud := true
+    ShowZoomRecHud := true
     ShowRow2RecChatHud := true
     ShowRow3StudioSceneHud := true
     ShowSecondaryMicHud := false
@@ -1765,6 +1783,9 @@ class Config {
         this.ShowIndicator := this.ReadBool("Settings", "ShowIndicator", true)
         this.ShowPillMiniBadges := this.ReadBool("Settings", "ShowPillMiniBadges", true)
         this.ShowExtraHuds := this.ReadBool("Settings", "ShowExtraHuds", true)
+        this.ShowZoomLayerHud := this.ReadBool("Settings", "ShowZoomLayerHud", true)
+        this.ShowZoomChatHud := this.ReadBool("Settings", "ShowZoomChatHud", true)
+        this.ShowZoomRecHud := this.ReadBool("Settings", "ShowZoomRecHud", true)
         this.ShowRow2RecChatHud := this.ReadBool("Settings", "ShowRow2RecChatHud", true)
         this.ShowRow3StudioSceneHud := this.ReadBool("Settings", "ShowRow3StudioSceneHud", true)
         this.ShowSecondaryMicHud := this.ReadBool("Settings", "ShowSecondaryMicHud", false)
@@ -1901,6 +1922,9 @@ class Config {
 
     ResetAppearance() {
         this.ShowExtraHuds := true
+        this.ShowZoomLayerHud := true
+        this.ShowZoomChatHud := true
+        this.ShowZoomRecHud := true
         this.ShowRow2RecChatHud := true
         this.ShowRow3StudioSceneHud := true
         this.ThemeMode := "System"
@@ -1926,6 +1950,9 @@ class Config {
         this.OpacityLevel := UIConstants.OPACITY_FROSTED
         this.IndicatorScale := 1.0
         this.Write("Settings", "ShowExtraHuds", 1)
+        this.Write("Settings", "ShowZoomLayerHud", 1)
+        this.Write("Settings", "ShowZoomChatHud", 1)
+        this.Write("Settings", "ShowZoomRecHud", 1)
         this.Write("Settings", "ShowRow2RecChatHud", 1)
         this.Write("Settings", "ShowRow3StudioSceneHud", 1)
         this.Write("Settings", "ThemeMode", "System")
@@ -2005,6 +2032,9 @@ class Config {
             { sec: "Settings", key: "ShowIndicator", prop: "ShowIndicator", kind: "bool" },
             { sec: "Settings", key: "ShowPillMiniBadges", prop: "ShowPillMiniBadges", kind: "bool" },
             { sec: "Settings", key: "ShowExtraHuds", prop: "ShowExtraHuds", kind: "bool" },
+            { sec: "Settings", key: "ShowZoomLayerHud", prop: "ShowZoomLayerHud", kind: "bool" },
+            { sec: "Settings", key: "ShowZoomChatHud", prop: "ShowZoomChatHud", kind: "bool" },
+            { sec: "Settings", key: "ShowZoomRecHud", prop: "ShowZoomRecHud", kind: "bool" },
             { sec: "Settings", key: "ShowRow2RecChatHud", prop: "ShowRow2RecChatHud", kind: "bool" },
             { sec: "Settings", key: "ShowRow3StudioSceneHud", prop: "ShowRow3StudioSceneHud", kind: "bool" },
             { sec: "Settings", key: "ShowSecondaryMicHud", prop: "ShowSecondaryMicHud", kind: "bool" },
@@ -2267,6 +2297,13 @@ class OverlayState {
     streamCongestion := 0.0
     streamSkippedFrames := 0
     streamPrevSkipped := 0
+    streamTotalFrames := 0
+    streamDurationMs := 0
+    streamBitrateKbps := 0.0
+    streamHealthState := "offline"
+    _streamPrevBytes := -1
+    _streamPrevTick := 0
+    _streamPrevDurationMs := -1
     streamReconnecting := false
     vcamActive := false
 
@@ -2345,12 +2382,17 @@ class OverlayState {
 
     MicGui := ""
     SecondaryMicGui := ""
+    ZoomRecGui := ""
     RecGui := ""
     ChatGui := ""
     StudioGui := ""
     SceneGui := ""
     StreamGui := ""
+    BitrateGui := ""
     VCamGui := ""
+    _streamPopoverGui := ""
+    _streamPopoverRefs := ""
+    _streamPopoverHook := ""
 
     isDraggingSecondaryHud := false
     secondaryIsAutoDodged := false
@@ -2362,6 +2404,8 @@ class OverlayState {
     baseWidth := 80
     baseHeight := 40
     hudGap := 6
+    zoomRowHeight := 30
+    zoomRecW := 92
     recHeight := 34
     recW := 40
     chatW := 34
@@ -2370,6 +2414,7 @@ class OverlayState {
     sceneW := 46
     row4Height := 26
     streamW := 40
+    bitrateW := 94
     vcamW := 34
     iconSize := 18
     textSize := 13
@@ -2425,7 +2470,19 @@ class OverlayState {
         vcamIconOff: UIConstants.ICON_VCAM_OFF,
         vcamOn: UIConstants.COLOR_VCAM_ON,
         vcamBorderOn: UIConstants.RgbHexToBgrInt(UIConstants.COLOR_VCAM_ON),
-        vcamIconOn: UIConstants.ICON_VCAM_ON
+        vcamIconOn: UIConstants.ICON_VCAM_ON,
+        bitrateOff: UIConstants.COLOR_BITRATE_OFF,
+        bitrateBorderOff: UIConstants.RgbHexToBgrInt(UIConstants.COLOR_BITRATE_OFF),
+        bitrateIconOff: UIConstants.ICON_BITRATE_OFF,
+        bitrateHealthy: UIConstants.COLOR_BITRATE_HEALTHY,
+        bitrateBorderHealthy: UIConstants.RgbHexToBgrInt(UIConstants.COLOR_BITRATE_HEALTHY),
+        bitrateIconHealthy: UIConstants.ICON_BITRATE_HEALTHY,
+        bitrateDegraded: UIConstants.COLOR_BITRATE_DEGRADED,
+        bitrateBorderDegraded: UIConstants.RgbHexToBgrInt(UIConstants.COLOR_BITRATE_DEGRADED),
+        bitrateIconDegraded: UIConstants.ICON_BITRATE_DEGRADED,
+        bitrateCritical: UIConstants.COLOR_BITRATE_CRITICAL,
+        bitrateBorderCritical: UIConstants.RgbHexToBgrInt(UIConstants.COLOR_BITRATE_CRITICAL),
+        bitrateIconCritical: UIConstants.ICON_BITRATE_CRITICAL
     }
 
     __New(cfg) {
@@ -2481,6 +2538,8 @@ class OverlayState {
                 stopped += 1
             }
         }
+        if (IsSet(CloseStreamDetailsPopover))
+            try CloseStreamDetailsPopover(this)
         return stopped
     }
 
@@ -2488,9 +2547,22 @@ class OverlayState {
         cLive := (IsObject(cfg) && cfg.HasOwnProp("CustomLiveHex")) ? cfg.CustomLiveHex : "107C10"
         cMuted := (IsObject(cfg) && cfg.HasOwnProp("CustomMutedHex")) ? cfg.CustomMutedHex : "C42B1C"
         this.colors := UIConstants.GetColorPalette(cfg.HasOwnProp("HudColorPreset") ? cfg.HudColorPreset : "Standard", cLive, cMuted)
+        this.colors.bitrateOff := UIConstants.COLOR_BITRATE_OFF
+        this.colors.bitrateBorderOff := UIConstants.RgbHexToBgrInt(UIConstants.COLOR_BITRATE_OFF)
+        this.colors.bitrateIconOff := UIConstants.ICON_BITRATE_OFF
+        this.colors.bitrateHealthy := UIConstants.COLOR_BITRATE_HEALTHY
+        this.colors.bitrateBorderHealthy := UIConstants.RgbHexToBgrInt(UIConstants.COLOR_BITRATE_HEALTHY)
+        this.colors.bitrateIconHealthy := UIConstants.ICON_BITRATE_HEALTHY
+        this.colors.bitrateDegraded := UIConstants.COLOR_BITRATE_DEGRADED
+        this.colors.bitrateBorderDegraded := UIConstants.RgbHexToBgrInt(UIConstants.COLOR_BITRATE_DEGRADED)
+        this.colors.bitrateIconDegraded := UIConstants.ICON_BITRATE_DEGRADED
+        this.colors.bitrateCritical := UIConstants.COLOR_BITRATE_CRITICAL
+        this.colors.bitrateBorderCritical := UIConstants.RgbHexToBgrInt(UIConstants.COLOR_BITRATE_CRITICAL)
+        this.colors.bitrateIconCritical := UIConstants.ICON_BITRATE_CRITICAL
         this.baseWidth := Round((cfg.ShowText ? UIConstants.BASE_WIDTH_TEXT : UIConstants.BASE_WIDTH_ICON) * cfg.IndicatorScale)
         this.baseHeight := Round(UIConstants.BASE_HEIGHT * cfg.IndicatorScale)
         this.hudGap := Max(UIConstants.MIN_HUD_GAP, Round(UIConstants.HUD_GAP * cfg.IndicatorScale))
+        this.zoomRowHeight := Round(UIConstants.ROW_ZOOM_HEIGHT * cfg.IndicatorScale)
         this.recHeight := Round(UIConstants.REC_HEIGHT * cfg.IndicatorScale)
         this.row3Height := Round(UIConstants.ROW3_HEIGHT * cfg.IndicatorScale)
         this.row4Height := Round(UIConstants.ROW4_HEIGHT * cfg.IndicatorScale)
@@ -2501,23 +2573,43 @@ class OverlayState {
         this.subTextSize := Max(1, Round(UIConstants.SUB_TEXT_SIZE * cfg.IndicatorScale))
         this.miniTextSize := Max(1, Round(UIConstants.MINI_TEXT_SIZE * cfg.IndicatorScale))
 
+        ; Layer 2: Dedicated Zoom layer (ChatGui + ZoomRecGui)
+        showZChat := (!IsObject(cfg) || !cfg.HasOwnProp("ShowZoomChatHud") || cfg.ShowZoomChatHud)
+        showZRec := (!IsObject(cfg) || !cfg.HasOwnProp("ShowZoomRecHud") || cfg.ShowZoomRecHud)
+        if (showZChat && !showZRec) {
+            this.chatW := this.baseWidth
+            this.zoomRecW := 0
+        } else if (!showZChat && showZRec) {
+            this.chatW := 0
+            this.zoomRecW := this.baseWidth
+        } else {
+            minChatW := Round((this.baseWidth - this.hudGap) * UIConstants.ZOOM_CHAT_WIDTH_RATIO)
+            this.chatW := minChatW
+            this.zoomRecW := Max(UIConstants.MIN_TEXT_WIDTH, this.baseWidth - this.hudGap - this.chatW)
+        }
+
+        ; Layer 3: OBS Recording + Virtual Camera (RecGui + VCamGui)
         minRecW := Round((this.baseWidth - this.hudGap) * UIConstants.REC_WIDTH_RATIO)
-        if (cfg.ShowText && (!cfg.HasOwnProp("ShowRecTimer") || cfg.ShowRecTimer) && this.recState != 0) {
+        vcIconW := Round(UIConstants.VCAM_ICON_W * cfg.IndicatorScale)
+        vcIconX := Round(UIConstants.VCAM_ICON_X * cfg.IndicatorScale)
+        vcGap := Round(UIConstants.LABEL_GAP_X * cfg.IndicatorScale)
+        minVCamW := cfg.ShowText ? (vcIconX + vcIconW + vcGap + Gdip.MeasureTextWidth("VCAM", "Segoe UI", this.subTextSize, 1) + vcIconX) : Round((this.baseWidth - this.hudGap) * (1.0 - UIConstants.REC_WIDTH_RATIO))
+        if (cfg.ShowText && (!cfg.HasOwnProp("ShowRecTimer") || cfg.ShowRecTimer) && (this.obsRecState != 0 || this.recState != 0)) {
             rIconW := Round(UIConstants.REC_ICON_W * cfg.IndicatorScale)
             rIconX := Round(UIConstants.REC_ICON_X * cfg.IndicatorScale)
             rGap := Round(UIConstants.LABEL_GAP_X * cfg.IndicatorScale)
-            rSampleTxt := GetRecLabelPrefix(cfg, this) ((this.recState == 2) ? "PAUSED " : "REC ") FormatElapsedShort(this.recElapsedSec)
+            obsSt := (this.obsRecState != 0) ? this.obsRecState : this.recState
+            obsSec := (this.obsRecState != 0) ? this.obsRecElapsedSec : this.recElapsedSec
+            rSampleTxt := ((obsSt == 2) ? "PAUSED " : "REC ") FormatElapsedShort(obsSec)
             reqRecW := rIconX + rIconW + rGap + Gdip.MeasureTextWidth(rSampleTxt, "Segoe UI", this.subTextSize, 1) + rIconX
-            cIconW := Round(UIConstants.CHAT_ICON_W * cfg.IndicatorScale)
-            cIconX := Round(UIConstants.CHAT_ICON_X * cfg.IndicatorScale)
-            minChatW := cIconX + cIconW + rGap + Gdip.MeasureTextWidth("CHAT", "Segoe UI", this.subTextSize, 1) + cIconX
-            maxRecW := Max(minRecW, this.baseWidth - this.hudGap - minChatW)
+            maxRecW := Max(minRecW, this.baseWidth - this.hudGap - minVCamW)
             this.recW := Min(maxRecW, Max(minRecW, reqRecW))
         } else {
-            this.recW := minRecW
+            this.recW := Min(Max(minRecW, 1), Max(1, this.baseWidth - this.hudGap - minVCamW))
         }
-        this.chatW := this.baseWidth - this.hudGap - this.recW
+        this.vcamW := Max(UIConstants.MIN_TEXT_WIDTH, this.baseWidth - this.hudGap - this.recW)
 
+        ; Layer 4: Studio + Scene (StudioGui + SceneGui)
         minStudioW := Round((this.baseWidth - this.hudGap) * UIConstants.STUDIO_WIDTH_RATIO)
         if (cfg.ShowText) {
             stIconW := Round(UIConstants.STUDIO_ICON_W * cfg.IndicatorScale)
@@ -2532,6 +2624,7 @@ class OverlayState {
 
         this.sceneW := Max(UIConstants.MIN_TEXT_WIDTH, this.baseWidth - this.hudGap - this.studioW)
 
+        ; Layer 5: Streaming + Live Bitrate (StreamGui + BitrateGui)
         minStreamW := Round((this.baseWidth - this.hudGap) * UIConstants.STREAM_WIDTH_RATIO)
         if (cfg.ShowText) {
             strmIconW := Round(UIConstants.STREAM_ICON_W * cfg.IndicatorScale)
@@ -2539,31 +2632,27 @@ class OverlayState {
             strmGap := Round(UIConstants.LABEL_GAP_X * cfg.IndicatorScale)
             strmSampleTxt := (this.streamState == 2) ? "WARN" : ((this.streamState == 1) ? "LIVE" : "OFF")
             reqStreamW := strmIconX + strmIconW + strmGap + Gdip.MeasureTextWidth(strmSampleTxt, "Segoe UI", this.subTextSize, 1) + strmIconX
-            vcIconW := Round(UIConstants.VCAM_ICON_W * cfg.IndicatorScale)
-            vcIconX := Round(UIConstants.VCAM_ICON_X * cfg.IndicatorScale)
-            minVCamW := vcIconX + vcIconW + strmGap + Gdip.MeasureTextWidth("VCAM", "Segoe UI", this.subTextSize, 1) + vcIconX
-            maxStreamW := Max(minStreamW, this.baseWidth - this.hudGap - minVCamW)
+            brIconW := Round(UIConstants.BITRATE_ICON_W * cfg.IndicatorScale)
+            brIconX := Round(UIConstants.BITRATE_ICON_X * cfg.IndicatorScale)
+            minBitrateW := brIconX + brIconW + strmGap + Gdip.MeasureTextWidth("8,888k", "Segoe UI", this.subTextSize, 1) + brIconX
+            maxStreamW := Max(minStreamW, this.baseWidth - this.hudGap - minBitrateW)
             this.streamW := Min(maxStreamW, Max(minStreamW, reqStreamW))
         } else {
             this.streamW := minStreamW
         }
-        this.vcamW := Max(UIConstants.MIN_TEXT_WIDTH, this.baseWidth - this.hudGap - this.streamW)
+        this.bitrateW := Max(UIConstants.MIN_TEXT_WIDTH, this.baseWidth - this.hudGap - this.streamW)
 
-        extraRow2 := (cfg.ShowExtraHuds && (cfg.EnableWS || cfg.EnableZoom))
-        extraRow3 := (cfg.ShowExtraHuds && cfg.EnableWS)
-        extraRow4 := (extraRow3 && (!cfg.HasOwnProp("ShowStreamHud") || cfg.ShowStreamHud))
+        extraZoom := (cfg.ShowExtraHuds && cfg.EnableZoom && (!cfg.HasOwnProp("ShowZoomLayerHud") || cfg.ShowZoomLayerHud) && (showZChat || showZRec))
+        extraRow2 := (cfg.ShowExtraHuds && cfg.EnableWS && cfg.ShowRow2RecChatHud)
+        extraRow3 := (cfg.ShowExtraHuds && cfg.EnableWS && cfg.ShowRow3StudioSceneHud)
+        extraRow4 := (cfg.ShowExtraHuds && cfg.EnableWS && (!cfg.HasOwnProp("ShowStreamHud") || cfg.ShowStreamHud))
         if (IsSet(GetHudTierFlags)) {
             tierFlags := GetHudTierFlags(cfg)
+            extraZoom := tierFlags.HasOwnProp("rowZoom") ? tierFlags.rowZoom : extraZoom
             extraRow2 := tierFlags.row2, extraRow3 := tierFlags.row3, extraRow4 := tierFlags.row4
         }
         maxRowW := this.baseWidth
-        if (extraRow2)
-            maxRowW := Max(maxRowW, this.recW + this.hudGap + this.chatW)
-        if (extraRow3)
-            maxRowW := Max(maxRowW, this.studioW + this.hudGap + this.sceneW)
-        if (extraRow4)
-            maxRowW := Max(maxRowW, this.streamW + this.hudGap + this.vcamW)
-        extraTopPad := (extraRow2 ? (this.recHeight + this.hudGap) : 0) + (extraRow3 ? (this.row3Height + this.hudGap) : 0) + (extraRow4 ? (this.row4Height + this.hudGap) : 0)
+        extraTopPad := (extraZoom ? (this.zoomRowHeight + this.hudGap) : 0) + (extraRow2 ? (this.recHeight + this.hudGap) : 0) + (extraRow3 ? (this.row3Height + this.hudGap) : 0) + (extraRow4 ? (this.row4Height + this.hudGap) : 0)
 
         rawX := cfg.savedX
         rawY := cfg.savedY

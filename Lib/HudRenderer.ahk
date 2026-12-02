@@ -278,6 +278,8 @@ ApplyChatAppearance(cfg, state) {
         return false
 
     pos := ComputeHudLayout(state, state.savedX, state.savedY)
+    if (pos.chatW <= 0)
+        return false
     hasUnread := (state.unreadChatCount > 0)
     bg := hasUnread ? state.colors.chatAlert : state.colors.chatClear
     brd := hasUnread ? state.colors.chatBorderAlert : state.colors.chatBorderClear
@@ -288,10 +290,10 @@ ApplyChatAppearance(cfg, state) {
         cIconW := Round(UIConstants.CHAT_ICON_W * cfg.IndicatorScale)
         cIconX := Round(UIConstants.CHAT_ICON_X * cfg.IndicatorScale)
         cTextX := cIconX + cIconW + Round(UIConstants.LABEL_GAP_X * cfg.IndicatorScale)
-        cTextW := Max(UIConstants.MIN_TEXT_WIDTH, state.chatW - cTextX - cIconX)
+        cTextW := Max(UIConstants.MIN_TEXT_WIDTH, pos.chatW - cTextX - cIconX)
         lbl := hasUnread ? (state.unreadChatCount " NEW") : "CHAT"
         iconCfg := {text: Chr(0xE8BD), font: state.IconFont, size: state.subIconSize, color: contentArgb, x: cIconX, w: cIconW}
-        labelCfg := {text: lbl, size: state.subTextSize, bold: true, color: contentArgb, x: cTextX, w: cTextW, align: 0}
+        labelCfg := {text: lbl, size: state.subTextSize, bold: true, color: contentArgb, x: cTextX, w: cTextW, align: 0, autoFit: true}
     } else if (hasUnread) {
         iconCfg := ""
         labelCfg := {text: String(state.unreadChatCount), size: state.subTextSize, bold: true, color: contentArgb, x: 0, w: pos.chatW, align: 1}
@@ -301,6 +303,46 @@ ApplyChatAppearance(cfg, state) {
     }
 
     return Gdip.RenderPill(state.ChatGui.Hwnd, pos.chatX, pos.chatY, pos.chatW, pos.chatH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.chatH), iconCfg, labelCfg)
+}
+
+ApplyZoomRecAppearance(cfg, state) {
+    if (!IsObject(state) || !state.HasOwnProp("ZoomRecGui") || !IsGuiValid(state.ZoomRecGui))
+        return false
+
+    pos := ComputeHudLayout(state, state.savedX, state.savedY)
+    if (pos.zoomRecW <= 0)
+        return false
+    confSt := state.HasOwnProp("confRecState") ? Integer(state.confRecState) : 0
+    confSec := state.HasOwnProp("confRecElapsedSec") ? Integer(state.confRecElapsedSec) : 0
+    showTimer := (!cfg.HasOwnProp("ShowRecTimer") || cfg.ShowRecTimer)
+    if (confSt == 1) {
+        bg := state.colors.recActive, brd := state.colors.recBorderActive, ic := cfg.MonoIcon ? state.colors.recIconActive : "FFFFFF"
+        glyph := Chr(0xE7C8)
+        lbl := showTimer ? ("Z-REC " FormatElapsedShort(confSec)) : "Z-REC"
+    } else if (confSt == 2) {
+        bg := state.colors.recPaused, brd := state.colors.recBorderPaused, ic := cfg.MonoIcon ? state.colors.recIconPaused : "FFFFFF"
+        glyph := Chr(0xE769)
+        lbl := showTimer ? ("Z-PAUSE " FormatElapsedShort(confSec)) : "Z-PAUSE"
+    } else {
+        bg := state.colors.recOff, brd := state.colors.recBorderOff, ic := cfg.MonoIcon ? state.colors.recIconOff : "D1D5DB"
+        glyph := Chr(0xE714), lbl := "ZOOM"
+    }
+    contentArgb := Gdip.HexToArgb(ic)
+
+    if (cfg.ShowText) {
+        zIconW := Round(UIConstants.ZOOMREC_ICON_W * cfg.IndicatorScale)
+        zIconX := Round(UIConstants.ZOOMREC_ICON_X * cfg.IndicatorScale)
+        zGap := Round(UIConstants.LABEL_GAP_X * cfg.IndicatorScale)
+        zTextX := zIconX + zIconW + zGap
+        zTextW := Max(UIConstants.MIN_TEXT_WIDTH, pos.zoomRecW - zTextX - zIconX)
+        iconCfg := {text: glyph, font: state.IconFont, size: state.subIconSize, color: contentArgb, x: zIconX, w: zIconW}
+        labelCfg := {text: lbl, size: state.subTextSize, bold: true, color: contentArgb, x: zTextX, w: zTextW, align: 0, autoFit: true}
+    } else {
+        iconCfg := {text: glyph, font: state.IconFont, size: state.subIconSize, color: contentArgb, x: 0, w: pos.zoomRecW}
+        labelCfg := ""
+    }
+
+    return Gdip.RenderPill(state.ZoomRecGui.Hwnd, pos.zoomRecX, pos.zoomRecY, pos.zoomRecW, pos.zoomRecH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.zoomRecH), iconCfg, labelCfg)
 }
 
 SyncStudioState(cfg, state, isEnabled) {
@@ -376,17 +418,40 @@ _EmitWatchdogAlert(cfg, state, diagCat, diagEvt, diagDetail, timelineMsg, banner
 
 _GetHudGuiPropNames(includeSecondary := true) {
     return includeSecondary
-        ? ["MicGui", "SecondaryMicGui", "RecGui", "ChatGui", "StudioGui", "SceneGui", "StreamGui", "VCamGui"]
-        : ["MicGui", "RecGui", "ChatGui", "StudioGui", "SceneGui", "StreamGui", "VCamGui"]
+        ? ["MicGui", "SecondaryMicGui", "ChatGui", "ZoomRecGui", "RecGui", "VCamGui", "StudioGui", "SceneGui", "StreamGui", "BitrateGui"]
+        : ["MicGui", "ChatGui", "ZoomRecGui", "RecGui", "VCamGui", "StudioGui", "SceneGui", "StreamGui", "BitrateGui"]
 }
 
-SyncStreamState(cfg, state, newState, congestion := 0.0, skippedFrames := -1, reconnecting := false) {
-    prevState := state.streamState
+_FormatBitratePillLabel(kbps, healthState := "healthy", isReconn := false) {
+    if (healthState = "offline")
+        return "-- kbps"
+    if (isReconn)
+        return "RECONN"
+    kInt := Max(0, Integer(Round(Float(kbps))))
+    if (kInt >= 1000)
+        return Format("{},{:03} kbps", kInt // 1000, Mod(kInt, 1000))
+    return kInt " kbps"
+}
+
+SyncStreamState(cfg, state, newState, congestion := 0.0, skippedFrames := -1, reconnecting := false, outputBytes := -1, outputDurationMs := -1, totalFrames := -1, nowTick := "") {
+    prevState := state.HasOwnProp("streamState") ? state.streamState : 0
+    prevHealth := state.HasOwnProp("streamHealthState") ? state.streamHealthState : "offline"
+    prevKbps := state.HasOwnProp("streamBitrateKbps") ? Float(state.streamBitrateKbps) : 0.0
+    if (nowTick = "")
+        nowTick := A_TickCount
+
     if (newState == 0) {
         effectiveState := 0
         state.streamCongestion := 0.0
         state.streamSkippedFrames := 0
         state.streamPrevSkipped := 0
+        state.streamTotalFrames := 0
+        state.streamDurationMs := 0
+        state.streamBitrateKbps := 0.0
+        state.streamHealthState := "offline"
+        state._streamPrevBytes := -1
+        state._streamPrevTick := 0
+        state._streamPrevDurationMs := -1
         state.streamReconnecting := false
     } else {
         state.streamCongestion := Max(0.0, Float(congestion))
@@ -395,12 +460,58 @@ SyncStreamState(cfg, state, newState, congestion := 0.0, skippedFrames := -1, re
             state.streamSkippedFrames := Integer(skippedFrames)
             state.streamPrevSkipped := Integer(skippedFrames)
         }
+        if (totalFrames >= 0)
+            state.streamTotalFrames := Integer(totalFrames)
+        if (outputDurationMs >= 0)
+            state.streamDurationMs := Integer(outputDurationMs)
         state.streamReconnecting := !!reconnecting
-        isWarn := (newState == 2) || state.streamReconnecting || (state.streamCongestion >= UIConstants.STREAM_CONGESTION_WARN) || (deltaSkip > 0)
+
+        ; Reset byte delta baseline on fresh stream start or reconnect recovery
+        if (prevState == 0 || state.streamReconnecting) {
+            if (state.streamReconnecting)
+                state.streamBitrateKbps := 0.0
+            state._streamPrevBytes := (outputBytes >= 0) ? Integer(outputBytes) : -1
+            state._streamPrevTick := nowTick
+            state._streamPrevDurationMs := Integer(outputDurationMs)
+        } else if (outputBytes >= 0) {
+            prevB := state.HasOwnProp("_streamPrevBytes") ? Integer(state._streamPrevBytes) : -1
+            prevT := state.HasOwnProp("_streamPrevTick") ? Integer(state._streamPrevTick) : 0
+            prevDur := state.HasOwnProp("_streamPrevDurationMs") ? Integer(state._streamPrevDurationMs) : -1
+            dtMs := (outputDurationMs >= 0 && prevDur >= 0 && outputDurationMs > prevDur)
+                ? (outputDurationMs - prevDur)
+                : (prevT > 0 ? (nowTick - prevT) : 0)
+            if (prevB >= 0 && outputBytes >= prevB && dtMs >= 200) {
+                bytesDelta := outputBytes - prevB
+                rawKbps := (Float(bytesDelta) * 8.0) / Float(dtMs)
+                state.streamBitrateKbps := (prevKbps > 0.0) ? ((0.35 * rawKbps) + (0.65 * prevKbps)) : rawKbps
+            } else if (prevB > outputBytes) {
+                ; Counter restarted
+                state.streamBitrateKbps := 0.0
+            }
+            state._streamPrevBytes := Integer(outputBytes)
+            state._streamPrevTick := nowTick
+            state._streamPrevDurationMs := Integer(outputDurationMs)
+        }
+
+        totF := state.HasOwnProp("streamTotalFrames") ? Integer(state.streamTotalFrames) : 0
+        skpF := state.HasOwnProp("streamSkippedFrames") ? Integer(state.streamSkippedFrames) : 0
+        durM := state.HasOwnProp("streamDurationMs") ? Integer(state.streamDurationMs) : 0
+        curK := state.HasOwnProp("streamBitrateKbps") ? Float(state.streamBitrateKbps) : 0.0
+        skipPct := (totF > 0) ? ((Float(skpF) * 100.0) / Float(totF)) : 0.0
+
+        isCrit := state.streamReconnecting
+            || (state.streamCongestion >= 0.7)
+            || (skipPct >= 5.0)
+            || (durM >= 5000 && curK <= 0.0 && outputBytes >= 0)
+        isDegr := !isCrit && (state.streamCongestion >= UIConstants.STREAM_CONGESTION_WARN || deltaSkip > 0 || skipPct >= 1.0)
+        state.streamHealthState := isCrit ? "critical" : (isDegr ? "degraded" : "healthy")
+        isWarn := (newState == 2) || isCrit || isDegr
         effectiveState := isWarn ? 2 : 1
     }
 
     stateChanged := (prevState != effectiveState)
+    healthChanged := (prevHealth != state.streamHealthState)
+    kbpsChanged := (Round(prevKbps) != Round(state.streamBitrateKbps))
     state.streamState := effectiveState
     if (state.HasOwnProp("streamTimerFn") && state.streamTimerFn) {
         if (effectiveState != 0 && cfg.EnableWS && state.obsConnected)
@@ -408,27 +519,32 @@ SyncStreamState(cfg, state, newState, congestion := 0.0, skippedFrames := -1, re
         else
             SetTimer(state.streamTimerFn, 0)
     }
+    if (effectiveState == 0 && state.HasOwnProp("obsConnected") && !state.obsConnected)
+        CloseStreamDetailsPopover(state)
 
     prevWarn := (prevState == 2)
     currWarn := (effectiveState == 2)
     state.streamDropWarn := currWarn
-    if (prevWarn != currWarn) {
+    if (prevWarn != currWarn || healthChanged || stateChanged) {
         _NotifyHostTelemetryChanged(cfg, state, true)
-        if (cfg.HasOwnProp("HudVisibilityMode") && (cfg.HudVisibilityMode = "MutedOrAlert" || cfg.HudVisibilityMode = "CornerTallyDot") && IsSet(UpdateHudVisibility))
+        if (prevWarn != currWarn && cfg.HasOwnProp("HudVisibilityMode") && (cfg.HudVisibilityMode = "MutedOrAlert" || cfg.HudVisibilityMode = "CornerTallyDot") && IsSet(UpdateHudVisibility))
             try UpdateHudVisibility(cfg, state)
     }
 
-    if (stateChanged) {
+    if (stateChanged || healthChanged || kbpsChanged) {
         oldW := state.streamW
-        state.ComputeDimensions(cfg)
+        if (stateChanged)
+            state.ComputeDimensions(cfg)
         if (!IsHudSuppressed(cfg) && cfg.ShowExtraHuds && cfg.EnableWS && (!cfg.HasOwnProp("ShowStreamHud") || cfg.ShowStreamHud)) {
             if (state.streamW != oldW && !state.isDraggingHud) {
                 UpdateHudLayout(state, state.savedX, state.savedY)
-                ApplyVCamAppearance(cfg, state)
             }
-            ApplyStreamAppearance(cfg, state)
+            if (stateChanged)
+                ApplyStreamAppearance(cfg, state)
+            ApplyBitrateAppearance(cfg, state)
         }
     }
+    UpdateStreamDetailsPopover(cfg, state)
 }
 
 ApplyStreamAppearance(cfg, state) {
@@ -464,11 +580,49 @@ ApplyStreamAppearance(cfg, state) {
     return Gdip.RenderPill(state.StreamGui.Hwnd, pos.streamX, pos.streamY, pos.streamW, pos.streamH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.streamH), iconCfg, labelCfg)
 }
 
+ApplyBitrateAppearance(cfg, state) {
+    if (!IsObject(state) || !state.HasOwnProp("BitrateGui") || !IsGuiValid(state.BitrateGui))
+        return false
+
+    pos := ComputeHudLayout(state, state.savedX, state.savedY)
+    hState := state.HasOwnProp("streamHealthState") ? state.streamHealthState : "offline"
+    reconn := state.HasOwnProp("streamReconnecting") && state.streamReconnecting
+    kbps := state.HasOwnProp("streamBitrateKbps") ? Float(state.streamBitrateKbps) : 0.0
+
+    if (hState = "critical") {
+        bg := state.colors.bitrateCritical, brd := state.colors.bitrateBorderCritical, ic := cfg.MonoIcon ? state.colors.bitrateIconCritical : "FFFFFF"
+    } else if (hState = "degraded") {
+        bg := state.colors.bitrateDegraded, brd := state.colors.bitrateBorderDegraded, ic := cfg.MonoIcon ? state.colors.bitrateIconDegraded : "FFFFFF"
+    } else if (hState = "healthy") {
+        bg := state.colors.bitrateHealthy, brd := state.colors.bitrateBorderHealthy, ic := cfg.MonoIcon ? state.colors.bitrateIconHealthy : "FFFFFF"
+    } else {
+        bg := state.colors.bitrateOff, brd := state.colors.bitrateBorderOff, ic := cfg.MonoIcon ? state.colors.bitrateIconOff : "D1D5DB"
+    }
+    contentArgb := Gdip.HexToArgb(ic)
+
+    if (cfg.ShowText) {
+        bIconW := Round(UIConstants.BITRATE_ICON_W * cfg.IndicatorScale)
+        bIconX := Round(UIConstants.BITRATE_ICON_X * cfg.IndicatorScale)
+        bGap := Round(UIConstants.LABEL_GAP_X * cfg.IndicatorScale)
+        bTextX := bIconX + bIconW + bGap
+        bTextW := Max(UIConstants.MIN_TEXT_WIDTH, pos.bitrateW - bTextX - bIconX)
+        lbl := _FormatBitratePillLabel(kbps, hState, reconn)
+        iconCfg := {text: Chr(0xE9D9), font: state.IconFont, size: Max(1, Round(state.subIconSize * 0.92)), color: contentArgb, x: bIconX, w: bIconW}
+        labelCfg := {text: lbl, size: state.subTextSize, bold: true, color: contentArgb, x: bTextX, w: bTextW, align: 0, autoFit: true}
+    } else {
+        shortLbl := (hState = "offline") ? "--" : (reconn ? "!" : (Round(kbps / 1000.0, 1) "M"))
+        iconCfg := ""
+        labelCfg := {text: shortLbl, size: Max(1, Round(state.subTextSize * 0.95)), bold: true, color: contentArgb, x: 0, w: pos.bitrateW, align: 1, autoFit: true}
+    }
+
+    return Gdip.RenderPill(state.BitrateGui.Hwnd, pos.bitrateX, pos.bitrateY, pos.bitrateW, pos.bitrateH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.bitrateH), iconCfg, labelCfg)
+}
+
 SyncVCamState(cfg, state, isActive) {
     active := !!isActive
     if (state.vcamActive != active) {
         state.vcamActive := active
-        if (!IsHudSuppressed(cfg) && cfg.ShowExtraHuds && cfg.EnableWS && (!cfg.HasOwnProp("ShowStreamHud") || cfg.ShowStreamHud))
+        if (!IsHudSuppressed(cfg) && cfg.ShowExtraHuds && cfg.EnableWS && (!cfg.HasOwnProp("ShowRow2RecChatHud") || cfg.ShowRow2RecChatHud))
             ApplyVCamAppearance(cfg, state)
     }
 }
@@ -503,12 +657,14 @@ ApplyVCamAppearance(cfg, state) {
 
 RenderAllHudPills(cfg, state) {
     ApplyMicAppearance(cfg, state)
-    ApplyRecAppearance(cfg, state)
     ApplyChatAppearance(cfg, state)
+    ApplyZoomRecAppearance(cfg, state)
+    ApplyRecAppearance(cfg, state)
+    ApplyVCamAppearance(cfg, state)
     ApplyStudioAppearance(cfg, state)
     ApplySceneAppearance(cfg, state)
     ApplyStreamAppearance(cfg, state)
-    ApplyVCamAppearance(cfg, state)
+    ApplyBitrateAppearance(cfg, state)
 }
 
 SyncSceneState(cfg, state, sceneName) {
@@ -826,10 +982,14 @@ SyncRecState(cfg, state, newState, initialDurationMs := -1, source := "obs") {
         oldW := state.HasOwnProp("recW") ? state.recW : 0
         if (state.HasMethod("ComputeDimensions"))
             state.ComputeDimensions(cfg)
+        if (IsObject(state.HasOwnProp("_zoomTimerUpdate")) || true) {
+            if (!IsHudSuppressed(cfg) && cfg.ShowExtraHuds && state.HasOwnProp("ZoomRecGui") && IsGuiValid(state.ZoomRecGui))
+                ApplyZoomRecAppearance(cfg, state)
+        }
         if (!IsHudSuppressed(cfg) && cfg.ShowExtraHuds && state.HasOwnProp("RecGui") && IsGuiValid(state.RecGui)) {
             if (state.HasOwnProp("recW") && state.recW != oldW && (!state.HasOwnProp("isDraggingHud") || !state.isDraggingHud)) {
                 UpdateHudLayout(state, state.savedX, state.savedY)
-                ApplyChatAppearance(cfg, state)
+                ApplyVCamAppearance(cfg, state)
             }
             ApplyRecAppearance(cfg, state)
         }
@@ -841,17 +1001,17 @@ ApplyRecAppearance(cfg, state) {
         return false
 
     pos := ComputeHudLayout(state, state.savedX, state.savedY)
-    showTimer := (!cfg.HasOwnProp("ShowRecTimer") || cfg.ShowRecTimer) && state.HasOwnProp("recElapsedSec")
-    if (state.recState == 1) {
+    showTimer := (!cfg.HasOwnProp("ShowRecTimer") || cfg.ShowRecTimer) && state.HasOwnProp("obsRecElapsedSec")
+    obsSt := state.HasOwnProp("obsRecState") ? state.obsRecState : state.recState
+    obsSec := state.HasOwnProp("obsRecElapsedSec") ? state.obsRecElapsedSec : state.recElapsedSec
+    if (obsSt == 1) {
         bg := state.colors.recActive, brd := state.colors.recBorderActive, ic := cfg.MonoIcon ? state.colors.recIconActive : "FFFFFF"
         glyph := Chr(0xE7C8)
-        recPfx := GetRecLabelPrefix(cfg, state)
-        lbl := showTimer ? (recPfx "REC " FormatElapsedShort(state.recElapsedSec)) : (recPfx "REC")
-    } else if (state.recState == 2) {
+        lbl := showTimer ? ("REC " FormatElapsedShort(obsSec)) : "REC"
+    } else if (obsSt == 2) {
         bg := state.colors.recPaused, brd := state.colors.recBorderPaused, ic := cfg.MonoIcon ? state.colors.recIconPaused : "FFFFFF"
         glyph := Chr(0xE769)
-        recPfx := GetRecLabelPrefix(cfg, state)
-        lbl := showTimer ? (recPfx "PAUSED " FormatElapsedShort(state.recElapsedSec)) : (recPfx "PAUSED")
+        lbl := showTimer ? ("PAUSED " FormatElapsedShort(obsSec)) : "PAUSED"
     } else {
         bg := state.colors.recOff, brd := state.colors.recBorderOff, ic := cfg.MonoIcon ? state.colors.recIconOff : "D1D5DB"
         glyph := Chr(0xE71A), lbl := "NOT REC"
@@ -2178,20 +2338,30 @@ GetHudGuiList(state, includeSecondary := true) {
 }
 
 GetHudTierFlags(cfg) {
-    ; Which extra HUD tiers (Row2 REC/CHAT, Row3 STUDIO/SCENE, Row4 STREAM/VCAM) are enabled.
-    ; Without a cfg object every tier is assumed enabled (legacy layout).
+    ; 5-Layer HUD flags:
+    ;   Layer 1: MicGui
+    ;   Layer 2 (rowZoom): ChatGui + ZoomRecGui (Zoom/Conferencing dedicated tier)
+    ;   Layer 3 (row2 / rowObsRec): RecGui + VCamGui (OBS Recording + Virtual Camera)
+    ;   Layer 4 (row3 / rowStudioScene): StudioGui + SceneGui
+    ;   Layer 5 (row4 / rowStream): StreamGui + BitrateGui
     if (!IsObject(cfg))
-        return { row2: true, row3: true, row4: true }
+        return { rowZoom: true, row2: true, row3: true, row4: true, showZoomChat: true, showZoomRec: true }
     showExtra := cfg.HasOwnProp("ShowExtraHuds") ? !!cfg.ShowExtraHuds : true
+    zFlag := (!cfg.HasOwnProp("ShowZoomLayerHud") || cfg.ShowZoomLayerHud)
+    zChat := (!cfg.HasOwnProp("ShowZoomChatHud") || cfg.ShowZoomChatHud)
+    zRec := (!cfg.HasOwnProp("ShowZoomRecHud") || cfg.ShowZoomRecHud)
     r2Flag := (!cfg.HasOwnProp("ShowRow2RecChatHud") || cfg.ShowRow2RecChatHud)
     r3Flag := (!cfg.HasOwnProp("ShowRow3StudioSceneHud") || cfg.ShowRow3StudioSceneHud)
     strmFlag := (!cfg.HasOwnProp("ShowStreamHud") || cfg.ShowStreamHud)
     enableWS := cfg.HasOwnProp("EnableWS") ? !!cfg.EnableWS : true
     enableZoom := cfg.HasOwnProp("EnableZoom") ? !!cfg.EnableZoom : false
     return {
-        row2: !!(showExtra && (enableWS || enableZoom) && r2Flag),
+        rowZoom: !!(showExtra && enableZoom && zFlag && (zChat || zRec)),
+        row2: !!(showExtra && enableWS && r2Flag),
         row3: !!(showExtra && enableWS && r3Flag),
-        row4: !!(showExtra && enableWS && strmFlag)
+        row4: !!(showExtra && enableWS && strmFlag),
+        showZoomChat: zChat,
+        showZoomRec: zRec
     }
 }
 
@@ -2199,7 +2369,8 @@ GetHudStackBounds(cfg, state) {
     extraTopPad := 0
     if (IsObject(cfg) && (cfg is Config)) {
         t := GetHudTierFlags(cfg)
-        extraTopPad := (t.row2 ? (state.recHeight + state.hudGap) : 0) + (t.row3 ? (state.row3Height + state.hudGap) : 0) + (t.row4 ? (state.row4Height + state.hudGap) : 0)
+        zoomH := state.HasOwnProp("zoomRowHeight") ? state.zoomRowHeight : 30
+        extraTopPad := (t.rowZoom ? (zoomH + state.hudGap) : 0) + (t.row2 ? (state.recHeight + state.hudGap) : 0) + (t.row3 ? (state.row3Height + state.hudGap) : 0) + (t.row4 ? (state.row4Height + state.hudGap) : 0)
     }
     return {
         left: state.savedX,
@@ -2496,8 +2667,25 @@ ComputeHudLayout(state, anchorX, anchorY, cfg := "") {
     scnW := state.HasProp("sceneW") ? state.sceneW : 46
     strmW := state.HasProp("streamW") ? state.streamW : 40
     vcW := state.HasProp("vcamW") ? state.vcamW : 34
-    ; Gapless stacking: only enabled tiers consume vertical space above Tier 1 (MicGui).
+    zoomH := state.HasOwnProp("zoomRowHeight") ? state.zoomRowHeight : 30
+    recH := state.HasOwnProp("recHeight") ? state.recHeight : 34
+    gap := state.HasOwnProp("hudGap") ? state.hudGap : 6
+    r3H := state.HasOwnProp("row3Height") ? state.row3Height : 30
+    r4H := state.HasOwnProp("row4Height") ? state.row4Height : 26
+    chatW := state.HasOwnProp("chatW") ? state.chatW : 70
+    zRecW := state.HasOwnProp("zoomRecW") ? state.zoomRecW : 92
+    recW := state.HasOwnProp("recW") ? state.recW : 40
+    vcW := state.HasOwnProp("vcamW") ? state.vcamW : 34
+    stuW := state.HasOwnProp("studioW") ? state.studioW : 28
+    scnW := state.HasOwnProp("sceneW") ? state.sceneW : 46
+    strmW := state.HasOwnProp("streamW") ? state.streamW : 40
+    brW := state.HasOwnProp("bitrateW") ? state.bitrateW : Max(8, state.baseWidth - gap - strmW)
+
+    ; Gapless 5-layer stacking bottom->top: L1 Mic -> L2 Zoom -> L3 OBS Rec+VCam -> L4 Studio+Scene -> L5 Stream+Bitrate
     cursorY := anchorY
+    zoomY := cursorY - zoomH - gap
+    if (tiers.HasOwnProp("rowZoom") && tiers.rowZoom)
+        cursorY := zoomY
     recY := cursorY - recH - gap
     if (tiers.row2)
         cursorY := recY
@@ -2505,19 +2693,30 @@ ComputeHudLayout(state, anchorX, anchorY, cfg := "") {
     if (tiers.row3)
         cursorY := row3Y
     row4Y := cursorY - r4H - gap
+
+    chatX := anchorX
+    zRecX := (chatW > 0) ? (anchorX + chatW + gap) : anchorX
     return {
         micX: anchorX,
         micY: anchorY,
         micW: state.baseWidth,
         micH: state.baseHeight,
+        chatX: chatX,
+        chatY: zoomY,
+        chatW: chatW,
+        chatH: zoomH,
+        zoomRecX: zRecX,
+        zoomRecY: zoomY,
+        zoomRecW: zRecW,
+        zoomRecH: zoomH,
         recX: anchorX,
         recY: recY,
         recW: recW,
         recH: recH,
-        chatX: anchorX + recW + gap,
-        chatY: recY,
-        chatW: chatW,
-        chatH: recH,
+        vcamX: anchorX + recW + gap,
+        vcamY: recY,
+        vcamW: vcW,
+        vcamH: recH,
         studioX: anchorX,
         studioY: row3Y,
         studioW: stuW,
@@ -2530,10 +2729,10 @@ ComputeHudLayout(state, anchorX, anchorY, cfg := "") {
         streamY: row4Y,
         streamW: strmW,
         streamH: r4H,
-        vcamX: anchorX + strmW + gap,
-        vcamY: row4Y,
-        vcamW: vcW,
-        vcamH: r4H
+        bitrateX: anchorX + strmW + gap,
+        bitrateY: row4Y,
+        bitrateW: brW,
+        bitrateH: r4H
     }
 }
 
@@ -2548,18 +2747,22 @@ UpdateHudLayout(state, anchorX := "", anchorY := "", skipHwnd := 0) {
     pos := ComputeHudLayout(state, anchorX, anchorY)
     if (IsObject(state.MicGui) && state.MicGui.Hwnd != skipHwnd)
         state.MicGui.Move(pos.micX, pos.micY, pos.micW, pos.micH)
+    if (IsObject(state.ChatGui) && state.ChatGui.Hwnd != skipHwnd && pos.chatW > 0)
+        state.ChatGui.Move(pos.chatX, pos.chatY, pos.chatW, pos.chatH)
+    if (state.HasOwnProp("ZoomRecGui") && IsObject(state.ZoomRecGui) && state.ZoomRecGui.Hwnd != skipHwnd && pos.zoomRecW > 0)
+        state.ZoomRecGui.Move(pos.zoomRecX, pos.zoomRecY, pos.zoomRecW, pos.zoomRecH)
     if (IsObject(state.RecGui) && state.RecGui.Hwnd != skipHwnd)
         state.RecGui.Move(pos.recX, pos.recY, pos.recW, pos.recH)
-    if (IsObject(state.ChatGui) && state.ChatGui.Hwnd != skipHwnd)
-        state.ChatGui.Move(pos.chatX, pos.chatY, pos.chatW, pos.chatH)
+    if (IsObject(state.VCamGui) && state.VCamGui.Hwnd != skipHwnd)
+        state.VCamGui.Move(pos.vcamX, pos.vcamY, pos.vcamW, pos.vcamH)
     if (IsObject(state.StudioGui) && state.StudioGui.Hwnd != skipHwnd)
         state.StudioGui.Move(pos.studioX, pos.studioY, pos.studioW, pos.studioH)
     if (IsObject(state.SceneGui) && state.SceneGui.Hwnd != skipHwnd)
         state.SceneGui.Move(pos.sceneX, pos.sceneY, pos.sceneW, pos.sceneH)
     if (IsObject(state.StreamGui) && state.StreamGui.Hwnd != skipHwnd)
         state.StreamGui.Move(pos.streamX, pos.streamY, pos.streamW, pos.streamH)
-    if (IsObject(state.VCamGui) && state.VCamGui.Hwnd != skipHwnd)
-        state.VCamGui.Move(pos.vcamX, pos.vcamY, pos.vcamW, pos.vcamH)
+    if (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && state.BitrateGui.Hwnd != skipHwnd)
+        state.BitrateGui.Move(pos.bitrateX, pos.bitrateY, pos.bitrateW, pos.bitrateH)
 }
 
 _SyncSecondaryHudVisibility(cfg, state) {
@@ -2580,22 +2783,13 @@ _SyncSecondaryHudVisibility(cfg, state) {
 UpdateHudVisibility(cfg, state) {
     state.animSeq += 1
     if (IsHudSuppressed(cfg) || ShouldHideForMutedOrAlertMode(cfg, state)) {
+        CloseStreamDetailsPopover(state)
         if (state.HasOwnProp("sceneMarqueeTimerFn") && state.sceneMarqueeTimerFn)
             SetTimer(state.sceneMarqueeTimerFn, 0)
-        if IsObject(state.MicGui)
-            state.MicGui.Hide()
-        if IsObject(state.RecGui)
-            state.RecGui.Hide()
-        if IsObject(state.ChatGui)
-            state.ChatGui.Hide()
-        if IsObject(state.StudioGui)
-            state.StudioGui.Hide()
-        if IsObject(state.SceneGui)
-            state.SceneGui.Hide()
-        if IsObject(state.StreamGui)
-            state.StreamGui.Hide()
-        if IsObject(state.VCamGui)
-            state.VCamGui.Hide()
+        for g in GetHudGuiList(state, false) {
+            if (IsObject(state.MicGui) || true)
+                try g.Hide()
+        }
         _SyncSecondaryHudVisibility(cfg, state)
         ApplyHudClickThroughStyle(cfg, state)
         UpdateVoiceMeterTimer(cfg, state)
@@ -2620,14 +2814,36 @@ UpdateHudVisibility(cfg, state) {
     UpdateVoiceMeterTimer(cfg, state)
 
     tiers := GetHudTierFlags(cfg)
+    if (tiers.HasOwnProp("rowZoom") && tiers.rowZoom && !tallyDotMode) {
+        if (pos.chatW > 0 && IsObject(state.ChatGui)) {
+            ApplyChatAppearance(cfg, state)
+            state.ChatGui.Show(Format("NoActivate x{} y{} w{} h{}", pos.chatX, pos.chatY, pos.chatW, pos.chatH))
+        } else if (IsObject(state.ChatGui)) {
+            state.ChatGui.Hide()
+        }
+        if (pos.zoomRecW > 0 && state.HasOwnProp("ZoomRecGui") && IsObject(state.ZoomRecGui)) {
+            ApplyZoomRecAppearance(cfg, state)
+            state.ZoomRecGui.Show(Format("NoActivate x{} y{} w{} h{}", pos.zoomRecX, pos.zoomRecY, pos.zoomRecW, pos.zoomRecH))
+        } else if (state.HasOwnProp("ZoomRecGui") && IsObject(state.ZoomRecGui)) {
+            state.ZoomRecGui.Hide()
+        }
+    } else {
+        if (IsObject(state.ChatGui))
+            state.ChatGui.Hide()
+        if (state.HasOwnProp("ZoomRecGui") && IsObject(state.ZoomRecGui))
+            state.ZoomRecGui.Hide()
+    }
+
     if (tiers.row2 && !tallyDotMode) {
         ApplyRecAppearance(cfg, state)
         state.RecGui.Show(Format("NoActivate x{} y{} w{} h{}", pos.recX, pos.recY, pos.recW, pos.recH))
-        ApplyChatAppearance(cfg, state)
-        state.ChatGui.Show(Format("NoActivate x{} y{} w{} h{}", pos.chatX, pos.chatY, pos.chatW, pos.chatH))
+        ApplyVCamAppearance(cfg, state)
+        if IsObject(state.VCamGui)
+            state.VCamGui.Show(Format("NoActivate x{} y{} w{} h{}", pos.vcamX, pos.vcamY, pos.vcamW, pos.vcamH))
     } else {
         state.RecGui.Hide()
-        state.ChatGui.Hide()
+        if IsObject(state.VCamGui)
+            state.VCamGui.Hide()
     }
 
     if (tiers.row3 && !tallyDotMode) {
@@ -2646,15 +2862,17 @@ UpdateHudVisibility(cfg, state) {
         ApplyStreamAppearance(cfg, state)
         if IsObject(state.StreamGui)
             state.StreamGui.Show(Format("NoActivate x{} y{} w{} h{}", pos.streamX, pos.streamY, pos.streamW, pos.streamH))
-        ApplyVCamAppearance(cfg, state)
-        if IsObject(state.VCamGui)
-            state.VCamGui.Show(Format("NoActivate x{} y{} w{} h{}", pos.vcamX, pos.vcamY, pos.vcamW, pos.vcamH))
+        ApplyBitrateAppearance(cfg, state)
+        if (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui))
+            state.BitrateGui.Show(Format("NoActivate x{} y{} w{} h{}", pos.bitrateX, pos.bitrateY, pos.bitrateW, pos.bitrateH))
     } else {
         if IsObject(state.StreamGui)
             state.StreamGui.Hide()
-        if IsObject(state.VCamGui)
-            state.VCamGui.Hide()
-    }    ApplyHudClickThroughStyle(cfg, state)
+        if (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui))
+            state.BitrateGui.Hide()
+        CloseStreamDetailsPopover(state)
+    }
+    ApplyHudClickThroughStyle(cfg, state)
     UpdateAutoDodgeTimer(cfg, state)
     UpdateMutedVoiceMonitorTimer(cfg, state)
 }
@@ -2819,34 +3037,44 @@ IsHudHwnd(state, hwnd) {
         return false
     return (IsObject(state.MicGui) && hwnd == state.MicGui.Hwnd)
         || (state.HasOwnProp("SecondaryMicGui") && IsObject(state.SecondaryMicGui) && hwnd == state.SecondaryMicGui.Hwnd)
-        || (IsObject(state.RecGui) && hwnd == state.RecGui.Hwnd)
         || (IsObject(state.ChatGui) && hwnd == state.ChatGui.Hwnd)
+        || (state.HasOwnProp("ZoomRecGui") && IsObject(state.ZoomRecGui) && hwnd == state.ZoomRecGui.Hwnd)
+        || (IsObject(state.RecGui) && hwnd == state.RecGui.Hwnd)
+        || (IsObject(state.VCamGui) && hwnd == state.VCamGui.Hwnd)
         || (IsObject(state.StudioGui) && hwnd == state.StudioGui.Hwnd)
         || (IsObject(state.SceneGui) && hwnd == state.SceneGui.Hwnd)
         || (IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd)
-        || (IsObject(state.VCamGui) && hwnd == state.VCamGui.Hwnd)
+        || (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd)
 }
 
 AnchorFromHwnd(state, hwnd, X, Y) {
     tiers := (IsObject(state) && state.HasProp("hudCfg") && IsObject(state.hudCfg)) ? GetHudTierFlags(state.hudCfg) : GetHudTierFlags("")
+    zoomH := state.HasOwnProp("zoomRowHeight") ? state.zoomRowHeight : 30
+    rzOff := (tiers.HasOwnProp("rowZoom") && tiers.rowZoom) ? (zoomH + state.hudGap) : 0
     r2Off := tiers.row2 ? (state.recHeight + state.hudGap) : 0
     r3Off := tiers.row3 ? (state.row3Height + state.hudGap) : 0
     r4Off := tiers.row4 ? (state.row4Height + state.hudGap) : 0
-    if (IsObject(state.RecGui) && hwnd == state.RecGui.Hwnd) {
-        Y := Y + r2Off
-    } else if (IsObject(state.ChatGui) && hwnd == state.ChatGui.Hwnd) {
+    if (IsObject(state.ChatGui) && hwnd == state.ChatGui.Hwnd) {
+        Y := Y + rzOff
+    } else if (state.HasOwnProp("ZoomRecGui") && IsObject(state.ZoomRecGui) && hwnd == state.ZoomRecGui.Hwnd) {
+        if (state.HasOwnProp("chatW") && state.chatW > 0)
+            X := X - state.chatW - state.hudGap
+        Y := Y + rzOff
+    } else if (IsObject(state.RecGui) && hwnd == state.RecGui.Hwnd) {
+        Y := Y + rzOff + r2Off
+    } else if (IsObject(state.VCamGui) && hwnd == state.VCamGui.Hwnd) {
         X := X - state.recW - state.hudGap
-        Y := Y + r2Off
+        Y := Y + rzOff + r2Off
     } else if (IsObject(state.StudioGui) && hwnd == state.StudioGui.Hwnd) {
-        Y := Y + r2Off + r3Off
+        Y := Y + rzOff + r2Off + r3Off
     } else if (IsObject(state.SceneGui) && hwnd == state.SceneGui.Hwnd) {
         X := X - state.studioW - state.hudGap
-        Y := Y + r2Off + r3Off
+        Y := Y + rzOff + r2Off + r3Off
     } else if (IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd) {
-        Y := Y + r2Off + r3Off + r4Off
-    } else if (IsObject(state.VCamGui) && hwnd == state.VCamGui.Hwnd) {
+        Y := Y + rzOff + r2Off + r3Off + r4Off
+    } else if (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd) {
         X := X - state.streamW - state.hudGap
-        Y := Y + r2Off + r3Off + r4Off
+        Y := Y + rzOff + r2Off + r3Off + r4Off
     }
     return {x: X, y: Y}
 }
@@ -2936,6 +3164,139 @@ TryConfirmStopRecording(cfg, state, nowTick := "") {
     return true
 }
 
+CloseStreamDetailsPopover(state) {
+    if (!IsObject(state))
+        return
+    if (state.HasOwnProp("_streamPopoverHook") && IsObject(state._streamPopoverHook)) {
+        try OnMessage(0x0201, state._streamPopoverHook, 0)
+        state._streamPopoverHook := ""
+    }
+    if (state.HasOwnProp("_streamPopoverEscHook") && state._streamPopoverEscHook != "") {
+        try Hotkey("*Escape", state._streamPopoverEscHook, "Off")
+        state._streamPopoverEscHook := ""
+    }
+    if (state.HasOwnProp("_streamPopoverGui") && IsObject(state._streamPopoverGui)) {
+        try state._streamPopoverGui.Destroy()
+    }
+    state._streamPopoverGui := ""
+    state._streamPopoverRefs := ""
+}
+
+_GetStreamPopoverSnapshot(state) {
+    st := state.HasOwnProp("streamState") ? Integer(state.streamState) : 0
+    reconn := state.HasOwnProp("streamReconnecting") && state.streamReconnecting
+    hState := state.HasOwnProp("streamHealthState") ? state.streamHealthState : "offline"
+    kbps := state.HasOwnProp("streamBitrateKbps") ? Float(state.streamBitrateKbps) : 0.0
+    cong := Round((state.HasOwnProp("streamCongestion") ? Float(state.streamCongestion) : 0.0) * 100.0, 1)
+    skp := state.HasOwnProp("streamSkippedFrames") ? Integer(state.streamSkippedFrames) : 0
+    tot := state.HasOwnProp("streamTotalFrames") ? Integer(state.streamTotalFrames) : 0
+    durMs := state.HasOwnProp("streamDurationMs") ? Max(0, Integer(state.streamDurationMs)) : 0
+    durTxt := (durMs > 0) ? (" · " FormatElapsedShort(durMs // 1000)) : ""
+    statusTxt := (st == 0) ? "OFFLINE" : (reconn ? ("RECONNECTING" durTxt) : ("LIVE" durTxt))
+    brTxt := (st == 0) ? "0 kbps (Offline)" : _FormatBitratePillLabel(kbps, hState, reconn)
+    skpPct := (tot > 0) ? Round((Float(skp) * 100.0) / Float(tot), 2) : 0.0
+    skpTxt := Format("{} / {} ({:.2f}%)", skp, tot, skpPct)
+    hColor := (hState = "critical") ? "F87171" : ((hState = "degraded") ? "FBBF24" : ((hState = "healthy") ? "34D399" : "9CA3AF"))
+    hLabel := (hState = "critical") ? "Critical" : ((hState = "degraded") ? "Degraded" : ((hState = "healthy") ? "Healthy" : "Offline"))
+    return { statusTxt: statusTxt, bitrateTxt: brTxt, congestionTxt: Format("{:.1f}%", cong), skippedTxt: skpTxt, healthColor: hColor, healthLabel: hLabel }
+}
+
+UpdateStreamDetailsPopover(cfg, state) {
+    if (!IsObject(state) || !state.HasOwnProp("_streamPopoverGui") || !IsObject(state._streamPopoverGui))
+        return
+    try {
+        if (!WinExist("ahk_id " state._streamPopoverGui.Hwnd)) {
+            CloseStreamDetailsPopover(state)
+            return
+        }
+    } catch {
+        CloseStreamDetailsPopover(state)
+        return
+    }
+    refs := state._streamPopoverRefs
+    if (!IsObject(refs))
+        return
+    snap := _GetStreamPopoverSnapshot(state)
+    try {
+        refs.lblStatus.Value := snap.statusTxt
+        refs.lblBitrate.Value := snap.bitrateTxt " (" snap.healthLabel ")"
+        refs.lblBitrate.Opt("c" snap.healthColor)
+        refs.lblCong.Value := snap.congestionTxt
+        refs.lblSkip.Value := snap.skippedTxt
+    }
+}
+
+ToggleStreamDetailsPopover(cfg, state) {
+    if (!IsObject(state))
+        return false
+    if (state.HasOwnProp("_streamPopoverGui") && IsObject(state._streamPopoverGui)) {
+        CloseStreamDetailsPopover(state)
+        return false
+    }
+    popW := 248, popH := 124
+    pos := ComputeHudLayout(state, state.savedX, state.savedY, cfg)
+    anchX := pos.streamX, anchY := pos.streamY
+    mons := IsSet(CaptureSafety) ? CaptureSafety.GetMonitorWorkAreas() : [{ left: 0, top: 0, right: A_ScreenWidth, bottom: A_ScreenHeight }]
+    wa := mons[1]
+    for _, m in mons {
+        if (anchX >= m.left && anchX < m.right && anchY >= m.top && anchY < m.bottom) {
+            wa := m
+            break
+        }
+    }
+    px := anchX - popW - 10
+    if (px < wa.left + 6)
+        px := anchX + state.baseWidth + 10
+    if (px + popW > wa.right - 6)
+        px := Max(wa.left + 6, Min(anchX, wa.right - popW - 6))
+    py := Max(wa.top + 6, Min(anchY, wa.bottom - popH - 6))
+
+    pop := Gui("+AlwaysOnTop -Caption +ToolWindow +Border +E0x08000000 -DPIScale", "Stream Health")
+    pop.BackColor := "18181B"
+    pop.MarginX := 12
+    pop.MarginY := 10
+    snap := _GetStreamPopoverSnapshot(state)
+
+    pop.SetFont("s9 w700 norm", "Segoe UI")
+    lblHdr := pop.Add("Text", "x12 y10 w224 cE4E4E7", "Streaming Telemetry")
+    pop.SetFont("s8.5 w400 norm", "Segoe UI")
+    pop.Add("Text", "x12 y34 w88 c9CA3AF", "Stream Status:")
+    lblStatus := pop.Add("Text", "x104 y34 w132 cF4F4F5", snap.statusTxt)
+    pop.Add("Text", "x12 y56 w88 c9CA3AF", "Live Bitrate:")
+    lblBitrate := pop.Add("Text", "x104 y56 w132 c" snap.healthColor, snap.bitrateTxt " (" snap.healthLabel ")")
+    pop.Add("Text", "x12 y78 w88 c9CA3AF", "Congestion:")
+    lblCong := pop.Add("Text", "x104 y78 w132 cF4F4F5", snap.congestionTxt)
+    pop.Add("Text", "x12 y100 w88 c9CA3AF", "Skipped Frames:")
+    lblSkip := pop.Add("Text", "x104 y100 w132 cF4F4F5", snap.skippedTxt)
+
+    ApplyWindowCaptureAffinity(pop.Hwnd, (!IsObject(cfg) || !cfg.HasOwnProp("ExcludeFromCapture") || cfg.ExcludeFromCapture))
+    pop.Show(Format("NoActivate x{} y{} w{} h{}", px, py, popW, popH))
+
+    state._streamPopoverGui := pop
+    state._streamPopoverRefs := { lblStatus: lblStatus, lblBitrate: lblBitrate, lblCong: lblCong, lblSkip: lblSkip }
+
+    _OnPopoverClickOutside(wP, lP, m, h) {
+        if (!IsObject(state) || !state.HasOwnProp("_streamPopoverGui") || !IsObject(state._streamPopoverGui))
+            return
+        if (h == state._streamPopoverGui.Hwnd || (IsObject(state.StreamGui) && h == state.StreamGui.Hwnd) || (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && h == state.BitrateGui.Hwnd))
+            return
+        try {
+            parentH := DllCall("GetParent", "Ptr", h, "Ptr")
+            if (parentH == state._streamPopoverGui.Hwnd)
+                return
+        }
+        CloseStreamDetailsPopover(state)
+    }
+    state._streamPopoverHook := _OnPopoverClickOutside
+    OnMessage(0x0201, _OnPopoverClickOutside)
+    if (!IsSet(g_IsTestMode) || !g_IsTestMode) {
+        escFn := (*) => CloseStreamDetailsPopover(state)
+        state._streamPopoverEscHook := escFn
+        try Hotkey("*Escape", escFn, "On")
+    }
+    return true
+}
+
 HandleHudPillClick(cfg, state, hwnd) {
     if (!IsObject(cfg) || !IsObject(state) || !hwnd)
         return false
@@ -2990,24 +3351,17 @@ HandleHudPillClick(cfg, state, hwnd) {
             SyncVCamState(cfg, state, !state.vcamActive)
         return "vcam"
     }
-    if (IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd) {
-        if (!IsSet(g_IsTestMode) || !g_IsTestMode) {
-            statusLbl := (state.streamState == 2) ? "WARN" : ((state.streamState == 1) ? "LIVE" : "OFF")
-            congPct := Round((state.HasOwnProp("streamCongestion") ? state.streamCongestion : 0.0) * 100, 1)
-            skp := state.HasOwnProp("streamSkippedFrames") ? state.streamSkippedFrames : 0
-            reconnStr := (state.HasOwnProp("streamReconnecting") && state.streamReconnecting) ? " (Reconnecting)" : ""
-            tip := Format("Stream: {}{} | Congestion: {}% | Skipped Frames: {}", statusLbl, reconnStr, congPct, skp)
-            if (IsSet(ShowCaptureSafeMicroToast))
-                ShowCaptureSafeMicroToast(tip, UIConstants.TOOLTIP_DURATION_MS)
-        }
+    if (IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd) || (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd) {
+        if ((!IsSet(g_IsTestMode) || !g_IsTestMode) || (state.HasOwnProp("_allowTestPopover") && state._allowTestPopover))
+            ToggleStreamDetailsPopover(cfg, state)
         return "stream_readonly"
     }
-    if (IsObject(state.ChatGui) && hwnd == state.ChatGui.Hwnd) {
+    if (IsObject(state.ChatGui) && hwnd == state.ChatGui.Hwnd) || (state.HasOwnProp("ZoomRecGui") && IsObject(state.ZoomRecGui) && hwnd == state.ZoomRecGui.Hwnd) {
         SyncChatState(cfg, state, 0)
         confSpec := GetConferencingWindowSpec(cfg.HasOwnProp("ConferencingApp") ? cfg.ConferencingApp : "Zoom")
         if WinExist(confSpec)
             try WinActivate(confSpec)
-        return "chat"
+        return (IsObject(state.ChatGui) && hwnd == state.ChatGui.Hwnd) ? "chat" : "zoom_rec"
     }
     return false
 }
@@ -3078,7 +3432,7 @@ WaitStudioLongPress(startMX, startMY, downTick, onProgressFn := "") {
 }
 
 WM_LBUTTONDBLCLK(state, wParam, lParam, msg, hwnd) {
-    if (IsObject(state) && state.HasOwnProp("StreamGui") && IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd)
+    if (IsObject(state) && ((state.HasOwnProp("StreamGui") && IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd) || (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd)))
         return 0
 }
 
@@ -3292,8 +3646,10 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
     ApplyMicAppearance(cfg, state)
     if (!IsHudSuppressed(cfg) && cfg.ShowExtraHuds && cfg.EnableWS) {
         ApplySceneAppearance(cfg, state)
-        if (!cfg.HasOwnProp("ShowStreamHud") || cfg.ShowStreamHud)
+        if (!cfg.HasOwnProp("ShowStreamHud") || cfg.ShowStreamHud) {
             ApplyStreamAppearance(cfg, state)
+            ApplyBitrateAppearance(cfg, state)
+        }
     }
     ApplyHudClickThroughStyle(cfg, state)
     if (IsAnyMicHudVisible(cfg) && state.isMuted)

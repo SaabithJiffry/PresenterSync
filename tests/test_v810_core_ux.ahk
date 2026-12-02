@@ -197,9 +197,9 @@ lay125 := ComputeHudLayout(st125, 400, 400, cfg125)
 mIconEnd125 := Round(UIConstants.ICON_OFFSET_X * 1.25) + Round(UIConstants.MIC_ICON_W * 1.25)
 mTextStart125 := Round(UIConstants.TEXT_OFFSET_X * 1.25)
 AssertTrue(st125.baseWidth == 210 && st125.baseHeight == 50 && st125.hudGap == 8
-    && (lay125.recW + st125.hudGap + lay125.chatW) == 210
+    && (lay125.recW + st125.hudGap + lay125.vcamW) == 210
     && (lay125.studioW + st125.hudGap + lay125.sceneW) == 210
-    && (lay125.streamW + st125.hudGap + lay125.vcamW) == 210
+    && (lay125.streamW + st125.hudGap + lay125.bitrateW) == 210
     && mIconEnd125 < mTextStart125,
     "#2 1.25x Label Mode exact stack alignment & zero icon/text overlap",
     "w=" st125.baseWidth " h=" st125.baseHeight " gap=" st125.hudGap)

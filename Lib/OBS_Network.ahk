@@ -2875,7 +2875,16 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
                 skipped := 0
                 if (RegExMatch(msg, '"outputSkippedFrames"\s*:\s*(\d+)', &matchSkip))
                     skipped := Integer(matchSkip[1])
-                SyncStreamState(cfg, state, reconn ? 2 : (active ? 1 : 0), cong, skipped, reconn)
+                bytesOut := -1
+                if (RegExMatch(msg, '"outputBytes"\s*:\s*(\d+)', &matchBytesOut))
+                    bytesOut := Integer(matchBytesOut[1])
+                durMs := -1
+                if (RegExMatch(msg, '"outputDuration"\s*:\s*(\d+)', &matchStrmDur))
+                    durMs := Integer(matchStrmDur[1])
+                totFrames := -1
+                if (RegExMatch(msg, '"outputTotalFrames"\s*:\s*(\d+)', &matchTotFrm))
+                    totFrames := Integer(matchTotFrm[1])
+                SyncStreamState(cfg, state, reconn ? 2 : (active ? 1 : 0), cong, skipped, reconn, bytesOut, durMs, totFrames)
             }
         }
         else if (InStr(msg, '"requestId":"InitVCamState"') || InStr(msg, '"requestId": "InitVCamState"')) {

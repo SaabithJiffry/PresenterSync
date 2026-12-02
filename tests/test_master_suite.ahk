@@ -587,18 +587,18 @@ for sc in [0.25, 0.5, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 5.0] {
         cfgScene.ShowText := showTxt
         stScene.ComputeDimensions(cfgScene)
         lay := ComputeHudLayout(stScene, 400, 400)
-        row2TotalW := lay.recW + stScene.hudGap + lay.chatW
+        rowObsRecTotalW := lay.recW + stScene.hudGap + lay.vcamW
         row3TotalW := lay.studioW + stScene.hudGap + lay.sceneW
-        row4TotalW := lay.streamW + stScene.hudGap + lay.vcamW
-        if (row2TotalW != lay.micW || row3TotalW != lay.micW || row4TotalW != lay.micW
-            || (lay.recX + lay.recW + stScene.hudGap) != lay.chatX
+        rowStreamTotalW := lay.streamW + stScene.hudGap + lay.bitrateW
+        if (rowObsRecTotalW != lay.micW || row3TotalW != lay.micW || rowStreamTotalW != lay.micW
+            || (lay.recX + lay.recW + stScene.hudGap) != lay.vcamX
             || (lay.studioX + lay.studioW + stScene.hudGap) != lay.sceneX
-            || (lay.streamX + lay.streamW + stScene.hudGap) != lay.vcamX
+            || (lay.streamX + lay.streamW + stScene.hudGap) != lay.bitrateX
             || (lay.streamY + lay.streamH + stScene.hudGap) != lay.studioY
             || (lay.sceneY + lay.sceneH + stScene.hudGap) != lay.recY
             || (lay.recY + lay.recH + stScene.hudGap) != lay.micY) {
             allScalesOk := false
-            scaleDetail := Format("Mismatch at scale={} showText={}: micW={} row2W={} row3W={} row4W={}", sc, showTxt, lay.micW, row2TotalW, row3TotalW, row4TotalW)
+            scaleDetail := Format("Mismatch at scale={} showText={}: micW={} rowObsRecW={} row3W={} rowStreamW={}", sc, showTxt, lay.micW, rowObsRecTotalW, row3TotalW, rowStreamTotalW)
             break 2
         }
         if (showTxt) {
