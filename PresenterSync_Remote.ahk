@@ -4015,22 +4015,23 @@ ChangeRemoteAppHotkeysUI(cfg, state, *) {
 
     elements := [
         {type: "Text", opts: "xm w190 h25 +0x200", text: "Toggle Pointer Mute:"},
-        {type: "Shortcut", id: "ppt", opts: "x+10 yp w280 h25", value: cfg.PptHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Toggle Pointer Mute"},
+        {type: "Shortcut", id: "ppt", opts: "x+10 yp w280 h25", value: cfg.PptHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Toggle Pointer Mute", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm y+8 w190 h25 +0x200", text: "Exit PresenterSync Remote:"},
-        {type: "Shortcut", id: "exit", opts: "x+10 yp w280 h25", value: cfg.ExitHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Exit Remote"},
+        {type: "Shortcut", id: "exit", opts: "x+10 yp w280 h25", value: cfg.ExitHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Exit Remote", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm y+12 w190 h25 +0x200", text: "Next Slide (Optional):"},
-        {type: "Shortcut", id: "nextSlide", opts: "x+10 yp w280 h25", value: cfg.RemoteNextSlideKey, captureTitle: "Capture Next Slide"},
+        {type: "Shortcut", id: "nextSlide", opts: "x+10 yp w280 h25", value: cfg.RemoteNextSlideKey, captureTitle: "Capture Next Slide", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm y+8 w190 h25 +0x200", text: "Previous Slide (Optional):"},
-        {type: "Shortcut", id: "prevSlide", opts: "x+10 yp w280 h25", value: cfg.RemotePrevSlideKey, captureTitle: "Capture Previous Slide"},
+        {type: "Shortcut", id: "prevSlide", opts: "x+10 yp w280 h25", value: cfg.RemotePrevSlideKey, captureTitle: "Capture Previous Slide", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm y+8 w190 h25 +0x200", text: "OBS Transition (Optional):"},
-        {type: "Shortcut", id: "transition", opts: "x+10 yp w280 h25", value: cfg.RemoteTransitionKey, captureTitle: "Capture Remote OBS Transition"},
+        {type: "Shortcut", id: "transition", opts: "x+10 yp w280 h25", value: cfg.RemoteTransitionKey, captureTitle: "Capture Remote OBS Transition", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm y+8 w190 h25 +0x200", text: "Reset Active OBS Source:"},
-        {type: "Shortcut", id: "resetScene", opts: "x+10 yp w280 h25", value: cfg.ResetSceneHotkey, captureTitle: "Capture Reset Active Source"}
+        {type: "Shortcut", id: "resetScene", opts: "x+10 yp w280 h25", value: cfg.ResetSceneHotkey, captureTitle: "Capture Reset Active Source", anchor: {W: 1}, btnAnchor: {R: 1}}
     ]
 
     return BuildSettingsWindow("Edit Remote App Shortcuts", elements, SaveRemoteAppHk, {
         saveBtnText: "Save & Apply",
-        saveBtnOpts: "xm w480 h32 Default y+16"
+        saveBtnOpts: "xm w480 h32 Default y+16",
+        saveBtnAnchor: {W: 1, B: 1}
     })
 }
 
@@ -4294,9 +4295,9 @@ ShowRemoteFirstRunWizard(cfg, state := "", *) {
     Theme.RegisterControl(dlg, dlg.Add("Text", "xm y+10 w420", "1. Connect to Primary Host (LAN IP or WAN Code) or Direct OBS."), "Text")
     Theme.RegisterControl(dlg, dlg.Add("Text", "xm y+6 w420", "2. Drag the floating Mic Pill anywhere — even onto Monitor 2."), "Text")
     Theme.RegisterControl(dlg, dlg.Add("Text", "xm y+6 w420", "3. Right-click or middle-click the Pill for Quick Deck & Slide controls."), "Text")
-    btnConn := dlg.Add("Button", "xm y+14 w148 h30 Default", "Open Connection Setup")
-    btnImportWizQr := dlg.Add("Button", "x+6 yp w124 h30", "Import QR Image...")
-    btnPairPhoneWiz := dlg.Add("Button", "x+6 yp w142 h30", "Pair via Android Phone")
+    btnConn := dlg.Add("Button", "xm y+14 w142 h30 Default", "Open Connection Setup")
+    btnImportWizQr := dlg.Add("Button", "x+6 yp w122 h30", "Import QR Image...")
+    btnPairPhoneWiz := dlg.Add("Button", "x+6 yp w144 h30", "Pair via Android Phone")
     btnOk := dlg.Add("Button", "xm y+8 w420 h28", "Done")
     Theme.RegisterControl(dlg, btnConn, "Button", "accent")
     Theme.RegisterControl(dlg, btnImportWizQr, "Button")
@@ -4309,6 +4310,10 @@ ShowRemoteFirstRunWizard(cfg, state := "", *) {
         CloseWizard(),
         ConnectToRemoteOBS(cfg, state)
     )))
+    WindowFit.RegisterAnchor(dlg, btnConn, {FX: 0.0, FW: 0.34, B: 1})
+    WindowFit.RegisterAnchor(dlg, btnImportWizQr, {FX: 0.34, FW: 0.30, B: 1})
+    WindowFit.RegisterAnchor(dlg, btnPairPhoneWiz, {FX: 0.64, FW: 0.36, B: 1})
+    WindowFit.RegisterAnchor(dlg, btnOk, {W: 1, B: 1})
     WindowFit.Show(dlg, "AutoSize Center")
     return dlg
 }
@@ -4449,14 +4454,17 @@ ShowRemoteBridgePairDialog(cfg, state, onAppliedFn := "") {
         ipListTxt .= (idx > 1 ? ", " : "") ip
 
     bDlg.SetFont("s10.5 w700", Theme.UiFont)
-    Theme.RegisterControl(bDlg, bDlg.Add("Text", "xm w360 Center", "Scan from PresenterSync on Android"), "Text")
+    lblBridgeTitle := bDlg.Add("Text", "xm w360 Center", "Scan from PresenterSync on Android")
+    Theme.RegisterControl(bDlg, lblBridgeTitle, "Text")
     bDlg.SetFont("s9 w400", Theme.UiFont)
-    Theme.RegisterControl(bDlg, bDlg.Add("Text", "xm y+4 w360 Center", "In Android Connection Settings -> Pair a Windows Remote, scan this QR:"), "Text", "muted")
+    lblBridgeSub := bDlg.Add("Text", "xm y+4 w360 Center", "In Android Connection Settings -> Pair a Windows Remote, scan this QR:")
+    Theme.RegisterControl(bDlg, lblBridgeSub, "Text", "muted")
 
     qrRes := QrCode.BuildHBitmap(started.uri, 220)
+    picBridgeQr := ""
     if (IsObject(qrRes) && qrRes.hBitmap) {
         bDlg._hBmp := qrRes.hBitmap
-        bDlg.Add("Picture", "x" (16 + 70) " y+10 w220 h220", "HBITMAP:" bDlg._hBmp)
+        picBridgeQr := bDlg.Add("Picture", "x" (16 + 70) " y+10 w220 h220", "HBITMAP:" bDlg._hBmp)
     }
     bDlg.SetFont("s9 w600", Theme.UiFont)
     lblTimer := bDlg.Add("Text", "xm y+10 w360 Center", "Listening on " ipListTxt " :" started.port " • Expires in 120s")
@@ -4484,7 +4492,14 @@ ShowRemoteBridgePairDialog(cfg, state, onAppliedFn := "") {
     btnCancel.OnEvent("Click", (*) => CleanupBridgeDlg("cancelled"))
     bDlg.OnEvent("Close", (*) => CleanupBridgeDlg("cancelled"))
     bDlg.OnEvent("Escape", (*) => CleanupBridgeDlg("cancelled"))
-    WindowFit.Show(bDlg, "AutoSize Center")
+    WindowFit.RegisterAnchor(bDlg, lblBridgeTitle, {W: 1})
+    WindowFit.RegisterAnchor(bDlg, lblBridgeSub, {W: 1})
+    if (IsObject(picBridgeQr))
+        WindowFit.RegisterAnchor(bDlg, picBridgeQr, {CX: 1})
+    WindowFit.RegisterAnchor(bDlg, lblTimer, {W: 1})
+    WindowFit.RegisterAnchor(bDlg, lblHint, {W: 1})
+    WindowFit.RegisterAnchor(bDlg, btnCancel, {W: 1, B: 1})
+    WindowFit.Show(bDlg, "AutoSize Center CaptureSafe")
     return bDlg
 }
 
@@ -4495,23 +4510,24 @@ ShowRemoteAboutUI(cfg := "", state := "", *) {
     aboutGui := dlgRes.gui
 
     iconSource := A_IsCompiled ? A_ScriptFullPath : (FileExist(A_ScriptDir "\assets\PresenterSyncRemote.ico") ? A_ScriptDir "\assets\PresenterSyncRemote.ico" : A_ScriptDir "\..\assets\PresenterSyncRemote.ico")
+    picAbout := ""
     if FileExist(iconSource)
-        aboutGui.Add("Picture", "x203 y16 w64 h64", iconSource)
+        picAbout := aboutGui.Add("Picture", "x203 y16 w64 h64", iconSource)
 
     aboutGui.SetFont("s16 w700 norm", Theme.UiFont)
-    AddThemedCtrl(aboutGui, "Text", "x20 y88 w430 h30 Center", "PresenterSync Remote")
+    lblAboutTitle := AddThemedCtrl(aboutGui, "Text", "x20 y88 w430 h30 Center", "PresenterSync Remote")
 
     aboutGui.SetFont("s10 w700 norm", Theme.UiFont)
-    AddThemedCtrl(aboutGui, "Text", "x20 y120 w430 h20 Center", "Version " UIConstants.APP_VERSION "  -  Remote Companion Edition", "Text", "accent")
+    lblAboutVer := AddThemedCtrl(aboutGui, "Text", "x20 y120 w430 h20 Center", "Version " UIConstants.APP_VERSION "  -  Remote Companion Edition", "Text", "accent")
 
     aboutGui.SetFont("s9 w400 norm", Theme.UiFont)
-    AddThemedCtrl(aboutGui, "Text", "x20 y142 w430 h20 Center", "Lightweight 1-Tier Mic Companion for Smart Boards & Secondary PCs", "Text", "muted")
+    lblAboutSub := AddThemedCtrl(aboutGui, "Text", "x20 y142 w430 h20 Center", "Lightweight 1-Tier Mic Companion for Smart Boards & Secondary PCs", "Text", "muted")
 
     aboutGui.SetFont("s9 w600 norm", Theme.UiFont)
-    AddThemedCtrl(aboutGui, "Text", "x20 y164 w430 h18 Center", "Created by Saabith Jiffry")
+    lblAboutAuth := AddThemedCtrl(aboutGui, "Text", "x20 y164 w430 h18 Center", "Created by Saabith Jiffry")
 
     aboutGui.SetFont("s9 w700 norm", Theme.UiFont)
-    AddThemedCtrl(aboutGui, "Text", "x20 y192 w430 h18", "Included Remote Companion Capabilities & Scope:")
+    lblAboutCaps := AddThemedCtrl(aboutGui, "Text", "x20 y192 w430 h18", "Included Remote Companion Capabilities & Scope:")
 
     aboutGui.SetFont("s9 w400 norm", Theme.UiFont)
     remCapsText := "Streamlined companion engineered strictly for Smart Boards & secondary PCs.`r`n`r`n"
@@ -4524,11 +4540,11 @@ ShowRemoteAboutUI(cfg := "", state := "", *) {
         . "• Smart Ergonomics & System: Reorganized Tray menu, 14px Magnetic Snap, Auto-Dodge, Click-Through (hold Alt), Startup (OFF by default) & SHA-256 Updates.`r`n`r`n"
         . "STREAMLINED BY DESIGN (HOST-ONLY MODULES OMITTED):`r`n"
         . "• Omits multi-tier overlay panels, secondary desktop pills, CoreAudio voice bar, UIA meeting monitoring, Control Center, Setup Wizard, and PowerPoint forwarding."
-    AddHelpGuideEdit(aboutGui, 20, 214, 430, 214, remCapsText)
+    edAboutCaps := AddHelpGuideEdit(aboutGui, 20, 214, 430, 214, remCapsText)
 
     aboutGui.SetFont("s9 w400 norm", Theme.UiFont)
     isNightlyChan := (IsObject(cfg) && cfg.HasOwnProp("UpdateChannel") && StrLower(cfg.UpdateChannel) = "nightly")
-    AddThemedCtrl(aboutGui, "Text", "x20 y438 w106 h22", "Update Channel:")
+    lblUpdChan := AddThemedCtrl(aboutGui, "Text", "x20 y438 w106 h22", "Update Channel:")
     ddlUpdChan := aboutGui.Add("DropDownList", "x130 y435 w150 Choose" (isNightlyChan ? 2 : 1), ["Stable Release", "Nightly Release"])
     Theme.RegisterControl(aboutGui, ddlUpdChan, "DropDownList")
     lblNightlyWarn := aboutGui.Add("Text", "x20 y464 w430 h28" (isNightlyChan ? "" : " Hidden"), "Warning: Nightly builds come from latest main (dist/), are not finalized stable releases, and features may be unstable.")
@@ -4563,6 +4579,21 @@ ShowRemoteAboutUI(cfg := "", state := "", *) {
     if (IsSet(ArcadeVault) && IsObject(cfg))
         vaultExtraH := ArcadeVault.AttachAboutVaultSection(aboutGui, cfg, state, 20, 570, 430, true)
 
+    if (IsObject(picAbout))
+        WindowFit.RegisterAnchor(aboutGui, picAbout, {CX: 1})
+    WindowFit.RegisterAnchor(aboutGui, lblAboutTitle, {W: 1})
+    WindowFit.RegisterAnchor(aboutGui, lblAboutVer, {W: 1})
+    WindowFit.RegisterAnchor(aboutGui, lblAboutSub, {W: 1})
+    WindowFit.RegisterAnchor(aboutGui, lblAboutAuth, {W: 1})
+    WindowFit.RegisterAnchor(aboutGui, lblAboutCaps, {W: 1})
+    WindowFit.RegisterAnchor(aboutGui, edAboutCaps, {W: 1, H: 1})
+    WindowFit.RegisterAnchor(aboutGui, lblUpdChan, {B: 1})
+    WindowFit.RegisterAnchor(aboutGui, ddlUpdChan, {B: 1})
+    WindowFit.RegisterAnchor(aboutGui, lblNightlyWarn, {W: 1, B: 1})
+    WindowFit.RegisterAnchor(aboutGui, gitBtn, {FX: 0.0, FW: 0.5, B: 1})
+    WindowFit.RegisterAnchor(aboutGui, updBtn, {FX: 0.5, FW: 0.5, B: 1})
+    WindowFit.RegisterAnchor(aboutGui, helpBtn, {FX: 0.0, FW: 0.5, B: 1})
+    WindowFit.RegisterAnchor(aboutGui, closeBtn, {FX: 0.5, FW: 0.5, B: 1})
     WindowFit.Show(aboutGui, "w470 h" (580 + vaultExtraH) " Center")
     closeBtn.Focus()
     return aboutGui
@@ -4745,10 +4776,10 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     }
     btnPairCode.OnEvent("Click", PairByCodeAction)
 
-    btnTest := dlg.Add("Button", "xm w106 h30 y+8", "Test Conn")
-    btnPasteUri := dlg.Add("Button", "x+6 yp w100 h30", "Paste URI")
-    btnImportQr := dlg.Add("Button", "x+6 yp w112 h30", "Import QR Image...")
-    btnGuide := dlg.Add("Button", "x+6 yp w72 h30", "Guide")
+    btnTest := dlg.Add("Button", "xm w82 h30 y+8", "Test Conn")
+    btnPasteUri := dlg.Add("Button", "x+6 yp w84 h30", "Paste URI")
+    btnImportQr := dlg.Add("Button", "x+6 yp w122 h30", "Import QR Image...")
+    btnGuide := dlg.Add("Button", "x+6 yp w54 h30", "Guide")
     btnPairPhone := dlg.Add("Button", "xm y+6 w360 h28", "Pair via Android Phone (QR Handoff)")
     Theme.RegisterControl(dlg, btnTest, "Button")
     Theme.RegisterControl(dlg, btnPasteUri, "Button")
@@ -5005,6 +5036,27 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     dlg.OnEvent("Close", (*) => CleanupDialog(isInitialBoot))
     dlg.OnEvent("Escape", (*) => CleanupDialog(isInitialBoot))
 
+    WindowFit.RegisterAnchor(dlg, ddlProfiles, {W: 1})
+    WindowFit.RegisterAnchor(dlg, btnSaveProf, {R: 1})
+    WindowFit.RegisterAnchor(dlg, btnDelProf, {R: 1})
+    WindowFit.RegisterAnchor(dlg, ddlNetMode, {W: 1})
+    WindowFit.RegisterAnchor(dlg, editSession, {W: 1})
+    WindowFit.RegisterAnchor(dlg, editBridgePort, {R: 1})
+    WindowFit.RegisterAnchor(dlg, btnPairCode, {R: 1})
+    WindowFit.RegisterAnchor(dlg, editPair, {W: 1})
+    WindowFit.RegisterAnchor(dlg, editRelayUrl, {W: 1})
+    WindowFit.RegisterAnchor(dlg, editHost, {W: 1})
+    WindowFit.RegisterAnchor(dlg, btnScanLan, {R: 1})
+    WindowFit.RegisterAnchor(dlg, editPort, {W: 1})
+    WindowFit.RegisterAnchor(dlg, editPw, {W: 1})
+    WindowFit.RegisterAnchor(dlg, editMic, {W: 1})
+    WindowFit.RegisterAnchor(dlg, statusTxt, {W: 1})
+    WindowFit.RegisterAnchor(dlg, btnTest, {FX: 0.0, FW: 0.24})
+    WindowFit.RegisterAnchor(dlg, btnPasteUri, {FX: 0.24, FW: 0.24})
+    WindowFit.RegisterAnchor(dlg, btnImportQr, {FX: 0.48, FW: 0.35})
+    WindowFit.RegisterAnchor(dlg, btnGuide, {FX: 0.83, FW: 0.17})
+    WindowFit.RegisterAnchor(dlg, btnPairPhone, {W: 1})
+    WindowFit.RegisterAnchor(dlg, btnSave, {W: 1, B: 1})
     WindowFit.Show(dlg, "AutoSize Center")
     return dlg
 }

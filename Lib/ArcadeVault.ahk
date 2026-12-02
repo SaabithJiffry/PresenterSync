@@ -254,6 +254,8 @@ class ArcadeVault {
             aboutGui.SetFont("s8 w600", "Consolas")
             footerTxt := aboutGui.Add("Text", Format("x{} y{} w{} h22 Center", x, y, w), "ARCADE SUBSYSTEM: LOCKED [0 CREDITS]  •  SECTOR Z STANDBY")
             Theme.RegisterControl(aboutGui, footerTxt, "Text", "muted")
+            if (IsSet(WindowFit))
+                WindowFit.RegisterAnchor(aboutGui, footerTxt, {W: 1, B: 1})
             OnFooterClick(*) {
                 footerTxt.Value := ArcadeVault.GetNextLockedClue()
             }
@@ -265,6 +267,8 @@ class ArcadeVault {
         aboutGui.SetFont("s8.5 w700", "Consolas")
         hdr := aboutGui.Add("Text", Format("x{} y{} w{} h20 Center", x, y, w), "ARCADE VAULT: UNLOCKED [99 CREDITS]")
         Theme.RegisterControl(aboutGui, hdr, "Text", "accent")
+        if (IsSet(WindowFit))
+            WindowFit.RegisterAnchor(aboutGui, hdr, {W: 1, B: 1})
 
         games := this.GetRegisteredGames()
         aboutGui.SetFont("s8.5 w600", Theme.UiFont)
@@ -278,12 +282,16 @@ class ArcadeVault {
             by := curY + row * 32
             b := aboutGui.Add("Button", Format("x{} y{} w{} h26", bx, by, colW), g.title " (" StrReplace(g.chordDisp, "Ctrl+Alt+Shift+", "^!+") ")")
             Theme.RegisterControl(aboutGui, b, "Button", "tabButton")
+            if (IsSet(WindowFit))
+                WindowFit.RegisterAnchor(aboutGui, b, {FX: (col == 0 ? 0.0 : 0.5), FW: 0.5, B: 1})
             b.OnEvent("Click", ((gid, c, s, *) => ArcadeVault.ToggleGame(gid, c, s)).Bind(g.id, cfg, state))
             rowIdx := row + 1
         }
         lockY := curY + Max(1, rowIdx) * 32 + 4
         btnLock := aboutGui.Add("Button", Format("x{} y{} w{} h26", x, lockY, w), "Lock Vault (Relock Now)")
         Theme.RegisterControl(aboutGui, btnLock, "Button")
+        if (IsSet(WindowFit))
+            WindowFit.RegisterAnchor(aboutGui, btnLock, {W: 1, B: 1})
         btnLock.OnEvent("Click", (*) => ArcadeVault.Lock(cfg, state))
         return (lockY + 32) - y
     }

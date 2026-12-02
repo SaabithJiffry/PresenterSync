@@ -11,14 +11,17 @@
 ## Core Capabilities (v10.2.0)
 
 ### 0. What's New in v10.2.0
+* **5-Layer Primary HUD & Live Stream Bitrate Popover:** Dedicated Zoom Chat / Rec (`Row 2`), OBS Rec / VCam (`Row 3`), Studio / Scene (`Row 4`), and Stream Bitrate / Dropped Frames (`Row 5`) pills with a click-to-inspect live bitrate & drop-percentage popover.
 * **Modern Zoom Workplace Monitoring & 4-Program Telemetry Parity:** Upgraded Win32 UIA node discovery (sub-`12ms` bounded cache sweep + `ZPContentViewWndClass` / `ZPChatWndClass` / `ZPFloatVideoWndClass` support) for reliable Mute, Recording, and Unread Chat badges across Windows Primary, Windows Remote, Android Remote, and Browser Web Remote.
-* **Unified Cross-Network QR Linking, CameraX Focus & Offline QR Image Import/Export:** Compact QR payloads encode WAN Relay metadata (`mode`, `rc`, custom `relay`, non-secret `rpw=1` flag — strictly zero passwords `C3`) with seamless LAN-to-WAN failover and `6s` sync watchdog, CameraX `1280x720` viewfinder with Tap-to-Focus reticle / `1x`–`2x` pinch zoom / torch toggle / zero-permission Gallery import & `1024x1024` PNG save on Android, plus zero-dependency pure AHK GDI+ offline QR image decoding (`Import QR Image...`) and `1024x1024` `"Save QR PNG..."` on Windows.
-* **True Source-Level OBS Scene Reset & Grouped Mic + Scene HUD:** Recursive active-source reset across Groups, nested scenes, `dshow_input` (`GetInputSettings` pre-check + `+1500ms` self-heal), `browser_source` cache refresh, and `ffmpeg_source`/`vlc_source` restart across all 4 apps, plus unified lockstep-draggable Grouped Mic + Scene HUD stacks (`FloatingHudStackContainer` on Android preserving all 3 Scene Pill gestures; atomic `DeferWindowPos` stacking across monitors on Windows Remote).
-* **Win32 DPI-Safe Responsive Layout Engine:** Proportional multi-column anchoring (`BeginDeferWindowPos`, `WS_CLIPCHILDREN`, `+MinSize`, DPI-normalized `TCM_SETITEMSIZE` tabs, and `1366x768 @ 150% DPI` scrollability) across all 19 Windows Primary and Windows Remote dialogs, plus dark-themed Operator Console with source-level Scene Reset.
+* **Unified Cross-Network QR Linking, Gallery Import & Android-as-Bridge Relay:** Compact QR payloads encode WAN Relay metadata (`mode`, `rc`, custom `relay`, non-secret `rpw=1` flag — strictly zero passwords) with seamless LAN-to-WAN failover and `6s` sync watchdog, CameraX `1280x720` viewfinder with Tap-to-Focus reticle / `1x`–`2x` pinch zoom / torch toggle / zero-permission Gallery import & `1024x1024` PNG save on Android, pure AHK GDI+ offline QR image decoding (`Import QR Image...`) + `"Save QR PNG..."` on Windows, authenticated post-scan OBS credential provisioning, and single-use `128-bit`-nonce Android-to-Windows Remote local handoff (`Pair via Android Phone`).
+* **True Source-Level OBS Scene Reset, `150ms` Cycle & Unified 4-Gesture Mapping:** Recursive active-source reset across Groups, nested scenes, `dshow_input`, `browser_source`, and `ffmpeg_source`/`vlc_source` (`150ms` configurable reset delay, dedicated optional `ResetSceneHotkey` across Primary & Windows Remote, unified Single / Double / Long `600ms` / Very Long `1400ms` gesture customization across Mic / Rec / Scene with non-destructive defaults, and stable right-click Scene switcher menus).
+* **Frozen / Disconnected OBS Source Monitor & Cross-Version Prompt:** Non-blocking active-source health detection across Camera, Local Slides, and Remote HDMI Pulse modes with debounced `"Reset Source"` banners on Primary & Podium views, plus session-dismissible version-mismatch update banners across Primary, Windows Remote, and Android Remote.
+* **Dual-Channel Self-Updater (`Stable` vs. `Nightly` Build Selector):** Switch between signed `Stable` GitHub Releases and `Nightly` rolling builds (with post-stable commit selector, full commit/release notes, and SHA-256 verification) across Windows Primary, Windows Remote, and Android Remote.
+* **Win32 DPI-Safe Deterministic Layout Engine & Grouped HUD:** Consistent DIP/physical-pixel work-area clamping, immutable un-scrolled baselines (`1366x768 @ 150% DPI` scrollability), and collision-guarded anchors across Primary & Windows Remote dialogs, plus lockstep Grouped Mic + Scene HUD stacks (`FloatingHudStackContainer` on Android; atomic `DeferWindowPos` stacking across monitors on Windows Remote).
 * **Android Podium Auto-Hide & Responsive Browser Web Remote + Desktop Float HUD:** Auto-hiding floating HUD overlay while `PodiumDeckScreen` is active in foreground, inline horizontal OLED Scene Strip + `"All Scenes"` picker across Android & Web Remote, zero-overflow mobile layouts (`360px`–`393px`, `viewport-fit=cover`, `44px+` touch targets), desktop 2-column CSS Grid (`1120px`), and 3-tier Desktop Floating Pop-Out HUD (`Mini HUD` <-> `Studio Podium` + OS-level Always-On-Top LAN Video PiP fallback).
 
-### 1. Adaptive Floating Mic, 4-Tier HUD & Privacy Capture Exclusion
-* **Adaptive 4-Tier Host Stack (`PresenterSync.exe`):**
+### 1. Adaptive Floating Mic, 5-Layer HUD & Privacy Capture Exclusion
+* **Adaptive 5-Layer Host Stack (`PresenterSync.exe`):**
   * **Tier 1:** High-contrast `LIVE` / `MUTED` Mic pill with live **CoreAudio Voice Activity VU Meter**, **Speaking-While-Muted Alert**, short-click OR animated perimeter hold (`600ms`) toggle (`MicGui` on Windows Primary & Windows Remote), crisp **`1.25x` indicator scale** option across all 4 programs, and optional **Timer / `BRB` / `REC` Pill Mini-Badges** (`ShowPillMiniBadges`).
   * **Tier 2:** Recording status (`REC` / `PAUSED` / `NOT REC`) with **True OBS Recording Elapsed Timer Sync** (`GetRecordStatus` monotonic anchor), short-click Start / Pause / Resume + long-press (`900ms`) Stop with animated perimeter countdown bar (`RecGui`), plus universal UIA **Unread Chat Counter** (`CHAT` / `X NEW`) for Zoom, Microsoft Teams, and Google Meet (with Meet background-tab alert).
   * **Tier 3:** OBS **Studio Mode** toggle with animated perimeter hold bar (`StudioGui`, `600ms`) + calm, seamless zero-jump scrolling **Active Program Scene** marquee pill (`SceneGui`: left-click triggers native Preview ↔ Program scene transition; right-click opens the floating Scene Switcher popup for direct Live Program switching).
@@ -138,7 +141,7 @@ PresenterSync/
 │       ├── service/                # FloatingHudForegroundService, HapticAlertPlayer, BackgroundMediaClickerController,
 │       │                           # QuickToggleTileService
 │       └── widget/                 # PresenterSyncWidgetProvider (2x1 Home Screen App Widget)
-├── tests/                          # 56 AutoHotkey v2 suites (incl. master suite) +
+├── tests/                          # 63 AutoHotkey v2 suites (incl. master suite) +
 │                                   # 14 Python live multi-process E2E & cross-language AES-GCM suites
 └── dist/                           # Portable PresenterSync.exe, PresenterSync_Remote.exe, PresenterSync_Remote.apk
 ```
@@ -147,9 +150,18 @@ PresenterSync/
 
 ## Automated Verification Coverage
 
-* **Windows (AutoHotkey v2):** `56` automated suites including `tests\test_master_suite.ahk` (covering HUD rendering, OBS WS v5, UIA, Bridge, Watchdogs, Timeline, and Diagnostics) plus dedicated `v7.0.1`–`v10.2.0` feature, Protocol v2, RBAC, capture safety, operator console, source reset, grouped HUD, cross-network QR, & static audit suites.
+* **Windows (AutoHotkey v2):** `63` automated suites including `tests\test_master_suite.ahk` (covering HUD rendering, OBS WS v5, UIA, Bridge, Watchdogs, Timeline, and Diagnostics) plus dedicated `v7.0.1`–`v10.2.0` feature, Protocol v2, RBAC, capture safety, operator console, real-dialog layout, freeze monitor, bridge relay, & static audit suites.
 * **Cross-Process & Cross-Language E2E (Python):** `14` live multi-process suites (`test_host_bridge.py`, `test_multi_remote_e2e.py`, `test_udp_discovery_e2e.py`, `test_windows_self_updater_e2e.py`, `test_v762_cross_lang_crypto.py`, `test_v901_web_remote_js_e2e.py`, `test_v1020_scene_reset_e2e.py`, `test_v1020_web_remote_responsive_pip.py`, and `test_e2e_01`..`06`) verifying Web Remote responsive/Float HUD/live browser UI, Source-level Reset, Crash Failover & Re-Promotion, Sleep/Wake & Rapid Transition Stress, Standalone Cutoff, PTT Mutual Exclusion, CLI `WM_COPYDATA`, Watchdogs, and AES-256-GCM parity.
 * **Android (JVM & Lint):** Full JVM unit test suite (`testDebugUnitTest`), `lintDebug`, and signed release APK verification (`-PrequireReleaseSigning=true`).
+
+---
+
+## Versioning Policy (SemVer)
+
+PresenterSync follows **Semantic Versioning (`MAJOR.MINOR.PATCH`)** starting with `v10.2.0`:
+* **Patch (`10.2.x`):** Bug fixes, layout/stability hardening, and minor polish.
+* **Minor (`10.x.0`):** Backward-compatible feature releases across Windows, Android, and Web surfaces.
+* **Major (`11.0.0+`):** Breaking protocol, configuration, or architectural changes.
 
 ---
 

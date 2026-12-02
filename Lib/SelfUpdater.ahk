@@ -1027,6 +1027,17 @@ ShowWindowsUpdateAvailableDialog(updRes, cfg := "") {
     dlg.OnEvent("Escape", CloseDlg)
 
     Theme.NamedWindows["UpdateAvailablePrompt"] := dlg
+    WindowFit.RegisterAnchor(dlg, lblHeadline, {W: 1})
+    WindowFit.RegisterAnchor(dlg, lblSub, {W: 1})
+    WindowFit.RegisterAnchor(dlg, btnRecheck, {R: 1})
+    if (IsObject(ddlBuilds))
+        WindowFit.RegisterAnchor(dlg, ddlBuilds, {W: 1})
+    WindowFit.RegisterAnchor(dlg, lblNightlyWarn, {W: 1})
+    WindowFit.RegisterAnchor(dlg, edNotes, {W: 1, H: 1})
+    WindowFit.RegisterAnchor(dlg, btnPrimary, {FX: 0.0, FW: 0.5, B: 1})
+    WindowFit.RegisterAnchor(dlg, btnBrowser, {FX: 0.5, FW: 0.5, B: 1})
+    WindowFit.RegisterAnchor(dlg, btnSkip, {FX: 0.0, FW: 0.5, B: 1})
+    WindowFit.RegisterAnchor(dlg, btnLater, {FX: 0.5, FW: 0.5, B: 1})
     WindowFit.Show(dlg, "w480 AutoSize Center")
     btnPrimary.Focus()
     return dlg

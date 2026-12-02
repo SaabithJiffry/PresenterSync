@@ -1,46 +1,266 @@
 ; ==============================================================================
 ; Test Suite: test_v1020_responsive_windowfit.ahk
-; Description: Verifies v10.2.0 M3 (#3) Win32 Responsive WindowFit Engine:
-;              ComputeAnchoredRect math, DeferWindowPos resize scaling, Tab2
-;              header recalc, Finding B scroll preservation below designMinH,
-;              Close state cleanup (AUDIT-P1-06), and OperatorConsole Dark Mode
-;              + responsive anchors (AUDIT-P2-04).
+; Description: Verifies v10.2.0 M3 & M7D-B deterministic WindowFit engine:
+;   - ComputeAnchoredRect, ClampOuterSize (1366x768 @ 150% DPI), ComputeMinDipSize
+;   - Deterministic safe inference (no H on single-line, no B in Tab/GroupBox,
+;     no auto FX/FW splits, same-row collision guard gap >= 8 DIP + R:1)
+;   - Scrolled-resize baseline immutability (zero scroll-resize drift)
+;   - Tab2 header recalculation & Close HWND state cleanup
+;   - Real Primary & Windows Remote dialog instantiation across min, baseline,
+;     1024x700, 1440x900, 1920x1080, and scrolled-resize asserting 0 overlaps & 0 clips
 ; ==============================================================================
 
 #Requires AutoHotkey v2.0
 #SingleInstance Force
-SetTimer(() => ExitApp(124), -45000)
+#Warn VarUnset, StdOut
+SetTimer(() => ExitApp(124), -50000)
 OnError((err, mode) => (FileAppend("UNHANDLED_ERR: " err.Message " (" err.What ") at " err.File ":" err.Line "`n", "*"), ExitApp(1)))
 
+global g_IsTestMode := true
+global g_IsChildMode := (A_Args.Length >= 1 && A_Args[1] = "--audit-dialog-child")
+
 #Include "%A_LineFile%\..\..\Lib\WebSocket.ahk"
+#Include "%A_LineFile%\..\..\Lib\UIA.ahk"
 #Include "%A_LineFile%\..\..\Lib\Crypto.ahk"
 #Include "%A_LineFile%\..\..\Lib\Gdip.ahk"
-#Include "%A_LineFile%\..\..\Lib\UIA.ahk"
-#Include "%A_LineFile%\..\..\Lib\QrCode.ahk"
-#Include "%A_LineFile%\..\..\Lib\WindowFit.ahk"
 #Include "%A_LineFile%\..\..\Lib\OBS_Network.ahk"
+#Include "%A_LineFile%\..\..\Lib\SceneFreezeMonitor.ahk"
 #Include "%A_LineFile%\..\..\Lib\GUI_Config.ahk"
+#Include "%A_LineFile%\..\..\Lib\WindowFit.ahk"
 #Include "%A_LineFile%\..\..\Lib\OperatorConsole.ahk"
-
-global g_IsTestMode := true
+#Include "%A_LineFile%\..\..\Lib\HudSnakeGame.ahk"
+#Include "%A_LineFile%\..\..\Lib\HudArcadeBase.ahk"
+#Include "%A_LineFile%\..\..\Lib\ArcadeVault.ahk"
 
 Gdip.Startup()
-OnExit((*) => (Theme.Shutdown(), UIA.Shutdown(), Gdip.Shutdown()))
 
 passed := 0
 failed := 0
+traceFile := A_ScriptDir "\v1020_windowfit_results.log"
+try FileDelete(traceFile)
+
+TraceStep(msg) {
+    global traceFile
+    try FileAppend("[TRACE] " msg "`n", traceFile, "UTF-8")
+}
 
 AssertTrue(cond, label) {
-    global passed, failed
+    global passed, failed, traceFile
     if (cond) {
         passed++
     } else {
         failed++
+        try FileAppend("FAIL: " label "`n", traceFile, "UTF-8")
         try FileAppend("FAIL: " label "`n", "*")
     }
 }
 
-; 1. Pure ComputeAnchoredRect math
+GetSpecObj(hwnd, ctrlHwnd) {
+    if (!WindowFit._states.Has(hwnd))
+        return ""
+    for item in WindowFit._states[hwnd].items {
+        if (item.hwnd == ctrlHwnd)
+            return item.spec
+    }
+    return ""
+}
+
+AuditCurrentViewport(hwnd, label, checkBottomClip := true) {
+    global passed, failed
+    if (!WindowFit._states.Has(hwnd)) {
+        AssertTrue(false, label ": WindowFit state missing")
+        return
+    }
+    st := WindowFit._states[hwnd]
+    cr := WindowFit._GetClientSizePx(hwnd)
+    clW := cr.w
+    clH := cr.h
+    if (clW <= 0 || clH <= 0) {
+        AssertTrue(false, label ": invalid client rect")
+        return
+    }
+
+    visCtrls := []
+    tabWrappers := []
+    gbWrappers := []
+    for ctrl in st.g {
+        if (!ctrl.Hwnd)
+            continue
+        parentHwnd := 0
+        try parentHwnd := DllCall("GetParent", "ptr", ctrl.Hwnd, "ptr")
+        if (parentHwnd && parentHwnd != hwnd)
+            continue
+        if (!DllCall("user32\IsWindowVisible", "ptr", ctrl.Hwnd))
+            continue
+        rc := WindowFit._GetChildClientRectPx(hwnd, ctrl.Hwnd)
+        if (rc.w <= 0 || rc.h <= 0)
+            continue
+        rec := {ctrl: ctrl, hwnd: ctrl.Hwnd, type: ctrl.Type, x: rc.x, y: rc.y, w: rc.w, h: rc.h}
+        if (rec.type = "Tab" || rec.type = "Tab2" || rec.type = "Tab3")
+            tabWrappers.Push(rec)
+        else if (rec.type = "GroupBox")
+            gbWrappers.Push(rec)
+        else
+            visCtrls.Push(rec)
+    }
+
+    ; Bounds check for all visible children
+    boundsOk := true
+    boundFailMsg := ""
+    allVis := []
+    for t in tabWrappers
+        allVis.Push(t)
+    for gb in gbWrappers
+        allVis.Push(gb)
+    for vc in visCtrls
+        allVis.Push(vc)
+
+    allowBottomCheck := (checkBottomClip && st.pos == 0 && clH + 2 >= st.contentH)
+    for r in allVis {
+        if (r.x < -3 || r.x + r.w > clW + 3) {
+            boundsOk := false
+            boundFailMsg := Format("{} x=[{}..{}] clientW={}", r.type, r.x, r.x + r.w, clW)
+            break
+        }
+        if (allowBottomCheck && (r.y < -3 || r.y + r.h > clH + 3)) {
+            boundsOk := false
+            boundFailMsg := Format("{} y=[{}..{}] clientH={}", r.type, r.y, r.y + r.h, clH)
+            break
+        }
+    }
+    AssertTrue(boundsOk, label ": zero clipped/escaped controls" (boundFailMsg != "" ? " (" boundFailMsg ")" : ""))
+
+    ; Controls inside a Tab2 must stay inside the Tab2 viewport
+    tabContOk := true
+    tabContMsg := ""
+    for tc in tabWrappers {
+        for vc in visCtrls {
+            cx := vc.x + vc.w * 0.5
+            cy := vc.y + vc.h * 0.5
+            if (cx >= tc.x && cx <= tc.x + tc.w && vc.y >= tc.y && vc.y < tc.y + tc.h - 2) {
+                if (vc.x < tc.x + 1 || vc.x + vc.w > tc.x + tc.w + 2 || vc.y + vc.h > tc.y + tc.h + 2) {
+                    tabContOk := false
+                    tabContMsg := Format("{} [{},{} {}x{}] escapes Tab [{},{} {}x{}]", vc.type, vc.x, vc.y, vc.w, vc.h, tc.x, tc.y, tc.w, tc.h)
+                    break 2
+                }
+            }
+        }
+    }
+    AssertTrue(tabContOk, label ": tab child controls stay inside Tab2 bounds" (tabContMsg != "" ? " (" tabContMsg ")" : ""))
+
+    ; Pairwise overlap check across non-container visible siblings (allow 2px chrome touch)
+    ovOk := true
+    ovMsg := ""
+    n := visCtrls.Length
+    Loop n {
+        i := A_Index
+        a := visCtrls[i]
+        j := i + 1
+        while (j <= n) {
+            b := visCtrls[j]
+            ox := Min(a.x + a.w, b.x + b.w) - Max(a.x, b.x)
+            oy := Min(a.y + a.h, b.y + b.h) - Max(a.y, b.y)
+            if (ox > 3 && oy > 3) {
+                ovOk := false
+                ovMsg := Format("{}[{},{} {}x{}] vs {}[{},{} {}x{}] ox={} oy={}", a.type, a.x, a.y, a.w, a.h, b.type, b.x, b.y, b.w, b.h, ox, oy)
+                break 2
+            }
+            j++
+        }
+    }
+    AssertTrue(ovOk, label ": zero pairwise visible control overlaps" (ovMsg != "" ? " (" ovMsg ")" : ""))
+}
+
+FindTabControl(g) {
+    for ctrl in g {
+        if (ctrl.Type = "Tab" || ctrl.Type = "Tab2" || ctrl.Type = "Tab3")
+            return ctrl
+    }
+    return ""
+}
+
+AssertDialogLayoutClean(g, label) {
+    if (!IsObject(g) || !g.Hwnd || !WindowFit._states.Has(g.Hwnd)) {
+        AssertTrue(false, label ": dialog failed to register with WindowFit")
+        return
+    }
+    hwnd := g.Hwnd
+    st := WindowFit._states[hwnd]
+    dpi := WindowFit._GetDpiScale(hwnd)
+    wr0 := WindowFit._GetWindowRectPx(hwnd)
+    cr0 := WindowFit._GetClientSizePx(hwnd)
+    chromeW := wr0.w - cr0.w
+    chromeH := wr0.h - cr0.h
+    wa := WindowFit.GetActiveWorkArea(hwnd, true)
+    minDip := WindowFit.ComputeMinDipSize(st.designW, st.designH, wa.r - wa.l, dpi, WindowFit.MaxFraction)
+    minOuterH := Round(minDip.h * dpi) + chromeH
+    sbW := (st.contentH > Round(minDip.h * dpi) + 1) ? DllCall("user32\GetSystemMetrics", "int", 2, "int") : 0
+
+    viewports := [
+        {name: "baseline", w: Round(st.designW * dpi) + chromeW, h: Round(st.designH * dpi) + chromeH, checkBot: true},
+        {name: "min", w: Round(minDip.w * dpi) + chromeW + sbW, h: minOuterH, checkBot: false},
+        {name: "1024x700", w: 1024, h: Max(700, Round(st.designH * dpi) + chromeH), checkBot: true},
+        {name: "1440x900", w: 1440, h: 900, checkBot: true},
+        {name: "1920x1080", w: 1920, h: 1080, checkBot: true}
+    ]
+    tc := FindTabControl(g)
+    tabCount := IsObject(tc) ? DllCall("SendMessage", "ptr", tc.Hwnd, "uint", 0x1304, "ptr", 0, "ptr", 0, "int") : 0
+
+    for vp in viewports {
+        DllCall("user32\SetWindowPos", "ptr", hwnd, "ptr", 0, "int", 0, "int", 0, "int", vp.w, "int", vp.h, "uint", 0x0016)
+        Sleep(20)
+        WindowFit.ApplyResponsiveLayout(hwnd)
+        WindowFit._Refresh(hwnd)
+        if (tabCount > 0) {
+            Loop tabCount {
+                tc.Choose(A_Index)
+                Sleep(10)
+                AuditCurrentViewport(hwnd, label " [" vp.name " Tab " A_Index "]", vp.checkBot)
+            }
+            tc.Choose(1)
+        } else {
+            AuditCurrentViewport(hwnd, label " [" vp.name "]", vp.checkBot)
+        }
+    }
+
+    ; Scrolled-resize test: shrink height, scroll down if scrollable, widen, restore baseline
+    DllCall("user32\SetWindowPos", "ptr", hwnd, "ptr", 0, "int", 0, "int", 0, "int", Round(st.designW * dpi) + chromeW, "int", 280 + chromeH, "uint", 0x0016)
+    Sleep(20)
+    WindowFit.ApplyResponsiveLayout(hwnd)
+    WindowFit._Refresh(hwnd)
+    if (st.contentH > WindowFit._ViewH(hwnd) + 10)
+        WindowFit._ScrollTo(hwnd, 60)
+    DllCall("user32\SetWindowPos", "ptr", hwnd, "ptr", 0, "int", 0, "int", 0, "int", 1024, "int", 280 + chromeH, "uint", 0x0016)
+    Sleep(20)
+    WindowFit.ApplyResponsiveLayout(hwnd)
+    WindowFit._Refresh(hwnd)
+    AuditCurrentViewport(hwnd, label " [scrolled-wide]", false)
+
+    ; Restore baseline -> scroll must snap cleanly back to 0 without drift
+    DllCall("user32\SetWindowPos", "ptr", hwnd, "ptr", 0, "int", 0, "int", 0, "int", wr0.w, "int", wr0.h, "uint", 0x0016)
+    Sleep(20)
+    WindowFit.ApplyResponsiveLayout(hwnd)
+    WindowFit._Refresh(hwnd)
+    AssertTrue(st.pos == 0, label ": scroll resets cleanly to 0 after restore")
+    AuditCurrentViewport(hwnd, label " [restored]", true)
+}
+
+CloseTestDialog(g) {
+    if (!IsObject(g) || !g.Hwnd)
+        return
+    hwnd := g.Hwnd
+    try PostMessage(0x0010, 0, 0, hwnd) ; WM_CLOSE runs registered cleanup
+    if (WinExist("ahk_id " hwnd))
+        WinWaitClose("ahk_id " hwnd, , 1)
+    if (WinExist("ahk_id " hwnd)) {
+        try WindowFit._OnCloseCleanup(g)
+        try g.Destroy()
+    }
+}
+
+; ============================================================================
+; 1. Pure Math & 1366x768 @ 150% DPI Clamping
+; ============================================================================
 rStretch := WindowFit.ComputeAnchoredRect({x: 12, y: 10, w: 500, h: 200}, 600, 420, 900, 620, {W: 1, H: 1})
 AssertTrue(rStretch.x == 12 && rStretch.y == 10 && rStretch.w == 800 && rStretch.h == 400, "W:1 H:1 stretches width & height accurately")
 
@@ -53,7 +273,42 @@ AssertTrue(rCol2.x == 410 && rCol2.w == 380 && rCol2.y == 370, "FX:0.5 FW:0.5 pr
 rCenter := WindowFit.ComputeAnchoredRect({x: 200, y: 50, w: 200, h: 100}, 600, 400, 800, 400, {CX: 1})
 AssertTrue(rCenter.x == 300 && rCenter.w == 200, "CX:1 horizontally centers control on grow")
 
-; 2. Live GUI resize + Tab2 recalculation + Finding B floor + Close cleanup
+fit150 := WindowFit.ClampOuterSize(900, 900, 1366, 728, 0.90)
+AssertTrue(fit150.clamped && fit150.w == 900 && fit150.h == 655, "1366x768 @ 150% DPI clamps outer height <= 90% work area")
+
+minDip150 := WindowFit.ComputeMinDipSize(720, 570, 1366, 1.5, 0.90)
+AssertTrue(minDip150.w == 720 && minDip150.h == 260, "ComputeMinDipSize preserves 720 DIP width floor on 1366@150% while allowing vertical scroll shrink")
+
+; ============================================================================
+; 2. Deterministic Safe Inference & Collision Guard Unit Tests
+; ============================================================================
+gInf := Gui("+AlwaysOnTop -MinimizeBox -MaximizeBox", "Safe Inference Guard Test")
+edSingle := gInf.Add("Edit", "x14 y12 w360 h26", "Single line")
+ddlSingle := gInf.Add("DropDownList", "x14 y46 w360 Choose1", ["One", "Two"])
+btnRow1 := gInf.Add("Button", "x14 y84 w176 h28", "Half A")
+btnRow2 := gInf.Add("Button", "x198 y84 w176 h28", "Half B")
+edBlockedLeft := gInf.Add("Edit", "x14 y122 w300 h26", "Blocked right")
+btnFixedRight := gInf.Add("Button", "x318 y122 w56 h26", "Go") ; gap=4 DIP < 8 -> blocks left W:1!
+gb := gInf.Add("GroupBox", "x14 y158 w360 h100", "Container")
+btnInsideGb := gInf.Add("Button", "x24 y220 w120 h26", "InnerBtn")
+WindowFit.Show(gInf, "w390 h280 Center")
+
+spEd := GetSpecObj(gInf.Hwnd, edSingle.Hwnd)
+spDdl := GetSpecObj(gInf.Hwnd, ddlSingle.Hwnd)
+spB1 := GetSpecObj(gInf.Hwnd, btnRow1.Hwnd)
+spB2 := GetSpecObj(gInf.Hwnd, btnRow2.Hwnd)
+spBlk := GetSpecObj(gInf.Hwnd, edBlockedLeft.Hwnd)
+spInner := GetSpecObj(gInf.Hwnd, btnInsideGb.Hwnd)
+
+AssertTrue(spEd.H == 0 && spDdl.H == 0 && spB1.H == 0, "Single-line Edit/DDL/Button never auto-infer H > 0")
+AssertTrue(!spB1.hasFX && !spB1.hasFW && !spB2.hasFX && !spB2.hasFW, "Auto FX/FW button splitting is disabled (explicit only)")
+AssertTrue(spBlk.W == 0, "Same-row collision guard clears W:1 when gap < 8 DIP or right sibling stationary")
+AssertTrue(spInner.B == 0, "Controls inside GroupBox never auto-infer B:1")
+CloseTestDialog(gInf)
+
+; ============================================================================
+; 3. Live GUI resize + Tab2 recalculation + Finding B floor + Scrolled-Resize Drift + Cleanup
+; ============================================================================
 g := Gui("+AlwaysOnTop +MaximizeBox", "M3 Responsive Test")
 Theme.ApplyToWindow(g)
 edSearch := g.Add("Edit", "x14 y12 w480 h26", "Search")
@@ -80,8 +335,8 @@ hwnd := g.Hwnd
 AssertTrue(WindowFit._states.Has(hwnd), "WindowFit tracks responsive dialog")
 tabs.GetPos(, , &tabW0, &tabH0)
 btnClose.GetPos(&btnCloseX0, &btnCloseY0, &btnCloseW0)
+edY0 := WindowFit._GetChildClientRectPx(hwnd, edSearch.Hwnd).y
 
-; Grow window + trigger layout
 g.Move(, , 880, 610)
 Sleep(80)
 WindowFit.ApplyResponsiveLayout(hwnd)
@@ -93,12 +348,11 @@ AssertTrue(btnCloseY1 > btnCloseY0 + 120 && btnCloseW1 > btnCloseW0 + 40, "Foote
 AssertTrue(clrX1 > 650, "Top-right button tracks right edge (" clrX1 ")")
 AssertTrue(Theme.RecalcTabHeaderSizes(tabs), "Theme.RecalcTabHeaderSizes succeeds on live Tab2")
 
-; Minimize guard must not corrupt layout
 WindowFit._OnSize(g, -1, 0, 0)
 tabs.GetPos(, , &tabWMin)
 AssertTrue(tabWMin == tabW1, "Minimize event (-1) does not collapse layout")
 
-; Finding B shrink test: shrink below designH -> controls keep designH floor & scrollbar activates
+; Finding B shrink + scroll-resize drift test
 st := WindowFit._states[hwnd]
 st.designW := 600
 st.designH := 600
@@ -107,26 +361,323 @@ Sleep(60)
 WindowFit.ApplyResponsiveLayout(hwnd)
 WindowFit._Refresh(hwnd)
 AssertTrue(st.contentH > WindowFit._ViewH(hwnd), "Finding B vertical scrollbar activates when viewport shrinks below designH")
+WindowFit._ScrollTo(hwnd, 75)
+g.Move(, , 820, 320)
+Sleep(40)
+WindowFit.ApplyResponsiveLayout(hwnd)
+WindowFit._Refresh(hwnd)
+edYScrolled := WindowFit._GetChildClientRectPx(hwnd, edSearch.Hwnd).y
+g.Move(, , 600, 650)
+Sleep(40)
+WindowFit.ApplyResponsiveLayout(hwnd)
+WindowFit._Refresh(hwnd)
+edYRestored := WindowFit._GetChildClientRectPx(hwnd, edSearch.Hwnd).y
+AssertTrue(st.pos == 0 && Abs(edYRestored - edY0) <= 2, "Zero scroll-resize drift after shrink->scroll->widen->restore (y0=" edY0 " yRest=" edYRestored ")")
 
-; Close cleanup test (AUDIT-P1-06)
 WindowFit._OnCloseCleanup(g)
 g.Destroy()
 AssertTrue(!WindowFit._states.Has(hwnd), "WindowFit._states releases closed HWND (no leak)")
 
-; 3. OperatorConsole Dark Theme & Responsive Anchors (AUDIT-P2-04)
-tmpIni := A_Temp "\ps_v1020_m3_" A_TickCount ".ini"
+; ============================================================================
+; 4. REAL PRIMARY DIALOGS ZERO-OVERLAP & ZERO-CLIP AUDIT
+; ============================================================================
+TraceStep("Starting Primary dialog audit")
+tmpIni := A_Temp "\ps_v1020_m7db_" A_TickCount ".ini"
 if FileExist(tmpIni)
     FileDelete(tmpIni)
 cfg := Config(tmpIni)
+cfg.EnableWS := false
+cfg.EnableZoom := false
+cfg.EnableRemoteConnections := false
 stOp := OverlayState(cfg)
 stOp.suppressNudgeBanners := true
+
+TraceStep("Open ControlCenter")
+ccGui := ShowControlCenterWindow(cfg, stOp)
+AssertDialogLayoutClean(ccGui, "Primary.ControlCenter(6Tabs)")
+CloseTestDialog(ccGui)
+
+TraceStep("Open HudGestures")
+gestGui := ShowHudGestureSettingsUI(cfg, stOp, "primary")
+AssertDialogLayoutClean(gestGui, "Primary.HudGestures")
+CloseTestDialog(gestGui)
+
+TraceStep("Open HelpWindow")
+helpGui := ShowHelpWindow(cfg, stOp)
+AssertDialogLayoutClean(helpGui, "Primary.HelpWindow")
+CloseTestDialog(helpGui)
+
+TraceStep("Open AboutWindow")
+aboutGui := ShowAboutWindow(cfg, stOp)
+AssertDialogLayoutClean(aboutGui, "Primary.AboutWindow")
+CloseTestDialog(aboutGui)
+
+TraceStep("Open ProfileManager")
+profGui := ShowProfileManagerUI(cfg, stOp)
+AssertDialogLayoutClean(profGui, "Primary.ProfileManager")
+CloseTestDialog(profGui)
+
+TraceStep("Open RemoteCompanionInfo")
+compGui := ShowRemoteCompanionInfo(cfg, stOp)
+AssertDialogLayoutClean(compGui, "Primary.RemoteCompanionInfo")
+CloseTestDialog(compGui)
+
+TraceStep("Open ObsSettings")
+obsSetGui := ChangeObsSettingsUI(cfg, stOp)
+AssertDialogLayoutClean(obsSetGui, "Primary.ObsSettings")
+CloseTestDialog(obsSetGui)
+
+TraceStep("Open AppHotkeys")
+appHkGui := ChangeAppHotkeysUI(cfg, stOp)
+AssertDialogLayoutClean(appHkGui, "Primary.AppHotkeys")
+CloseTestDialog(appHkGui)
+
+TraceStep("Open UpdateAvailablePrompt")
+
+mockUpd := {
+    updateAvailable: true,
+    rollbackAvailable: false,
+    isAlreadyInstalled: false,
+    current: "10.2.0",
+    latest: "10.3.0",
+    channel: "Nightly",
+    statusHeadline: "Nightly Update Ready (abcdef1)",
+    infoBoxText: "Full title + detailed changelog body for layout validation.",
+    releaseNotes: "Full release notes body",
+    url: "https://github.com/SaabithJiffry/PresenterSync/releases",
+    assetUrl: "",
+    assetName: "PresenterSync.exe",
+    sha256Url: "https://example.invalid/SHA256SUMS.txt",
+    nightlyBuilds: [{label: "abcdef1 (Main)", sha: "abcdef1", shortSha: "abcdef1", title: "Sample Nightly", body: "Full description", url: "https://github.com/SaabithJiffry/PresenterSync"}]
+}
+updGui := ShowWindowsUpdateAvailableDialog(mockUpd, cfg)
+AssertDialogLayoutClean(updGui, "Primary.UpdateAvailablePrompt")
+CloseTestDialog(updGui)
+
 AssertTrue(OperatorConsole.Show(cfg, stOp), "OperatorConsole.Show opens")
 opHwnd := OperatorConsole._gui.Hwnd
 AssertTrue(OperatorConsole._gui.HasOwnProp("_isDark"), "OperatorConsole applies Theme.ApplyToWindow")
 AssertTrue(WindowFit._states.Has(opHwnd) && WindowFit._states[opHwnd].responsive, "OperatorConsole enables responsive WindowFit")
+AssertDialogLayoutClean(OperatorConsole._gui, "Primary.OperatorConsole")
 OperatorConsole.Close()
 AssertTrue(!WindowFit._states.Has(opHwnd) || !WinExist("ahk_id " opHwnd), "OperatorConsole closes cleanly")
 
+; ============================================================================
+; 5. REAL WINDOWS REMOTE DIALOGS ZERO-OVERLAP AUDIT (ISOLATED SUBPROCESS)
+; ============================================================================
+remSrc := FileRead(A_ScriptDir "\..\PresenterSync_Remote.ahk", "UTF-8")
+lines := StrSplit(remSrc, "`n", "`r")
+remoteRunner := A_Temp "\ps_remote_wf_runner_" A_TickCount ".ahk"
+remoteLog := A_Temp "\ps_remote_wf_log_" A_TickCount ".txt"
+TraceStep("Preparing Remote runner")
+remClassPart := ""
+remFnPart := ""
+Loop lines.Length {
+    if (A_Index >= 82 && A_Index <= 794)
+        remClassPart .= lines[A_Index] "`n"
+    else if (A_Index >= 876)
+        remFnPart .= lines[A_Index] "`n"
+}
+
+repoRoot := A_ScriptDir "\.."
+sh := Chr(35)
+auditHelper := "global g_IsTestMode := true`n"
+    . "global AppConfig := ''`n"
+    . "global AppState := ''`n"
+    . "global g_RemoteCli := { instanceName: '', pairingUri: '' }`n"
+    . sh "Requires AutoHotkey v2.0`n"
+    . sh "SingleInstance Force`n"
+    . sh "Warn VarUnset, StdOut`n"
+    . "SetTimer(() => ExitApp(124), -35000)`n"
+    . "OnError((err, mode) => (FileAppend('REMOTE_ERR: ' err.Message ' (' err.File ':' err.Line ')``n', '*'), ExitApp(2)))`n"
+for _, incRel in ["WebSocket.ahk", "Crypto.ahk", "RemoteBridgeClient.ahk", "Gdip.ahk", "QrCode.ahk", "BridgePairReceiver.ahk", "OBS_Network.ahk", "GUI_Config.ahk", "WindowFit.ahk", "HudSnakeGame.ahk", "HudArcadeBase.ahk", "ArcadeVault.ahk"]
+    auditHelper .= sh 'Include "' repoRoot '\Lib\' incRel '"`n'
+
+remoteBody := '
+(
+Gdip.Startup()
+OnExit((*) => (Theme.Shutdown(), Gdip.Shutdown()))
+tmpRemIni := "__INI__"
+try FileDelete(tmpRemIni)
+AppConfig := RemoteConfig(tmpRemIni)
+AppConfig.HostAddress := "127.0.0.1"
+AppConfig.SessionPairingCode := "ABC-123"
+AppState := RemoteState(AppConfig)
+passed := 0
+failed := 0
+logOut := "__LOG__"
+try FileDelete(logOut)
+
+AssertR(cond, lbl) {
+    global passed, failed, logOut
+    if (cond)
+        passed++
+    else {
+        failed++
+        FileAppend("FAIL: " lbl Chr(10), logOut, "UTF-8")
+    }
+}
+
+CheckDlg(g, lbl) {
+    if (!IsObject(g) || !g.Hwnd || !WindowFit._states.Has(g.Hwnd)) {
+        AssertR(false, lbl ": WindowFit not registered")
+        return
+    }
+    hwnd := g.Hwnd
+    st := WindowFit._states[hwnd]
+    dpi := WindowFit._GetDpiScale(hwnd)
+    wr0 := WindowFit._GetWindowRectPx(hwnd)
+    cr0 := WindowFit._GetClientSizePx(hwnd)
+    cW := wr0.w - cr0.w
+    cH := wr0.h - cr0.h
+    wa := WindowFit.GetActiveWorkArea(hwnd, true)
+    minD := WindowFit.ComputeMinDipSize(st.designW, st.designH, wa.r - wa.l, dpi, WindowFit.MaxFraction)
+    sbW := (st.contentH > Round(minD.h * dpi) + 1) ? DllCall("user32\GetSystemMetrics", "int", 2, "int") : 0
+    vps := [
+        {n: "baseline", w: wr0.w, h: wr0.h, chkB: true},
+        {n: "min", w: Round(minD.w * dpi) + cW + sbW, h: Round(minD.h * dpi) + cH, chkB: false},
+        {n: "1024x700", w: 1024, h: Max(700, wr0.h), chkB: true},
+        {n: "1440x900", w: 1440, h: 900, chkB: true},
+        {n: "1920x1080", w: 1920, h: 1080, chkB: true}
+    ]
+    tc := ""
+    for c in g {
+        if (c.Type = "Tab" || c.Type = "Tab2" || c.Type = "Tab3") {
+            tc := c
+            break
+        }
+    }
+    tCnt := IsObject(tc) ? DllCall("SendMessage", "ptr", tc.Hwnd, "uint", 0x1304, "ptr", 0, "ptr", 0, "int") : 0
+    _CheckVp(vpName, chkBot) {
+        cr := WindowFit._GetClientSizePx(hwnd)
+        vis := []
+        for c in st.g {
+            if (!c.Hwnd)
+                continue
+            pH := 0
+            try pH := DllCall("GetParent", "ptr", c.Hwnd, "ptr")
+            if (pH && pH != hwnd)
+                continue
+            if (!DllCall("user32\IsWindowVisible", "ptr", c.Hwnd))
+                continue
+            rc := WindowFit._GetChildClientRectPx(hwnd, c.Hwnd)
+            if (rc.w <= 0 || rc.h <= 0)
+                continue
+            if (c.Type = "Tab" || c.Type = "Tab2" || c.Type = "Tab3" || c.Type = "GroupBox")
+                continue
+            if (rc.x < -3 || rc.x + rc.w > cr.w + 3) {
+                AssertR(false, lbl " [" vpName "]: clipped H " c.Type " [" rc.x ".." (rc.x + rc.w) "] vs " cr.w)
+                return
+            }
+            if (chkBot && st.pos == 0 && cr.h + 2 >= st.contentH && (rc.y < -3 || rc.y + rc.h > cr.h + 3)) {
+                AssertR(false, lbl " [" vpName "]: clipped V " c.Type " [" rc.y ".." (rc.y + rc.h) "] vs " cr.h)
+                return
+            }
+            vis.Push({t: c.Type, x: rc.x, y: rc.y, w: rc.w, h: rc.h})
+        }
+        n := vis.Length
+        Loop n {
+            i := A_Index
+            a := vis[i]
+            j := i + 1
+            while (j <= n) {
+                b := vis[j]
+                ox := Min(a.x + a.w, b.x + b.w) - Max(a.x, b.x)
+                oy := Min(a.y + a.h, b.y + b.h) - Max(a.y, b.y)
+                if (ox > 3 && oy > 3) {
+                    AssertR(false, lbl " [" vpName "]: overlap " a.t " vs " b.t " ox=" ox " oy=" oy)
+                    return
+                }
+                j++
+            }
+        }
+        AssertR(true, lbl " [" vpName "]: clean")
+    }
+    for vp in vps {
+        DllCall("user32\SetWindowPos", "ptr", hwnd, "ptr", 0, "int", 0, "int", 0, "int", vp.w, "int", vp.h, "uint", 0x0016)
+        Sleep(15)
+        WindowFit.ApplyResponsiveLayout(hwnd)
+        WindowFit._Refresh(hwnd)
+        if (tCnt > 0) {
+            Loop tCnt {
+                tc.Choose(A_Index)
+                Sleep(10)
+                _CheckVp(vp.n " Tab " A_Index, vp.chkB)
+            }
+            tc.Choose(1)
+        } else {
+            _CheckVp(vp.n, vp.chkB)
+        }
+    }
+    DllCall("user32\SetWindowPos", "ptr", hwnd, "ptr", 0, "int", 0, "int", 0, "int", wr0.w, "int", wr0.h, "uint", 0x0016)
+    Sleep(15)
+    WindowFit.ApplyResponsiveLayout(hwnd)
+    WindowFit._Refresh(hwnd)
+}
+
+CloseR(g) {
+    if (!IsObject(g) || !g.Hwnd)
+        return
+    h := g.Hwnd
+    try PostMessage(0x0010, 0, 0, h)
+    WinWaitClose("ahk_id " h, , 1)
+    if (WinExist("ahk_id " h)) {
+        try WindowFit._OnCloseCleanup(g)
+        try g.Destroy()
+    }
+}
+
+gConn := ShowRemoteConnectionUI(AppConfig, AppState, false)
+CheckDlg(gConn, "Remote.ConnectionUI")
+CloseR(gConn)
+
+gWiz := ShowRemoteFirstRunWizard(AppConfig, AppState)
+CheckDlg(gWiz, "Remote.FirstRunWizard")
+CloseR(gWiz)
+
+gBp := ShowRemoteBridgePairDialog(AppConfig, AppState)
+CheckDlg(gBp, "Remote.BridgePairDialog")
+CloseR(gBp)
+
+gDeck := ShowRemoteTouchDeckGUI(AppConfig, AppState)
+WindowFit.Show(gDeck, "w620 h520")
+CheckDlg(gDeck, "Remote.TouchDeckGUI")
+CloseR(gDeck)
+
+gHelp := ShowRemoteHelpUI(AppConfig, AppState)
+CheckDlg(gHelp, "Remote.HelpUI")
+CloseR(gHelp)
+
+gAbt := ShowRemoteAboutUI(AppConfig, AppState)
+CheckDlg(gAbt, "Remote.AboutUI")
+CloseR(gAbt)
+
+gHk := ChangeRemoteAppHotkeysUI(AppConfig, AppState)
+CheckDlg(gHk, "Remote.AppHotkeysUI")
+CloseR(gHk)
+
+try FileDelete(tmpRemIni)
+FileAppend(Format("REMOTE_SUMMARY passed={} failed={}" Chr(10), passed, failed), logOut, "UTF-8")
+ExitApp(failed > 0 ? 1 : 0)
+)'
+remoteBody := StrReplace(StrReplace(remoteBody, "__INI__", A_Temp "\ps_v1020_rem_wf_" A_TickCount ".ini"), "__LOG__", remoteLog)
+
+FileAppend(auditHelper "`n" remClassPart "`n" remoteBody "`n" remFnPart "`n", remoteRunner, "UTF-8")
+TraceStep("Launching Remote runner")
+rcRem := RunWait('cmd.exe /c ""' A_AhkPath '" /ErrorStdOut=UTF-8 /force "' remoteRunner '" > "' remoteLog '.std" 2>&1"', , "Hide")
+remOut := FileExist(remoteLog) ? FileRead(remoteLog, "UTF-8") : ""
+remStd := FileExist(remoteLog ".std") ? FileRead(remoteLog ".std", "UTF-8") : ""
+try FileDelete(remoteRunner)
+try FileDelete(remoteLog)
+try FileDelete(remoteLog ".std")
+TraceStep("Remote runner finished rc=" rcRem)
+AssertTrue(rcRem == 0 && InStr(remOut, "failed=0") > 0, "Real Windows Remote dialogs pass 0-overlap / 0-clip layout audit (rc=" rcRem ") " StrReplace(Trim(remOut " " remStd), "`n", " | "))
+
 try FileDelete(tmpIni)
+if (failed == 0)
+    try FileDelete(traceFile)
+Theme.Shutdown()
+UIA.Shutdown()
+Gdip.Shutdown()
 FileAppend("PASS=" passed " FAIL=" failed "`n", "*")
 ExitApp(failed > 0 ? 1 : 0)

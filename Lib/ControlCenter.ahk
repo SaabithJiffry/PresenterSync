@@ -396,15 +396,15 @@ ShowHelpWindow(cfg, state := "", *) {
         . resetHkDisp "`n"
         . FormatHK(activeConfKey) "  /  " FormatHK(cfg.ZoomRecHotkey) "  /  " FormatHK(cfg.ZoomPauseHotkey) "  (" normApp ")`n"
         . "Locked [0 Credits]  (Diagnostic clearance required)"
-    Theme.RegisterControl(helpGui, helpGui.Add("Text", "x30 y122 w200 h222", scCol1), "Text", "tabMuted")
-    Theme.RegisterControl(helpGui, helpGui.Add("Text", "x238 y122 w572 h222", scCol2), "Text", "tabText")
+    Theme.RegisterControl(helpGui, helpGui.Add("Text", "x30 y122 w200 h208", scCol1), "Text", "tabMuted")
+    Theme.RegisterControl(helpGui, helpGui.Add("Text", "x238 y122 w572 h208", scCol2), "Text", "tabText")
 
     shortcutNotes := "HOW SHORTCUTS WORK`r`n"
         . "• Hardware Clicker Mute Button: Works in Full PPT + Mute and Pointer Mute Only modes, protected by a 150ms hardware debounce and automatic pause while any PresenterSync settings window is active.`r`n"
         . "• Mutual Exclusion Shield: Binding PgDn, Esc, Tab, or F5 as your Clicker Mute Button automatically excludes it from PowerPoint slide forwarding so one button press never changes a slide AND mutes at once.`r`n"
         . "• Fallback Shortcuts (OBS / Zoom / Teams / Meet): Fired automatically when OBS WebSocket Sync is disabled (Mode 1 / 3) or when syncing Conferencing mute in Mode 2 / Mode 3.`r`n"
         . "• Disable Any Key: Clear a shortcut box or enter 'None' to leave it unbound."
-    AddHelpGuideEdit(helpGui, 30, 336, 780, 152, shortcutNotes)
+    AddHelpGuideEdit(helpGui, 30, 338, 780, 150, shortcutNotes)
 
     btnAppHk := helpGui.Add("Button", "x30 y498 w186 h34", "Edit App Shortcuts")
     btnObsHk := helpGui.Add("Button", "x228 y498 w186 h34", "Edit OBS Settings")
@@ -596,23 +596,29 @@ ShowAboutWindow(cfg := "", state := "", *) {
     Theme.NamedWindows["AboutWindow"] := aboutGui
 
     iconSource := A_IsCompiled ? A_ScriptFullPath : (FileExist(A_ScriptDir "\assets\PresenterSync.ico") ? A_ScriptDir "\assets\PresenterSync.ico" : A_LineFile "\..\..\assets\PresenterSync.ico")
+    picAbout := ""
     if FileExist(iconSource)
-        aboutGui.Add("Picture", "x203 y16 w64 h64", iconSource)
+        picAbout := aboutGui.Add("Picture", "x203 y16 w64 h64", iconSource)
 
     aboutGui.SetFont("s16 w700 norm", Theme.UiFont)
-    Theme.RegisterControl(aboutGui, aboutGui.Add("Text", "x20 y88 w430 h30 Center", "PresenterSync"), "Text")
+    lblAboutTitle := aboutGui.Add("Text", "x20 y88 w430 h30 Center", "PresenterSync")
+    Theme.RegisterControl(aboutGui, lblAboutTitle, "Text")
 
     aboutGui.SetFont("s10 w700 norm", Theme.UiFont)
-    Theme.RegisterControl(aboutGui, aboutGui.Add("Text", "x20 y120 w430 h20 Center", "Version " UIConstants.APP_VERSION "  -  Primary Host Suite"), "Text", "accent")
+    lblAboutVer := aboutGui.Add("Text", "x20 y120 w430 h20 Center", "Version " UIConstants.APP_VERSION "  -  Primary Host Suite")
+    Theme.RegisterControl(aboutGui, lblAboutVer, "Text", "accent")
 
     aboutGui.SetFont("s9 w400 norm", Theme.UiFont)
-    Theme.RegisterControl(aboutGui, aboutGui.Add("Text", "x20 y142 w430 h20 Center", "OBS Studio WebSocket v5, UIA Meeting Telemetry & Smart Clicker Control"), "Text", "muted")
+    lblAboutSub := aboutGui.Add("Text", "x20 y142 w430 h20 Center", "OBS Studio WebSocket v5, UIA Meeting Telemetry & Smart Clicker Control")
+    Theme.RegisterControl(aboutGui, lblAboutSub, "Text", "muted")
 
     aboutGui.SetFont("s9 w600 norm", Theme.UiFont)
-    Theme.RegisterControl(aboutGui, aboutGui.Add("Text", "x20 y164 w430 h18 Center", "Created by Saabith Jiffry"), "Text")
+    lblAboutAuth := aboutGui.Add("Text", "x20 y164 w430 h18 Center", "Created by Saabith Jiffry")
+    Theme.RegisterControl(aboutGui, lblAboutAuth, "Text")
 
     aboutGui.SetFont("s9 w700 norm", Theme.UiFont)
-    Theme.RegisterControl(aboutGui, aboutGui.Add("Text", "x20 y192 w430 h18", "Included Primary Host Capabilities & Highlights:"), "Text")
+    lblAboutCaps := aboutGui.Add("Text", "x20 y192 w430 h18", "Included Primary Host Capabilities & Highlights:")
+    Theme.RegisterControl(aboutGui, lblAboutCaps, "Text")
 
     aboutGui.SetFont("s9 w400 norm", Theme.UiFont)
     primCapsText := "Full presenter host suite engineered for live lecturing, streaming & hybrid classrooms.`r`n`r`n"
@@ -623,7 +629,7 @@ ShowAboutWindow(cfg := "", state := "", *) {
         . Chr(0x2022) " 3 Audio Routing Modes & Clicker Control: OBS VB-Cable, Direct Conf (Zoom/Teams/Meet) & Dual Sync, 1-click Capture Keystroke buttons, Cough Hold, Mutual Exclusion Shield & PPT forwarding.`r`n"
         . Chr(0x2022) " Remote Companion Host (Bridge :4456, UDP :4457 & WAN Relay): Zero-config LAN/mDNS/QR pairing for Windows, Android & Zero-Install Browser Web Remote (favicon, About, Clean Disconnect, Direct OBS :4455 fallback).`r`n"
         . Chr(0x2022) " Reorganized Tray Menus, Custom Hex Colors, Control Center, Guided Setup Wizard & SHA-256 GitHub Self-Updater."
-    AddHelpGuideEdit(aboutGui, 20, 214, 430, 224, primCapsText)
+    edAboutCaps := AddHelpGuideEdit(aboutGui, 20, 214, 430, 224, primCapsText)
 
     aboutGui.SetFont("s9 w400 norm", Theme.UiFont)
     gitBtn := aboutGui.Add("Button", "x20 y450 w208 h30", "GitHub Repo")
@@ -655,6 +661,18 @@ ShowAboutWindow(cfg := "", state := "", *) {
     if (IsSet(ArcadeVault) && IsObject(cfg))
         vaultExtraH := ArcadeVault.AttachAboutVaultSection(aboutGui, cfg, state, 20, 526, 430, false, (c, s) => ShowAboutWindow(c, s))
 
+    if (IsObject(picAbout))
+        WindowFit.RegisterAnchor(aboutGui, picAbout, {CX: 1})
+    WindowFit.RegisterAnchor(aboutGui, lblAboutTitle, {W: 1})
+    WindowFit.RegisterAnchor(aboutGui, lblAboutVer, {W: 1})
+    WindowFit.RegisterAnchor(aboutGui, lblAboutSub, {W: 1})
+    WindowFit.RegisterAnchor(aboutGui, lblAboutAuth, {W: 1})
+    WindowFit.RegisterAnchor(aboutGui, lblAboutCaps, {W: 1})
+    WindowFit.RegisterAnchor(aboutGui, edAboutCaps, {W: 1, H: 1})
+    WindowFit.RegisterAnchor(aboutGui, gitBtn, {FX: 0.0, FW: 0.5, B: 1})
+    WindowFit.RegisterAnchor(aboutGui, updBtn, {FX: 0.5, FW: 0.5, B: 1})
+    WindowFit.RegisterAnchor(aboutGui, helpBtn, {FX: 0.0, FW: 0.5, B: 1})
+    WindowFit.RegisterAnchor(aboutGui, closeBtn, {FX: 0.5, FW: 0.5, B: 1})
     WindowFit.Show(aboutGui, "w470 h" (536 + vaultExtraH) " Center")
     closeBtn.Focus()
     return aboutGui
@@ -712,23 +730,23 @@ ShowHudGestureSettingsUI(cfg, state := "", surface := "primary", *) {
 
     curDelay := GetSceneResetDelayMs(cfg)
     elements := [
-        { type: "Text", opts: "xm w520 h22 role:tabText", text: "OBS Source Reset Delay (ms, 50-1500, default 150):" },
+        { type: "Text", opts: "xm w520 h22", text: "OBS Source Reset Delay (ms, 50-1500, default 150):", anchor: {W: 1} },
         { type: "Edit", id: "resetDelay", opts: "xm y+4 w120 h24", value: String(curDelay) },
-        { type: "Text", opts: "xm y+10 w520 h20 role:tabText", text: "Mute Pill Gestures (Single / Double / Long 0.6s / Very Long 1.4s):" },
-        { type: "DropDownList", id: "micS", opts: "xm y+4 w126 Choose" mS.chooseIdx, items: mS.labels },
-        { type: "DropDownList", id: "micD", opts: "x+6 yp w126 Choose" mD.chooseIdx, items: mD.labels },
-        { type: "DropDownList", id: "micL", opts: "x+6 yp w126 Choose" mL.chooseIdx, items: mL.labels },
-        { type: "DropDownList", id: "micV", opts: "x+6 yp w126 Choose" mV.chooseIdx, items: mV.labels },
-        { type: "Text", opts: "xm y+10 w520 h20 role:tabText", text: "OBS Recording Gestures (Pause/Resume ignores when idle):" },
-        { type: "DropDownList", id: "recS", opts: "xm y+4 w126 Choose" rS.chooseIdx, items: rS.labels },
-        { type: "DropDownList", id: "recD", opts: "x+6 yp w126 Choose" rD.chooseIdx, items: rD.labels },
-        { type: "DropDownList", id: "recL", opts: "x+6 yp w126 Choose" rL.chooseIdx, items: rL.labels },
-        { type: "DropDownList", id: "recV", opts: "x+6 yp w126 Choose" rV.chooseIdx, items: rV.labels },
-        { type: "Text", opts: "xm y+10 w520 h20 role:tabText", text: "OBS Scene Pill Gestures (Drag always cancels hold):" },
-        { type: "DropDownList", id: "scnS", opts: "xm y+4 w126 Choose" sS.chooseIdx, items: sS.labels },
-        { type: "DropDownList", id: "scnD", opts: "x+6 yp w126 Choose" sD.chooseIdx, items: sD.labels },
-        { type: "DropDownList", id: "scnL", opts: "x+6 yp w126 Choose" sL.chooseIdx, items: sL.labels },
-        { type: "DropDownList", id: "scnV", opts: "x+6 yp w126 Choose" sV.chooseIdx, items: sV.labels }
+        { type: "Text", opts: "xm y+10 w520 h20", text: "Mute Pill Gestures (Single / Double / Long 0.6s / Very Long 1.4s):", anchor: {W: 1} },
+        { type: "DropDownList", id: "micS", opts: "xm y+4 w126 Choose" mS.chooseIdx, items: mS.labels, anchor: {FX: 0.0, FW: 0.25} },
+        { type: "DropDownList", id: "micD", opts: "x+6 yp w126 Choose" mD.chooseIdx, items: mD.labels, anchor: {FX: 0.25, FW: 0.25} },
+        { type: "DropDownList", id: "micL", opts: "x+6 yp w126 Choose" mL.chooseIdx, items: mL.labels, anchor: {FX: 0.50, FW: 0.25} },
+        { type: "DropDownList", id: "micV", opts: "x+6 yp w126 Choose" mV.chooseIdx, items: mV.labels, anchor: {FX: 0.75, FW: 0.25} },
+        { type: "Text", opts: "xm y+10 w520 h20", text: "OBS Recording Gestures (Pause/Resume ignores when idle):", anchor: {W: 1} },
+        { type: "DropDownList", id: "recS", opts: "xm y+4 w126 Choose" rS.chooseIdx, items: rS.labels, anchor: {FX: 0.0, FW: 0.25} },
+        { type: "DropDownList", id: "recD", opts: "x+6 yp w126 Choose" rD.chooseIdx, items: rD.labels, anchor: {FX: 0.25, FW: 0.25} },
+        { type: "DropDownList", id: "recL", opts: "x+6 yp w126 Choose" rL.chooseIdx, items: rL.labels, anchor: {FX: 0.50, FW: 0.25} },
+        { type: "DropDownList", id: "recV", opts: "x+6 yp w126 Choose" rV.chooseIdx, items: rV.labels, anchor: {FX: 0.75, FW: 0.25} },
+        { type: "Text", opts: "xm y+10 w520 h20", text: "OBS Scene Pill Gestures (Drag always cancels hold):", anchor: {W: 1} },
+        { type: "DropDownList", id: "scnS", opts: "xm y+4 w126 Choose" sS.chooseIdx, items: sS.labels, anchor: {FX: 0.0, FW: 0.25} },
+        { type: "DropDownList", id: "scnD", opts: "x+6 yp w126 Choose" sD.chooseIdx, items: sD.labels, anchor: {FX: 0.25, FW: 0.25} },
+        { type: "DropDownList", id: "scnL", opts: "x+6 yp w126 Choose" sL.chooseIdx, items: sL.labels, anchor: {FX: 0.50, FW: 0.25} },
+        { type: "DropDownList", id: "scnV", opts: "x+6 yp w126 Choose" sV.chooseIdx, items: sV.labels, anchor: {FX: 0.75, FW: 0.25} }
     ]
 
     SaveGestures(values, ctrls, dlg) {
@@ -767,7 +785,8 @@ ShowHudGestureSettingsUI(cfg, state := "", surface := "primary", *) {
 
     return BuildSettingsWindow("HUD Gestures & Reset Delay", elements, SaveGestures, {
         saveBtnText: "Save & Apply",
-        saveBtnOpts: "xm w522 h32 Default y+16"
+        saveBtnOpts: "xm w522 h32 Default y+16",
+        saveBtnAnchor: {W: 1, B: 1}
     })
 }
 
@@ -800,26 +819,27 @@ ChangeAppHotkeysUI(cfg, state := "", *) {
 
     elements := [
         {type: "Text", opts: "xm w160 h25 +0x200", text: "Cycle Pointer Mode:"},
-        {type: "Shortcut", id: "ppt", opts: "x+10 yp w310 h25", value: cfg.PptHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Cycle Pointer Mode"},
+        {type: "Shortcut", id: "ppt", opts: "x+10 yp w310 h25", value: cfg.PptHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Cycle Pointer Mode", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm y+8 w160 h25 +0x200", text: "Toggle OBS WebSocket:"},
-        {type: "Shortcut", id: "ws", opts: "x+10 yp w310 h25", value: cfg.WsHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Toggle OBS Sync"},
+        {type: "Shortcut", id: "ws", opts: "x+10 yp w310 h25", value: cfg.WsHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Toggle OBS Sync", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm y+8 w160 h25 +0x200", text: "Toggle Conf Monitor:"},
-        {type: "Shortcut", id: "zoom", opts: "x+10 yp w310 h25", value: cfg.ZoomHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Toggle Conf Monitor"},
+        {type: "Shortcut", id: "zoom", opts: "x+10 yp w310 h25", value: cfg.ZoomHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Toggle Conf Monitor", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm y+8 w160 h25 +0x200", text: "Toggle Indicator:"},
-        {type: "Shortcut", id: "ind", opts: "x+10 yp w310 h25", value: cfg.IndHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Toggle Indicator"},
+        {type: "Shortcut", id: "ind", opts: "x+10 yp w310 h25", value: cfg.IndHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Toggle Indicator", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm y+8 w160 h25 +0x200", text: "Suspend Hotkeys:"},
-        {type: "Shortcut", id: "susp", opts: "x+10 yp w310 h25", value: cfg.SuspendHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Suspend Hotkeys"},
+        {type: "Shortcut", id: "susp", opts: "x+10 yp w310 h25", value: cfg.SuspendHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Suspend Hotkeys", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm y+8 w160 h25 +0x200", text: "Exit PresenterSync:"},
-        {type: "Shortcut", id: "exit", opts: "x+10 yp w310 h25", value: cfg.ExitHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Exit PresenterSync"},
+        {type: "Shortcut", id: "exit", opts: "x+10 yp w310 h25", value: cfg.ExitHotkey, required: true, errorMsg: "Shortcuts cannot be left blank.", captureTitle: "Capture Exit PresenterSync", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm y+8 w160 h25 +0x200", text: "Remote Setup / QR Info:"},
-        {type: "Shortcut", id: "remoteInfo", opts: "x+10 yp w310 h25", value: cfg.RemoteInfoHotkey, captureTitle: "Capture Remote Setup Shortcut"},
+        {type: "Shortcut", id: "remoteInfo", opts: "x+10 yp w310 h25", value: cfg.RemoteInfoHotkey, captureTitle: "Capture Remote Setup Shortcut", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm y+8 w160 h25 +0x200", text: "Reset Active OBS Source:"},
-        {type: "Shortcut", id: "resetScene", opts: "x+10 yp w310 h25", value: cfg.ResetSceneHotkey, captureTitle: "Capture Reset Active Source"}
+        {type: "Shortcut", id: "resetScene", opts: "x+10 yp w310 h25", value: cfg.ResetSceneHotkey, captureTitle: "Capture Reset Active Source", anchor: {W: 1}, btnAnchor: {R: 1}}
     ]
 
     return BuildSettingsWindow("Edit App Shortcuts", elements, SaveAppHk, {
         saveBtnText: hasLiveRebind ? "Save & Apply" : "Save & Restart",
-        saveBtnOpts: "xm w480 h32 Default y+16"
+        saveBtnOpts: "xm w480 h32 Default y+16",
+        saveBtnAnchor: {W: 1, B: 1}
     })
 }
 
@@ -933,22 +953,23 @@ ChangeObsSettingsUI(cfg, state := "", *) {
 
     elements := [
         {type: "Text", opts: "w340", text: "OBS Mute Shortcut" (cfg.EnableWS ? " (Optional with WebSocket):" : ":")},
-        {type: "Shortcut", id: "mute", opts: "xm w340 h25", value: (cfg.ObsMuteHotkey != "None") ? cfg.ObsMuteHotkey : "", required: (!cfg.EnableWS && cfg.AudioRoutingMode != 2), errorMsg: "OBS Mute shortcut cannot be empty unless WebSocket Sync is enabled.", captureTitle: "Capture OBS Mute Shortcut"},
+        {type: "Shortcut", id: "mute", opts: "xm w340 h25", value: (cfg.ObsMuteHotkey != "None") ? cfg.ObsMuteHotkey : "", required: (!cfg.EnableWS && cfg.AudioRoutingMode != 2), errorMsg: "OBS Mute shortcut cannot be empty unless WebSocket Sync is enabled.", captureTitle: "Capture OBS Mute Shortcut", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm w340 y+10", text: "Start/Stop Recording Shortcut:"},
-        {type: "Shortcut", id: "rec", opts: "xm w340 h25", value: cfg.ObsRecHotkey, captureTitle: "Capture OBS Rec Shortcut"},
+        {type: "Shortcut", id: "rec", opts: "xm w340 h25", value: cfg.ObsRecHotkey, captureTitle: "Capture OBS Rec Shortcut", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm w340 y+10", text: "Pause/Resume Recording Shortcut:"},
-        {type: "Shortcut", id: "pause", opts: "xm w340 h25", value: cfg.ObsPauseHotkey, captureTitle: "Capture OBS Pause Shortcut"},
+        {type: "Shortcut", id: "pause", opts: "xm w340 h25", value: cfg.ObsPauseHotkey, captureTitle: "Capture OBS Pause Shortcut", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm w340 y+10", text: "OBS Transition Shortcut (Fallback):"},
-        {type: "Shortcut", id: "transition", opts: "xm w340 h25", value: (cfg.ObsTransitionHotkey != "None") ? cfg.ObsTransitionHotkey : "", captureTitle: "Capture OBS Transition Shortcut"},
+        {type: "Shortcut", id: "transition", opts: "xm w340 h25", value: (cfg.ObsTransitionHotkey != "None") ? cfg.ObsTransitionHotkey : "", captureTitle: "Capture OBS Transition Shortcut", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm w340 y+10", text: "Exact OBS Audio Source Name (e.g., Mic/Aux):"},
-        {type: "Edit", id: "mic", opts: "xm w340", value: cfg.targetMicName, required: true, errorMsg: "Exact OBS Audio Source Name cannot be empty."},
+        {type: "Edit", id: "mic", opts: "xm w340", value: cfg.targetMicName, required: true, errorMsg: "Exact OBS Audio Source Name cannot be empty.", anchor: {W: 1}},
         {type: "Text", opts: "xm w340 y+10", text: "OBS WebSocket Password (Optional):"},
-        {type: "Edit", id: "pw", opts: "xm w340 Password", value: cfg.obsPassword}
+        {type: "Edit", id: "pw", opts: "xm w340 Password", value: cfg.obsPassword, anchor: {W: 1}}
     ]
 
     return BuildSettingsWindow("OBS Settings", elements, SaveObsSettings, {
         saveBtnText: hasLiveRebind ? "Save & Apply" : "Save & Restart",
-        saveBtnOpts: "xm w340 h32 Default y+15"
+        saveBtnOpts: "xm w340 h32 Default y+15",
+        saveBtnAnchor: {W: 1, B: 1}
     })
 }
 
@@ -1372,7 +1393,8 @@ ShowProfileManagerUI(cfg, state := "") {
     Theme.NamedWindows["PresenterSync - Profile Manager"] := dlg
 
     dlg.SetFont("s10 w600", Theme.UiFont)
-    Theme.RegisterControl(dlg, dlg.Add("Text", "xm w360", "Configuration Profiles"), "Text")
+    lblProfTitle := dlg.Add("Text", "xm w360", "Configuration Profiles")
+    Theme.RegisterControl(dlg, lblProfTitle, "Text")
     dlg.SetFont("s9 w400", Theme.UiFont)
     lblActive := dlg.Add("Text", "xm w360 y+4", "Active Profile: " cfg.ActiveProfile)
     Theme.RegisterControl(dlg, lblActive, "Text", "accent")
@@ -1389,7 +1411,8 @@ ShowProfileManagerUI(cfg, state := "") {
 
     lb.GetPos(, &lbY,, &lbH)
     dlg.SetFont("s9 w600", Theme.UiFont)
-    Theme.RegisterControl(dlg, dlg.Add("Text", Format("xm w360 y{}", lbY + lbH + 12), "Save Current Settings As New Profile:"), "Text")
+    lblNewHdr := dlg.Add("Text", Format("xm w360 y{}", lbY + lbH + 12), "Save Current Settings As New Profile:")
+    Theme.RegisterControl(dlg, lblNewHdr, "Text")
     dlg.SetFont("s9 w400", Theme.UiFont)
     editNew := dlg.Add("Edit", "xm w220")
     Theme.RegisterControl(dlg, editNew, "Edit")
@@ -1398,11 +1421,13 @@ ShowProfileManagerUI(cfg, state := "") {
 
     btnNew.GetPos(, &bnY,, &bnH)
     dlg.SetFont("s9 w600", Theme.UiFont)
-    Theme.RegisterControl(dlg, dlg.Add("Text", Format("xm w360 y{}", bnY + bnH + 12), "App-Trigger Auto-Profile Switching:"), "Text")
+    lblAutoHdr := dlg.Add("Text", Format("xm w360 y{}", bnY + bnH + 12), "App-Trigger Auto-Profile Switching:")
+    Theme.RegisterControl(dlg, lblAutoHdr, "Text")
     dlg.SetFont("s9 w400", Theme.UiFont)
     chkAutoProf := dlg.Add("Checkbox", "xm w360 y+6" (cfg.EnableAutoProfileSwitch ? " Checked" : ""), "Auto-switch profile when matching app is active")
     Theme.RegisterControl(dlg, chkAutoProf, "Checkbox")
-    Theme.RegisterControl(dlg, dlg.Add("Text", "xm w360 y+6", "Rules (proc.exe=Profile | ..., e.g. obs64.exe=OBS|Zoom.exe=Zoom):"), "Text", "muted")
+    lblRulesHint := dlg.Add("Text", "xm w360 y+6", "Rules (proc.exe=Profile | ..., e.g. obs64.exe=OBS|Zoom.exe=Zoom):")
+    Theme.RegisterControl(dlg, lblRulesHint, "Text", "muted")
     editRules := dlg.Add("Edit", "xm w220 y+6", cfg.HasOwnProp("AutoProfileRules") ? cfg.AutoProfileRules : "")
     Theme.RegisterControl(dlg, editRules, "Edit")
     DllCall("SendMessage", "Ptr", editRules.Hwnd, "UInt", 0x1501, "Ptr", 1, "WStr", "obs64.exe=OBS|Zoom.exe=Zoom|ms-teams.exe=Teams")
@@ -1526,13 +1551,18 @@ ShowProfileManagerUI(cfg, state := "") {
     dlg.OnEvent("Close", CloseProfileMgr)
     dlg.OnEvent("Escape", CloseProfileMgr)
 
+    WindowFit.RegisterAnchor(dlg, lblProfTitle, {W: 1})
+    WindowFit.RegisterAnchor(dlg, lblActive, {W: 1})
     WindowFit.RegisterAnchor(dlg, lb, {W: 1, H: 1})
     WindowFit.RegisterAnchor(dlg, btnLoad, {R: 1})
     WindowFit.RegisterAnchor(dlg, btnSave, {R: 1})
     WindowFit.RegisterAnchor(dlg, btnDel, {R: 1})
+    WindowFit.RegisterAnchor(dlg, lblNewHdr, {W: 1, B: 1})
     WindowFit.RegisterAnchor(dlg, editNew, {W: 1, B: 1})
     WindowFit.RegisterAnchor(dlg, btnNew, {R: 1, B: 1})
+    WindowFit.RegisterAnchor(dlg, lblAutoHdr, {W: 1, B: 1})
     WindowFit.RegisterAnchor(dlg, chkAutoProf, {W: 1, B: 1})
+    WindowFit.RegisterAnchor(dlg, lblRulesHint, {W: 1, B: 1})
     WindowFit.RegisterAnchor(dlg, editRules, {W: 1, B: 1})
     WindowFit.RegisterAnchor(dlg, btnSaveRules, {R: 1, B: 1})
     WindowFit.RegisterAnchor(dlg, lblMsg, {W: 1, B: 1})
@@ -2167,7 +2197,7 @@ ShowControlCenterWindow(cfg, state := "", *) {
 
     tabNames := ["Audio & Conf", "OBS & Stream", "Pointer", "HUD & Theme", "Remote", "Profiles & Sys"]
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
-    tabs := ccGui.Add("Tab2", "x14 y12 w692 h486 +0x0400", tabNames)
+    tabs := ccGui.Add("Tab2", "x14 y12 w692 h500 +0x0400", tabNames)
     tabs._tabNames := tabNames
     Theme.RegisterControl(ccGui, tabs, "Tab")
 
@@ -2337,21 +2367,21 @@ ShowControlCenterWindow(cfg, state := "", *) {
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
     edObsMute := ccGui.Add("Edit", "x250 y176 w306 h24", cfg.ObsMuteHotkey)
     Theme.RegisterControl(ccGui, edObsMute, "Edit")
-    _AddCCCaptureBtn(ccGui, 562, 176, 118, 24, "Capture Keystroke", edObsMute, "Capture OBS Mute Shortcut")
+    btnCapObsMute := _AddCCCaptureBtn(ccGui, 562, 176, 118, 24, "Capture Keystroke", edObsMute, "Capture OBS Mute Shortcut")
 
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
     Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y212 w210", "OBS Start/Stop Rec Shortcut:"), "Text", "tabText")
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
     edObsRec := ccGui.Add("Edit", "x250 y208 w306 h24", cfg.ObsRecHotkey)
     Theme.RegisterControl(ccGui, edObsRec, "Edit")
-    _AddCCCaptureBtn(ccGui, 562, 208, 118, 24, "Capture Keystroke", edObsRec, "Capture OBS Rec Shortcut")
+    btnCapObsRec := _AddCCCaptureBtn(ccGui, 562, 208, 118, 24, "Capture Keystroke", edObsRec, "Capture OBS Rec Shortcut")
 
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
     Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y244 w210", "OBS Pause Rec Shortcut:"), "Text", "tabText")
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
     edObsPause := ccGui.Add("Edit", "x250 y240 w306 h24", cfg.ObsPauseHotkey)
     Theme.RegisterControl(ccGui, edObsPause, "Edit")
-    _AddCCCaptureBtn(ccGui, 562, 240, 118, 24, "Capture Keystroke", edObsPause, "Capture OBS Pause Shortcut")
+    btnCapObsPause := _AddCCCaptureBtn(ccGui, 562, 240, 118, 24, "Capture Keystroke", edObsPause, "Capture OBS Pause Shortcut")
 
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
     Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y276 w210", "Standby (BRB) OBS Scene:"), "Text", "tabText")
@@ -2364,7 +2394,7 @@ ShowControlCenterWindow(cfg, state := "", *) {
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
     edObsTransition := ccGui.Add("Edit", "x250 y304 w306 h24", cfg.ObsTransitionHotkey)
     Theme.RegisterControl(ccGui, edObsTransition, "Edit")
-    _AddCCCaptureBtn(ccGui, 562, 304, 118, 24, "Capture Keystroke", edObsTransition, "Capture OBS Transition Shortcut")
+    btnCapObsTransition := _AddCCCaptureBtn(ccGui, 562, 304, 118, 24, "Capture Keystroke", edObsTransition, "Capture OBS Transition Shortcut")
 
     chkAutoRecDrop := ccGui.Add("Checkbox", "x32 y338 w310 h24" (cfg.AutoRecordOnStreamDrop ? " Checked" : ""), "Auto-Start Local Backup Recording on Stream Drop")
     chkLowDisk := ccGui.Add("Checkbox", "x360 y338 w320 h24" (cfg.EnableLowDiskWatchdog ? " Checked" : ""), "Warn on Low Disk Space While Recording")
@@ -2730,12 +2760,12 @@ ShowControlCenterWindow(cfg, state := "", *) {
     ; BOTTOM BAR: STATUS + APPLY & SAVE + CLOSE
     ; ==========================================================================
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    lblStatus := ccGui.Add("Text", "x20 y514 w380 h24", "Active Profile: " cfg.ActiveProfile "  |  PresenterSync v" UIConstants.APP_VERSION)
+    lblStatus := ccGui.Add("Text", "x20 y528 w380 h24", "Active Profile: " cfg.ActiveProfile "  |  PresenterSync v" UIConstants.APP_VERSION)
     Theme.RegisterControl(ccGui, lblStatus, "Text", "muted")
 
     ccGui.SetFont("s10 w600 norm", Theme.UiFont)
-    btnApply := ccGui.Add("Button", "x416 y508 w140 h34 Default", "Apply && Save")
-    btnClose := ccGui.Add("Button", "x566 y508 w140 h34", "Close")
+    btnApply := ccGui.Add("Button", "x416 y522 w140 h34 Default", "Apply && Save")
+    btnClose := ccGui.Add("Button", "x566 y522 w140 h34", "Close")
     Theme.RegisterControl(ccGui, btnApply, "Button", "accent")
     Theme.RegisterControl(ccGui, btnClose, "Button")
 
@@ -2992,10 +3022,48 @@ ShowControlCenterWindow(cfg, state := "", *) {
     ccGui.OnEvent("Escape", CloseControlCenter)
 
     WindowFit.RegisterAnchor(ccGui, tabs, {W: 1, H: 1})
+    ; Tab 1 explicit anchors
+    WindowFit.RegisterAnchor(ccGui, ddlRouting, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, cbTargetMic, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, btnRefreshInputs, {R: 1})
+    WindowFit.RegisterAnchor(ccGui, edSecondaryAudioSources, {W: 1})
+    ; Tab 2 explicit anchors
+    WindowFit.RegisterAnchor(ccGui, edObsPass, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, edObsMute, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, btnCapObsMute, {R: 1})
+    WindowFit.RegisterAnchor(ccGui, edObsRec, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, btnCapObsRec, {R: 1})
+    WindowFit.RegisterAnchor(ccGui, edObsPause, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, btnCapObsPause, {R: 1})
+    WindowFit.RegisterAnchor(ccGui, edStandbyScene, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, edObsTransition, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, btnCapObsTransition, {R: 1})
+    WindowFit.RegisterAnchor(ccGui, lblFreezeHint, {W: 1})
+    ; Tab 3 explicit anchors
+    WindowFit.RegisterAnchor(ccGui, ddlPointerMode, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, edHwTransition, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, btnCapTransition, {R: 1})
+    ; Tab 5 explicit anchors
+    WindowFit.RegisterAnchor(ccGui, ddlRemoteNet, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, edRelayBaseUrl, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, btnResetRelayUrl, {R: 1})
+    WindowFit.RegisterAnchor(ccGui, edLanStr, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, btnCopyLan, {R: 1})
+    WindowFit.RegisterAnchor(ccGui, edQuickNudgePresets, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, chkEnableRemoteConn, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, chkIncludeVirtual, {W: 1})
+    ; Tab 6 explicit anchors
+    WindowFit.RegisterAnchor(ccGui, btnCheckUpd, {R: 1})
+    WindowFit.RegisterAnchor(ccGui, btnExportDiagCC, {R: 1})
+    WindowFit.RegisterAnchor(ccGui, btnPreFlightCC, {R: 1})
+    WindowFit.RegisterAnchor(ccGui, btnExportBundleCC, {R: 1})
+    WindowFit.RegisterAnchor(ccGui, btnImportBundleCC, {R: 1})
+    WindowFit.RegisterAnchor(ccGui, lblUpdNightlyWarn, {W: 1})
+    ; Footer anchors
     WindowFit.RegisterAnchor(ccGui, lblStatus, {W: 1, B: 1})
     WindowFit.RegisterAnchor(ccGui, btnApply, {R: 1, B: 1})
     WindowFit.RegisterAnchor(ccGui, btnClose, {R: 1, B: 1})
-    WindowFit.Show(ccGui, "w720 h556")
+    WindowFit.Show(ccGui, "w720 h570")
     return ccGui
 }
 

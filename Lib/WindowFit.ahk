@@ -1,16 +1,19 @@
 #Requires AutoHotkey v2.0
 ; ============================================================================
-; WindowFit.ahk - v9.7 (Live Finding B)
-; Work-area-clamped, resizable, auto-scrolling dialog helper.
+; WindowFit.ahk - v10.2.0
+; Deterministic work-area-clamped, DPI-consistent, resizable & auto-scrolling
+; dialog layout engine.
 ;
 ; Usage: replace  dlg.Show(opts)  with  WindowFit.Show(dlg, opts)
-;  - Clamps outer size to <= 90% of the active monitor work area (DPI-aware, physical px)
-;  - Enables +Resize with a sane MinSize
-;  - When content is taller than the viewport, shows a vertical scrollbar and wires
-;    WM_VSCROLL / WM_MOUSEWHEEL / keyboard focus-into-view so every control (incl. footer
-;    Save / Connect / Close buttons) stays reachable on 768p and 125%-175% DPI laptops.
-;  - Keeps the window fully on one monitor (never clips off-screen).
-; Does not touch HUD / -Caption windows. Safe no-op on invalid input.
+;  - Separates physical pixels (work area, GetWindowRect, scroll px) from DIP
+;    design coordinates consistently at 100%-175% DPI & across Monitor 2+.
+;  - Stores immutable un-scrolled baseline DIP coordinates per child and
+;    positions once via BeginDeferWindowPos (zero scroll-resize drift).
+;  - Deterministic safe anchor inference: zero H on single-line controls,
+;    zero B inside Tab/GroupBox containers, explicit-only FX/FW, and
+;    same-row / same-column collision guards preventing overlap on resize.
+;  - Supports optional "CaptureSafe" flag in opts (WDA_EXCLUDEFROMCAPTURE) and
+;    "NoResponsive" to keep scroll/clamp behavior without repositioning children.
 ; ============================================================================
 
 class WindowFit {
@@ -25,6 +28,51 @@ class WindowFit {
         if (hwnd)
             try dpi := DllCall("user32\GetDpiForWindow", "ptr", hwnd, "uint")
         return (dpi > 0 ? dpi : A_ScreenDPI) / 96.0
+    }
+
+    static _GetWindowRectPx(hwnd) {
+        rc := Buffer(16, 0)
+        if (!DllCall("user32\GetWindowRect", "ptr", hwnd, "ptr", rc))
+            return {l: 0, t: 0, r: 0, b: 0, w: 0, h: 0}
+        l := NumGet(rc, 0, "int")
+        t := NumGet(rc, 4, "int")
+        r := NumGet(rc, 8, "int")
+        b := NumGet(rc, 12, "int")
+        return {l: l, t: t, r: r, b: b, w: r - l, h: b - t}
+    }
+
+    static _GetClientSizePx(hwnd) {
+        rc := Buffer(16, 0)
+        if (!DllCall("user32\GetClientRect", "ptr", hwnd, "ptr", rc))
+            return {w: 0, h: 0}
+        return {w: NumGet(rc, 8, "int"), h: NumGet(rc, 12, "int")}
+    }
+
+    static _GetChildClientRectPx(parentHwnd, childHwnd) {
+        rc := Buffer(16, 0)
+        if (!DllCall("user32\GetWindowRect", "ptr", childHwnd, "ptr", rc))
+            return {x: 0, y: 0, w: 0, h: 0}
+        DllCall("user32\MapWindowPoints", "ptr", 0, "ptr", parentHwnd, "ptr", rc.Ptr, "uint", 2)
+        l := NumGet(rc, 0, "int")
+        t := NumGet(rc, 4, "int")
+        r := NumGet(rc, 8, "int")
+        b := NumGet(rc, 12, "int")
+        return {x: l, y: t, w: r - l, h: b - t}
+    }
+
+    static _GetWorkAreaForMonitorHandle(hMon) {
+        if (!hMon)
+            return ""
+        mi := Buffer(40, 0)
+        NumPut("uint", 40, mi, 0)
+        if (!DllCall("user32\GetMonitorInfoW", "ptr", hMon, "ptr", mi))
+            return ""
+        return {
+            l: NumGet(mi, 20, "int"),
+            t: NumGet(mi, 24, "int"),
+            r: NumGet(mi, 28, "int"),
+            b: NumGet(mi, 32, "int")
+        }
     }
 
     static _PruneClosedStates() {
@@ -87,6 +135,17 @@ class WindowFit {
         }
     }
 
+    static _CloneSpec(spec) {
+        s := WindowFit._NormalizeSpec(spec)
+        return {
+            _isNormSpec: true,
+            L: s.L, R: s.R, W: s.W, CX: s.CX,
+            hasFX: s.hasFX, FX: s.FX,
+            hasFW: s.hasFW, FW: s.FW,
+            T: s.T, B: s.B, H: s.H, CY: s.CY
+        }
+    }
+
     static ComputeAnchoredRect(base, designW, designH, effW, effH, spec) {
         s := WindowFit._NormalizeSpec(spec)
         dw := Float(effW - designW)
@@ -103,8 +162,7 @@ class WindowFit {
         return {x: nx, y: ny, w: nw, h: nh}
     }
 
-    ; Pure helper (unit-testable): clamp outer size to a fraction of the work area.
-    ; Returns {w, h, clamped}
+    ; Pure helper (unit-testable): clamp outer physical size to a fraction of physical work area.
     static ClampOuterSize(outerW, outerH, workW, workH, fraction := 0.90) {
         maxW := Max(320, Floor(workW * fraction))
         maxH := Max(240, Floor(workH * fraction))
@@ -113,7 +171,7 @@ class WindowFit {
         return {w: nw, h: nh, clamped: (nw != outerW || nh != outerH)}
     }
 
-    ; Pure helper: keep rect inside work area (top-left clamp). Returns {x, y}
+    ; Pure helper: keep rect inside physical work area (top-left clamp).
     static ClampPosition(x, y, w, h, wl, wt, wr, wb) {
         nx := Min(x, wr - w)
         ny := Min(y, wb - h)
@@ -122,13 +180,30 @@ class WindowFit {
         return {x: nx, y: ny}
     }
 
-    ; Pure helper: scroll position clamp.
+    ; Pure helper: physical scroll position clamp.
     static ClampScrollPos(pos, contentH, viewH) {
         maxPos := Max(0, contentH - viewH)
         return Max(0, Min(pos, maxPos))
     }
 
-    static GetActiveWorkArea() {
+    ; Pure helper: DIP +MinSize floor from design DIP size, work area px, and DPI scale.
+    static ComputeMinDipSize(designW, designH, workW_px, dpiScale, fraction := 0.90) {
+        scale := Max(0.5, Float(dpiScale))
+        maxAllowedDipW := Max(320, Floor((workW_px * fraction) / scale))
+        minDipW := Min(Max(160, Round(designW)), maxAllowedDipW)
+        minDipH := Min(Max(120, Round(designH)), 260)
+        return {w: minDipW, h: minDipH}
+    }
+
+    static GetActiveWorkArea(hwnd := 0, preferWindow := false) {
+        if (preferWindow && hwnd) {
+            try {
+                hMon := DllCall("user32\MonitorFromWindow", "ptr", hwnd, "uint", 2, "ptr")
+                wa := WindowFit._GetWorkAreaForMonitorHandle(hMon)
+                if IsObject(wa)
+                    return wa
+            }
+        }
         try {
             CoordMode("Mouse", "Screen")
             MouseGetPos(&mx, &my)
@@ -141,11 +216,24 @@ class WindowFit {
                 }
             }
         }
+        if (hwnd) {
+            try {
+                hMon := DllCall("user32\MonitorFromWindow", "ptr", hwnd, "uint", 2, "ptr")
+                wa := WindowFit._GetWorkAreaForMonitorHandle(hMon)
+                if IsObject(wa)
+                    return wa
+            }
+        }
         try {
             MonitorGetWorkArea(MonitorGetPrimary(), &wl, &wt, &wr, &wb)
             return {l: wl, t: wt, r: wr, b: wb}
         }
         return {l: 0, t: 0, r: A_ScreenWidth, b: A_ScreenHeight - 40}
+    }
+
+    static _StripCustomShowOpts(opts) {
+        clean := RegExReplace(opts, "i)\b(?:NoResponsive|CaptureSafe)\b", "")
+        return Trim(RegExReplace(clean, "\s{2,}", " "))
     }
 
     static Show(g, opts := "") {
@@ -154,49 +242,86 @@ class WindowFit {
         WindowFit._PruneClosedStates()
         wantCenter := InStr(opts, "Center") != 0
         wantResp := !InStr(opts, "NoResponsive")
-        if (wantResp && !WindowFit._autoEnabled.Has(g.Hwnd))
-            WindowFit._autoEnabled[g.Hwnd] := opts
+        wantCaptureSafe := InStr(opts, "CaptureSafe") != 0
+        cleanOpts := WindowFit._StripCustomShowOpts(opts)
+        hasExplicitXY := RegExMatch(cleanOpts, "i)(?:^|\s)[xy]-?\d+") != 0
+        preferWinMon := hasExplicitXY && !wantCenter
+
+        hwnd := g.Hwnd
+        firstTime := !WindowFit._states.Has(hwnd)
+        stPrev := !firstTime ? WindowFit._states[hwnd] : ""
+
+        if (wantResp && !WindowFit._autoEnabled.Has(hwnd))
+            WindowFit._autoEnabled[hwnd] := opts
         try g.Opt("+Resize +0x02000000") ; +Resize + WS_CLIPCHILDREN
-        try g.Show(opts " Hide")
+        if (wantCaptureSafe) {
+            try DllCall("user32\SetWindowDisplayAffinity", "ptr", hwnd, "uint", 0x11)
+        }
+
+        showCmd := (!firstTime)
+            ? Trim(RegExReplace(cleanOpts, "i)\bAutoSize\b", ""))
+            : cleanOpts
+        try g.Show((showCmd != "" ? showCmd " " : "") "Hide")
         catch {
-            try g.Show(opts)
+            try g.Show(cleanOpts)
             return
         }
-        try {
-            g.GetPos(&x, &y, &w, &h)
-            g.GetClientPos(, , &cw, &ch)
-        } catch {
+
+        wr := WindowFit._GetWindowRectPx(hwnd)
+        cr := WindowFit._GetClientSizePx(hwnd)
+        if (wr.w <= 0 || wr.h <= 0 || cr.w <= 0 || cr.h <= 0) {
             try g.Show()
             return
         }
-        designW := Max(1, cw)
-        designH := Max(1, ch)
-        wa := WindowFit.GetActiveWorkArea()
+
+        dpiScale := WindowFit._GetDpiScale(hwnd)
+        designW := IsObject(stPrev) ? stPrev.designW : Max(1.0, cr.w / dpiScale)
+        designH := IsObject(stPrev) ? stPrev.designH : Max(1.0, cr.h / dpiScale)
+
+        wa := WindowFit.GetActiveWorkArea(hwnd, preferWinMon)
         workW := wa.r - wa.l
         workH := wa.b - wa.t
-        chromeW := w - cw
-        chromeH := h - ch
-        contentH := WindowFit._ContentBottom(g, g.Hwnd)
-        fit := WindowFit.ClampOuterSize(w, h, workW, workH, WindowFit.MaxFraction)
+        chromeH := wr.h - cr.h
+
+        if (IsObject(stPrev) && stPrev.items.Length > 0) {
+            respItems := stPrev.items
+            if (WindowFit._pendingAnchors.Has(hwnd)) {
+                explicitNow := WindowFit._pendingAnchors[hwnd]
+                for item in respItems {
+                    if (explicitNow.Has(item.hwnd))
+                        item.spec := WindowFit._CloneSpec(explicitNow[item.hwnd])
+                }
+            }
+        } else {
+            respItems := WindowFit._BuildResponsiveItems(g, designW, designH, dpiScale)
+        }
+
+        contentH := WindowFit._ComputeContentHeightPx(g, respItems, designH, dpiScale)
+        fit := WindowFit.ClampOuterSize(wr.w, wr.h, workW, workH, WindowFit.MaxFraction)
         nw := fit.w
         nh := fit.h
-        if (fit.clamped)
-            try g.Move(, , nw, nh)
-        try g.Opt("+MinSize" Min(nw, 360) "x" Min(nh, 240))
-        if (wantCenter || fit.clamped || x < wa.l || y < wa.t || x + nw > wa.r || y + nh > wa.b) {
+        needInitScroll := (contentH > (nh - chromeH) + 1)
+        sbW := needInitScroll ? DllCall("user32\GetSystemMetrics", "int", 2, "int") : 0
+        if (sbW > 0) {
+            maxAllowW := Max(320, Floor(workW * WindowFit.MaxFraction))
+            nw := Min(maxAllowW, nw + sbW)
+        }
+        minDip := WindowFit.ComputeMinDipSize(designW, designH, workW, dpiScale, WindowFit.MaxFraction)
+        try g.Opt("+MinSize" minDip.w "x" minDip.h)
+
+        needMove := fit.clamped || (sbW > 0) || wantCenter || wr.l < wa.l || wr.t < wa.t || wr.l + nw > wa.r || wr.t + nh > wa.b
+        if (needMove) {
             if (wantCenter || fit.clamped) {
                 nx := wa.l + (workW - nw) // 2
                 ny := wa.t + (workH - nh) // 2
             } else {
-                nx := x
-                ny := y
+                nx := wr.l
+                ny := wr.t
             }
             pos := WindowFit.ClampPosition(nx, ny, nw, nh, wa.l, wa.t, wa.r, wa.b)
-            try g.Move(pos.x, pos.y)
+            DllCall("user32\SetWindowPos", "ptr", hwnd, "ptr", 0, "int", pos.x, "int", pos.y, "int", nw, "int", nh, "uint", 0x0014)
         }
-        hwnd := g.Hwnd
-        firstTime := !WindowFit._states.Has(hwnd)
-        respItems := wantResp ? WindowFit._BuildResponsiveItems(g, designW, designH) : []
+
         WindowFit._states[hwnd] := {
             contentH: contentH,
             pos: 0,
@@ -229,23 +354,31 @@ class WindowFit {
         return 0
     }
 
-    static _ContentBottom(g, hwnd := 0) {
-        bottom := 0
-        try {
-            for ctrl in g {
-                try {
-                    ctrl.GetPos(, &cy, , &chh)
-                    if (cy + chh > bottom)
-                        bottom := cy + chh
+    static _ComputeContentHeightPx(g, items, designH, dpiScale) {
+        maxDip := 0.0
+        if (IsObject(items) && items.Length > 0) {
+            for item in items {
+                bot := item.base.y + item.base.h
+                if (bot > maxDip)
+                    maxDip := bot
+            }
+        } else {
+            try {
+                for ctrl in g {
+                    try {
+                        rcPx := WindowFit._GetChildClientRectPx(g.Hwnd, ctrl.Hwnd)
+                        bot := (rcPx.y + rcPx.h) / dpiScale
+                        if (bot > maxDip)
+                            maxDip := bot
+                    }
                 }
             }
         }
-        scale := WindowFit._GetDpiScale(hwnd ? hwnd : (IsObject(g) ? g.Hwnd : 0))
-        margin := (g.MarginY > 0 ? g.MarginY : 8)
-        return Round((bottom + margin) * scale)
+        margin := (IsObject(g) && g.MarginY > 0) ? g.MarginY : 8
+        return Round((Max(maxDip, designH - margin) + margin) * dpiScale)
     }
 
-    static _BuildResponsiveItems(g, designW, designH) {
+    static _BuildResponsiveItems(g, designW, designH, dpiScale := 1.0) {
         hwnd := g.Hwnd
         explicit := WindowFit._pendingAnchors.Has(hwnd) ? WindowFit._pendingAnchors[hwnd] : Map()
         rawList := []
@@ -257,102 +390,138 @@ class WindowFit {
                 try parentHwnd := DllCall("GetParent", "ptr", ctrl.Hwnd, "ptr")
                 if (parentHwnd && parentHwnd != hwnd)
                     continue
-                cx := 0, cy := 0, cw := 0, ch := 0
-                try ctrl.GetPos(&cx, &cy, &cw, &ch)
-                if (cw <= 0 || ch <= 0)
+                rcPx := WindowFit._GetChildClientRectPx(hwnd, ctrl.Hwnd)
+                if (rcPx.w <= 0 || rcPx.h <= 0)
                     continue
+                cx := rcPx.x / dpiScale
+                cy := rcPx.y / dpiScale
+                cw := rcPx.w / dpiScale
+                ch := rcPx.h / dpiScale
+                style := 0
+                try style := DllCall("GetWindowLongPtr", "ptr", ctrl.Hwnd, "int", -16, "ptr")
                 rawList.Push({
                     ctrl: ctrl,
                     hwnd: ctrl.Hwnd,
                     type: ctrl.Type,
+                    style: style,
+                    visibleInit: (style & 0x10000000) != 0,
+                    isContainer: (ctrl.Type = "Tab" || ctrl.Type = "Tab2" || ctrl.Type = "Tab3" || ctrl.Type = "GroupBox"),
                     base: {x: cx, y: cy, w: cw, h: ch}
                 })
             }
         }
 
-        ; Detect multi-button horizontal grid rows (2..6 buttons sharing the same Y band)
-        rowSpecs := Map()
-        btnRows := []
+        ; Map each control to enclosing containers (Tab/Tab2/Tab3/GroupBox)
+        enclosingMap := Map()
         for item in rawList {
-            if (item.type != "Button" || explicit.Has(item.hwnd))
-                continue
-            placed := false
-            for grp in btnRows {
-                if (Abs(grp.y - item.base.y) <= 8) {
-                    grp.items.Push(item)
-                    placed := true
-                    break
-                }
+            enc := []
+            midX := item.base.x + item.base.w * 0.5
+            midY := item.base.y + item.base.h * 0.5
+            for cand in rawList {
+                if (!cand.isContainer || cand.hwnd == item.hwnd)
+                    continue
+                if (midX >= cand.base.x && midX <= cand.base.x + cand.base.w && midY >= cand.base.y && midY <= cand.base.y + cand.base.h)
+                    enc.Push(cand)
             }
-            if (!placed)
-                btnRows.Push({y: item.base.y, items: [item]})
-        }
-        for grp in btnRows {
-            cnt := grp.items.Length
-            if (cnt >= 2 && cnt <= 6) {
-                minX := 999999, maxR := -999999
-                for bi in grp.items {
-                    if (bi.base.x < minX)
-                        minX := bi.base.x
-                    if (bi.base.x + bi.base.w > maxR)
-                        maxR := bi.base.x + bi.base.w
-                }
-                spanW := maxR - minX
-                if (spanW >= designW * 0.55) {
-                    ; Sort left-to-right to assign clean equal FX/FW columns
-                    sorted := []
-                    for bi in grp.items
-                        sorted.Push(bi)
-                    n := sorted.Length
-                    Loop n {
-                        i := A_Index
-                        j := i + 1
-                        while (j <= n) {
-                            if (sorted[j].base.x < sorted[i].base.x) {
-                                tmp := sorted[i], sorted[i] := sorted[j], sorted[j] := tmp
-                            }
-                            j++
-                        }
-                    }
-                    isFoot := (designH >= 96 && grp.y >= designH * 0.55 && grp.y >= designH - 58)
-                    for idx, bi in sorted {
-                        rowSpecs[bi.hwnd] := {
-                            FX: (idx - 1) / Float(n),
-                            FW: 1.0 / Float(n),
-                            B: isFoot ? 1.0 : 0.0
-                        }
-                    }
-                }
-            }
+            enclosingMap[item.hwnd] := enc
         }
 
-        ; Identify rows containing a stretching left field so right-edge companion buttons stay pinned right
+        ; Pass 1: assign explicit anchors or deterministic safe inferred anchors
         items := []
+        byHwnd := Map()
         for item in rawList {
-            spec := ""
-            if (explicit.Has(item.hwnd)) {
-                spec := explicit[item.hwnd]
-            } else if (rowSpecs.Has(item.hwnd)) {
-                spec := rowSpecs[item.hwnd]
-            } else {
-                spec := WindowFit._InferAnchor(item, rawList, designW, designH)
-            }
-            items.Push({
+            isExplicit := explicit.Has(item.hwnd)
+            inContainer := enclosingMap[item.hwnd].Length > 0
+            spec := isExplicit
+                ? WindowFit._CloneSpec(explicit[item.hwnd])
+                : WindowFit._CloneSpec(WindowFit._InferAnchor(item, rawList, designW, designH, inContainer, enclosingMap))
+            entry := {
                 ctrl: item.ctrl,
                 hwnd: item.hwnd,
                 type: item.type,
+                isContainer: item.isContainer,
+                visibleInit: item.visibleInit,
+                isExplicit: isExplicit,
+                enclosing: enclosingMap[item.hwnd],
                 base: item.base,
-                spec: WindowFit._NormalizeSpec(spec),
+                spec: spec,
                 lastW: -1
-            })
+            }
+            items.Push(entry)
+            byHwnd[item.hwnd] := entry
+        }
+
+        ; Pass 2: Container-child guard & Same-Row / Same-Column Collision Guards for inferred items
+        _AreRelatedContainer(a, b) {
+            for c in a.enclosing {
+                if (c.hwnd == b.hwnd)
+                    return true
+            }
+            for c in b.enclosing {
+                if (c.hwnd == a.hwnd)
+                    return true
+            }
+            return false
+        }
+
+        for entry in items {
+            if (entry.isExplicit)
+                continue
+            ; Container-child guard: never stretch wider/taller than a non-stretching enclosing container
+            for cRaw in entry.enclosing {
+                if (byHwnd.Has(cRaw.hwnd)) {
+                    cEntry := byHwnd[cRaw.hwnd]
+                    if (cEntry.spec.W <= 0.0 && !cEntry.spec.hasFW)
+                        entry.spec.W := 0.0
+                    if (cEntry.spec.H <= 0.0)
+                        entry.spec.H := 0.0
+                }
+            }
+            ; Same-row collision guard: if inferred W > 0, require ALL right siblings to have R >= 1 and gap >= 8 DIP
+            if (entry.spec.W > 0.0) {
+                axRight := entry.base.x + entry.base.w
+                ay1 := entry.base.y
+                ay2 := entry.base.y + entry.base.h
+                for sib in items {
+                    if (sib.hwnd == entry.hwnd || _AreRelatedContainer(entry, sib))
+                        continue
+                    ; On inactive vs active tabs inside a Tab control, skip siblings on strictly disjoint visibility ONLY if both belong to a Tab;
+                    ; note that same-tab controls both share visibility, while non-explicit hidden controls conservatively keep W=0 on ambiguity.
+                    if (sib.base.y < ay2 - 2.0 && (sib.base.y + sib.base.h) > ay1 + 2.0) {
+                        if (sib.base.x >= axRight - 4.0) {
+                            gap := sib.base.x - axRight
+                            if (sib.spec.R < 1.0 || gap < 8.0) {
+                                entry.spec.W := 0.0
+                                break
+                            }
+                        }
+                    }
+                }
+            }
+            ; Same-column vertical collision guard: if inferred H > 0, require lower overlapping siblings to have B >= 1
+            if (entry.spec.H > 0.0) {
+                ax1 := entry.base.x
+                ax2 := entry.base.x + entry.base.w
+                ayBot := entry.base.y + entry.base.h
+                for sib in items {
+                    if (sib.hwnd == entry.hwnd || _AreRelatedContainer(entry, sib))
+                        continue
+                    if (sib.base.x < ax2 - 2.0 && (sib.base.x + sib.base.w) > ax1 + 2.0) {
+                        if (sib.base.y >= ayBot - 4.0 && sib.spec.B < 1.0) {
+                            entry.spec.H := 0.0
+                            break
+                        }
+                    }
+                }
+            }
         }
         return items
     }
 
-    static _InferAnchor(item, allItems, designW, designH) {
+    static _InferAnchor(item, allItems, designW, designH, inContainer := false, enclosingMap := "") {
         bx := item.base.x, by := item.base.y, bw := item.base.w, bh := item.base.h
         t := item.type
-        isFoot := (designH >= 96 && by >= designH * 0.55 && by >= designH - 58)
+        isFoot := (!inContainer && designH >= 96 && by >= designH * 0.55 && by >= designH - 58)
 
         if (t = "Tab" || t = "Tab2" || t = "Tab3")
             return {W: 1, H: 1}
@@ -361,14 +530,12 @@ class WindowFit {
                 return {W: 1, H: 1}
             if (bw >= designW * 0.45)
                 return {W: 1}
-            if (bh >= 100)
+            if (bh >= 90)
                 return {H: 1}
             return {}
         }
         if (t = "Edit") {
-            style := 0
-            try style := DllCall("GetWindowLongPtr", "ptr", item.hwnd, "int", -16, "ptr")
-            isMulti := (style & 0x4) != 0
+            isMulti := (item.style & 0x4) != 0
             if (isMulti && bw >= designW * 0.50 && bh >= 90)
                 return {W: 1, H: 1}
             if (bw >= designW * 0.42)
@@ -385,7 +552,7 @@ class WindowFit {
                 return {W: 1}
             return {}
         }
-        if (t = "Pic") {
+        if (t = "Pic" || t = "Picture") {
             if (bw >= designW * 0.65)
                 return {CX: 1}
             return {}
@@ -406,7 +573,6 @@ class WindowFit {
                 return {B: 1}
             }
             if (bx >= designW * 0.55 && bx + bw >= designW - 48) {
-                ; Check if another control on same Y band stretches left of this button
                 for sib in allItems {
                     if (sib.hwnd != item.hwnd && Abs(sib.base.y - by) <= 10 && sib.base.x + sib.base.w <= bx + 4 && sib.base.w >= designW * 0.28)
                         return {R: 1}
@@ -422,26 +588,36 @@ class WindowFit {
         st := WindowFit._states[hwnd]
         if (!st.responsive || !IsObject(st.items) || st.items.Length == 0)
             return false
-        rc := Buffer(16, 0)
-        if (!DllCall("GetClientRect", "ptr", hwnd, "ptr", rc))
-            return false
-        curW_px := NumGet(rc, 8, "int")
-        curH_px := NumGet(rc, 12, "int")
+        cr := WindowFit._GetClientSizePx(hwnd)
+        curW_px := cr.w
+        curH_px := cr.h
         if (curW_px <= 0 || curH_px <= 0)
             return false
         dpiScale := WindowFit._GetDpiScale(hwnd)
         effW := Max(curW_px / dpiScale, Float(st.designW))
         effH := Max(curH_px / dpiScale, Float(st.designH))
 
-        hdwp := DllCall("user32\BeginDeferWindowPos", "int", st.items.Length, "ptr")
-        tabsToResize := []
-        maxBottomDip := 0
+        rects := []
+        maxBottomDip := 0.0
         for item in st.items {
             r := WindowFit.ComputeAnchoredRect(item.base, st.designW, st.designH, effW, effH, item.spec)
+            rects.Push(r)
             if (r.y + r.h > maxBottomDip)
                 maxBottomDip := r.y + r.h
+        }
+
+        margin := (IsObject(st.g) && st.g.MarginY > 0) ? st.g.MarginY : 8
+        newContentH := Round((Max(maxBottomDip, st.designH - margin) + margin) * dpiScale)
+        newPos := (newContentH > curH_px + 1) ? WindowFit.ClampScrollPos(st.pos, newContentH, curH_px) : 0
+        st.pos := newPos
+        st.contentH := newContentH
+
+        hdwp := DllCall("user32\BeginDeferWindowPos", "int", st.items.Length, "ptr")
+        tabsToResize := []
+        for idx, item in st.items {
+            r := rects[idx]
             px := Round(r.x * dpiScale)
-            py := Round(r.y * dpiScale) - st.pos
+            py := Round(r.y * dpiScale) - newPos
             pw := Max(8, Round(r.w * dpiScale))
             ph := Max(8, Round(r.h * dpiScale))
             if (hdwp) {
@@ -462,8 +638,6 @@ class WindowFit {
             if (IsSet(Theme) && Theme.HasMethod("RecalcTabHeaderSizes"))
                 try Theme.RecalcTabHeaderSizes(tc)
         }
-        margin := (IsObject(st.g) && st.g.MarginY > 0) ? st.g.MarginY : 8
-        st.contentH := Round((maxBottomDip + margin) * dpiScale)
         DllCall("user32\RedrawWindow", "ptr", hwnd, "ptr", 0, "ptr", 0, "uint", 0x0185)
         return true
     }
@@ -488,12 +662,7 @@ class WindowFit {
     }
 
     static _ViewH(hwnd) {
-        try {
-            rc := Buffer(16, 0)
-            DllCall("GetClientRect", "ptr", hwnd, "ptr", rc)
-            return NumGet(rc, 12, "int")
-        }
-        return 0
+        return WindowFit._GetClientSizePx(hwnd).h
     }
 
     static _Refresh(hwnd) {
@@ -552,7 +721,8 @@ class WindowFit {
         st := WindowFit._states[hwnd]
         viewH := WindowFit._ViewH(hwnd)
         code := wParam & 0xFFFF
-        line := Round(20 * (A_ScreenDPI / 96))
+        dpiScale := WindowFit._GetDpiScale(hwnd)
+        line := Round(20 * dpiScale)
         newPos := st.pos
         switch code {
             case 0: newPos := st.pos - line
@@ -583,7 +753,6 @@ class WindowFit {
         }
         if (!WindowFit._states.Has(winId))
             return
-        ; Let native scrollable controls (multiline Edit, ListView, ListBox, TreeView, ComboBox list) handle their own wheel.
         cls := ""
         try cls := WinGetClass("ahk_id " ctrlHwnd)
         if (RegExMatch(cls, "i)^(SysListView32|SysTreeView32|ListBox|ComboLBox)$"))
@@ -597,7 +766,8 @@ class WindowFit {
         delta := (wParam >> 16) & 0xFFFF
         if (delta > 0x7FFF)
             delta -= 0x10000
-        step := Round(60 * (A_ScreenDPI / 96))
+        dpiScale := WindowFit._GetDpiScale(winId)
+        step := Round(60 * dpiScale)
         WindowFit._ScrollTo(winId, st.pos - (delta > 0 ? step : -step) * Max(1, Abs(delta) // 120))
         return 0
     }
@@ -619,11 +789,14 @@ class WindowFit {
             viewH := WindowFit._ViewH(hwnd)
             if (st.contentH <= viewH + 1)
                 return
-            ctrl.GetPos(, &cy, , &chh)
+            rcPx := WindowFit._GetChildClientRectPx(hwnd, ctrl.Hwnd)
+            cy := rcPx.y
+            chh := rcPx.h
+            pad := Round(8 * WindowFit._GetDpiScale(hwnd))
             if (cy < 0)
-                WindowFit._ScrollTo(hwnd, st.pos + cy - 8)
+                WindowFit._ScrollTo(hwnd, st.pos + cy - pad)
             else if (cy + chh > viewH)
-                WindowFit._ScrollTo(hwnd, st.pos + (cy + chh - viewH) + 8)
+                WindowFit._ScrollTo(hwnd, st.pos + (cy + chh - viewH) + pad)
         }
     }
 }

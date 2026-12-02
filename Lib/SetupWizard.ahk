@@ -99,6 +99,8 @@ BuildSettingsWindow(title, elementsArray, onSave := "", options := "") {
             Theme.RegisterControl(dlg, capBtn, "Button", "tabButton")
             if (el.HasOwnProp("id") && el.id != "")
                 ctrls[el.id "_btn"] := capBtn
+            if (el.HasOwnProp("btnAnchor") && IsObject(el.btnAnchor))
+                WindowFit.RegisterAnchor(dlg, capBtn, el.btnAnchor)
             allowMods := el.HasOwnProp("allowModifiers") ? el.allowModifiers : true
             allowClr := el.HasOwnProp("allowClear") ? el.allowClear : true
             capTitle := el.HasOwnProp("captureTitle") ? el.captureTitle : ("Capture Keystroke - " title)
@@ -111,6 +113,8 @@ BuildSettingsWindow(title, elementsArray, onSave := "", options := "") {
         }
 
         Theme.RegisterControl(dlg, ctrl, t, role)
+        if (el.HasOwnProp("anchor") && IsObject(el.anchor))
+            WindowFit.RegisterAnchor(dlg, ctrl, el.anchor)
 
         if (el.HasOwnProp("id") && el.id != "") {
             ctrls[el.id] := ctrl
@@ -128,6 +132,8 @@ BuildSettingsWindow(title, elementsArray, onSave := "", options := "") {
         dlg.SetFont("s10 w400 norm", Theme.UiFont)
         saveBtn := dlg.Add("Button", saveBtnOpts, opts.saveBtnText)
         Theme.RegisterControl(dlg, saveBtn, "Button")
+        if (opts.HasOwnProp("saveBtnAnchor") && IsObject(opts.saveBtnAnchor))
+            WindowFit.RegisterAnchor(dlg, saveBtn, opts.saveBtnAnchor)
         saveBtn.OnEvent("Click", HandleSave)
     }
 
@@ -749,6 +755,7 @@ ShowRemoteCompanionInfo(cfg, state := "", *) {
     for ep in endpoints.details {
         ipListText .= (ep.isVirtual ? "[Virtual] " : "[LAN] ") ep.name ": " ep.ip "`n"
     }
+    editIps := ""
     if (ipListText != "") {
         dlg.SetFont("s9 w600", Theme.UiFont)
         Theme.RegisterControl(dlg, dlg.Add("Text", "x20 y+8 w340", "Detected Local IP Addresses:"), "Text")
@@ -806,15 +813,15 @@ ShowRemoteCompanionInfo(cfg, state := "", *) {
     qrTop := qhY + qhH + 4
 
     qrUri := BuildHostPairingUri(cfg, endpoints.details, (IsObject(state) && state.HasOwnProp("activeBridgePort") && state.activeBridgePort > 0) ? state.activeBridgePort : 0)
-    qrRes := QrCode.BuildHBitmap(qrUri, 180)
+    qrRes := QrCode.BuildHBitmap(qrUri, 176)
     hQrBmp := qrRes.hBitmap
 
     dlg.SetFont("s9 w700", Theme.UiFont)
-    editSession := dlg.Add("Edit", "x380 y" qrTop " w84 h26 ReadOnly Center", cfg.SessionPairingCode)
+    editSession := dlg.Add("Edit", "x380 y" qrTop " w76 h26 ReadOnly Center", cfg.SessionPairingCode)
     Theme.RegisterControl(dlg, editSession, "Edit", "accent")
     dlg.SetFont("s9 w400", Theme.UiFont)
-    btnCopySession := dlg.Add("Button", "x+4 yp w40 h26", "Copy")
-    btnNewSession := dlg.Add("Button", "x+4 yp w36 h26", "New")
+    btnCopySession := dlg.Add("Button", "x+4 yp w38 h26", "Copy")
+    btnNewSession := dlg.Add("Button", "x+4 yp w34 h26", "New")
     Theme.RegisterControl(dlg, btnCopySession, "Button")
     Theme.RegisterControl(dlg, btnNewSession, "Button")
 
@@ -834,21 +841,22 @@ ShowRemoteCompanionInfo(cfg, state := "", *) {
 
     dlg.SetFont("s8.5 w400", Theme.UiFont)
     lastBridgeTxt := formatBridgeStatus.Call()
-    lblBridgeStatus := dlg.Add("Text", "x380 y+6 w164", lastBridgeTxt)
+    lblBridgeStatus := dlg.Add("Text", "x380 y+6 w156", lastBridgeTxt)
     Theme.RegisterControl(dlg, lblBridgeStatus, "Text", "muted")
-    lblWanBadge := dlg.Add("Text", "x380 y+4 w164", _FormatWanRelayBadge())
+    lblWanBadge := dlg.Add("Text", "x380 y+4 w156", _FormatWanRelayBadge())
     Theme.RegisterControl(dlg, lblWanBadge, "Text", "accent")
-    lblHintDev := dlg.Add("Text", "x380 y+4 w164", "Scan QR from Android, or save/import QR PNG on Windows/Android.")
+    lblHintDev := dlg.Add("Text", "x380 y+4 w156", "Scan QR from Android, or save/import QR PNG on Windows/Android.")
     Theme.RegisterControl(dlg, lblHintDev, "Text", "muted")
-    btnSaveQrPng := dlg.Add("Button", "x380 y+8 w164 h26", "Save QR PNG...")
+    btnSaveQrPng := dlg.Add("Button", "x380 y+8 w156 h26", "Save QR PNG...")
     Theme.RegisterControl(dlg, btnSaveQrPng, "Button", "accent")
     btnSaveQrPng.GetPos(, &hintY, , &hintH)
 
-    picQr := dlg.Add("Picture", "x550 y" qrTop " w180 h180 +0x800000", hQrBmp ? ("HBITMAP:" hQrBmp) : "")
-    qrBottom := Max(qrTop + 180, hintY + hintH)
+    picQr := dlg.Add("Picture", "x544 y" qrTop " w176 h176 +0x800000", hQrBmp ? ("HBITMAP:" hQrBmp) : "")
+    qrBottom := Max(qrTop + 176, hintY + hintH)
 
     dlg.SetFont("s9 w600", Theme.UiFont)
-    Theme.RegisterControl(dlg, dlg.Add("Text", "x380 y" (qrBottom + 10) " w340", "Paired Devices (Online / Offline):"), "Text")
+    lblPairedHdr := dlg.Add("Text", "x380 y" (qrBottom + 10) " w340", "Paired Devices (Online / Offline):")
+    Theme.RegisterControl(dlg, lblPairedHdr, "Text")
     dlg.SetFont("s8.5 w400", Theme.UiFont)
     lvDevs := dlg.Add("ListView", "x380 y+4 w340 r4 -Multi NoSortHdr Grid", ["Status", "Nickname", "Platform", "IP / Paired"])
     Theme.RegisterControl(dlg, lvDevs, "ListView")
@@ -1011,7 +1019,8 @@ ShowRemoteCompanionInfo(cfg, state := "", *) {
     footerTop := Max(leftBottom, rightBottom) + 12
     obsPort := (IsObject(cfg) && cfg.HasOwnProp("ObsWsPort") && Integer(cfg.ObsWsPort) > 0) ? Integer(cfg.ObsWsPort) : 4455
     statusLine := "OBS Port: " obsPort "  |  Password: " (cfg.obsPassword != "" ? "Configured" : "None") "  |  Mic: " cfg.targetMicName
-    Theme.RegisterControl(dlg, dlg.Add("Text", "x20 y" footerTop " w700 Center", statusLine), "Text", "muted")
+    lblStatLine := dlg.Add("Text", "x20 y" footerTop " w700 Center", statusLine)
+    Theme.RegisterControl(dlg, lblStatLine, "Text", "muted")
 
     btnCloseRemote := dlg.Add("Button", "x20 y+8 w340 h30", "Close Remote Companion...")
     btnClose := dlg.Add("Button", "x380 yp w340 h30 Default", "Close")
@@ -1038,23 +1047,27 @@ ShowRemoteCompanionInfo(cfg, state := "", *) {
 
     WindowFit.RegisterAnchor(dlg, ddlNetMode, {FX: 0.0, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, editHost, {FX: 0.0, FW: 0.5})
+    if (IsObject(editIps))
+        WindowFit.RegisterAnchor(dlg, editIps, {FX: 0.0, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, editUniv, {FX: 0.0, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, btnCopy, {FX: 0.0, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, editWebUrl, {FX: 0.0, FW: 0.42})
     WindowFit.RegisterAnchor(dlg, btnCopyWeb, {FX: 0.42, FW: 0.08})
     WindowFit.RegisterAnchor(dlg, lblQrHdr, {FX: 0.5, FW: 0.5})
-    WindowFit.RegisterAnchor(dlg, editSession, {FX: 0.5, FW: 0.13})
-    WindowFit.RegisterAnchor(dlg, btnCopySession, {FX: 0.63, FW: 0.06})
-    WindowFit.RegisterAnchor(dlg, btnNewSession, {FX: 0.69, FW: 0.06})
-    WindowFit.RegisterAnchor(dlg, picQr, {FX: 0.76, FW: 0.0})
-    WindowFit.RegisterAnchor(dlg, lblBridgeStatus, {FX: 0.5, FW: 0.25})
-    WindowFit.RegisterAnchor(dlg, lblWanBadge, {FX: 0.5, FW: 0.25})
-    WindowFit.RegisterAnchor(dlg, lblHintDev, {FX: 0.5, FW: 0.25})
-    WindowFit.RegisterAnchor(dlg, btnSaveQrPng, {FX: 0.5, FW: 0.25})
+    WindowFit.RegisterAnchor(dlg, editSession, {FX: 0.5, FW: 0.5})
+    WindowFit.RegisterAnchor(dlg, btnCopySession, {FX: 1.0, FW: 0.0})
+    WindowFit.RegisterAnchor(dlg, btnNewSession, {FX: 1.0, FW: 0.0})
+    WindowFit.RegisterAnchor(dlg, picQr, {FX: 1.0, FW: 0.0})
+    WindowFit.RegisterAnchor(dlg, lblBridgeStatus, {FX: 0.5, FW: 0.5})
+    WindowFit.RegisterAnchor(dlg, lblWanBadge, {FX: 0.5, FW: 0.5})
+    WindowFit.RegisterAnchor(dlg, lblHintDev, {FX: 0.5, FW: 0.5})
+    WindowFit.RegisterAnchor(dlg, btnSaveQrPng, {FX: 0.5, FW: 0.5})
+    WindowFit.RegisterAnchor(dlg, lblPairedHdr, {FX: 0.5, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, lvDevs, {FX: 0.5, FW: 0.5, H: 1})
     WindowFit.RegisterAnchor(dlg, btnRenameDev, {FX: 0.5, FW: 0.16, B: 1})
     WindowFit.RegisterAnchor(dlg, btnUnpairDev, {FX: 0.66, FW: 0.17, B: 1})
     WindowFit.RegisterAnchor(dlg, btnRevokeAll, {FX: 0.83, FW: 0.17, B: 1})
+    WindowFit.RegisterAnchor(dlg, lblStatLine, {W: 1, B: 1})
     WindowFit.RegisterAnchor(dlg, btnCloseRemote, {FX: 0.0, FW: 0.5, B: 1})
     WindowFit.RegisterAnchor(dlg, btnClose, {FX: 0.5, FW: 0.5, B: 1})
     WindowFit.Show(dlg, "AutoSize Center")
