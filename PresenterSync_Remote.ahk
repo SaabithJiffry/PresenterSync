@@ -4322,7 +4322,7 @@ ShowRemoteFirstRunWizard(cfg, state := "", *) {
     btnImportWizQr.OnEvent("Click", (*) => _ImportQrFromWizard(dlg, CloseWizard, cfg, state))
     btnPairPhoneWiz.OnEvent("Click", (*) => ShowRemoteBridgePairDialog(cfg, state, (*) => (
         CloseWizard(),
-        ConnectToRemoteOBS(cfg, state)
+        ResetAndReconnectRemoteSession(cfg, state)
     )))
     WindowFit.RegisterAnchor(dlg, btnConn, {FX: 0.0, FW: 0.34, B: 1})
     WindowFit.RegisterAnchor(dlg, btnImportWizQr, {FX: 0.34, FW: 0.30, B: 1})
@@ -4364,22 +4364,21 @@ _ImportQrFromWizard(dlg, closeFn, cfg, state) {
         cfg.ObsPassword := parsed.obsPass
     cfg.FirstRun := false
 
-    needsPw := parsed.HasOwnProp("requiresRelayPassword") && parsed.requiresRelayPassword && cfg.ObsPassword = ""
+    needsPw := wantInternet && parsed.HasOwnProp("requiresRelayPassword") && parsed.requiresRelayPassword && cfg.ObsPassword = ""
     if (!wantInternet && parsed.code != "") {
         autoPair := PairRemoteWithHostBridge(cfg.HostAddress, cfg.BridgePort, parsed.code, cfg.DeviceId, GetRemoteDisplayDeviceName(cfg))
         if (autoPair.ok) {
             if (autoPair.HasOwnProp("hostsCsv") && autoPair.hostsCsv != "")
                 cfg.HostAddress := autoPair.hostsCsv
             cfg.SessionToken := autoPair.sessionToken
-            if (autoPair.HasOwnProp("obsPassword") && autoPair.obsPassword != "")
-                cfg.ObsPassword := autoPair.obsPassword
-            if (autoPair.HasOwnProp("allowDirectObsFallback"))
-                cfg.DirectObsFallbackAllowed := !!autoPair.allowDirectObsFallback
+            allowDirect := autoPair.HasOwnProp("allowDirectObsFallback") ? !!autoPair.allowDirectObsFallback : false
+            cfg.DirectObsFallbackAllowed := allowDirect
+            cfg.ObsPassword := (allowDirect && autoPair.HasOwnProp("obsPassword") && autoPair.obsPassword != "") ? autoPair.obsPassword : ""
             if (autoPair.HasOwnProp("hostUuid") && autoPair.hostUuid != "")
                 cfg.PairedHostUuid := autoPair.hostUuid
             SaveRemoteConnectionSettingsToIni(cfg)
             closeFn()
-            ConnectToRemoteOBS(cfg, state)
+            ResetAndReconnectRemoteSession(cfg, state)
             TrayTip("Paired via QR image and connecting...", "QR Imported", 1)
             return
         }
@@ -4387,7 +4386,7 @@ _ImportQrFromWizard(dlg, closeFn, cfg, state) {
     SaveRemoteConnectionSettingsToIni(cfg)
     closeFn()
     if (!needsPw && wantInternet && cfg.InternetPairingCode != "" && cfg.ObsPassword != "") {
-        ConnectToRemoteOBS(cfg, state)
+        ResetAndReconnectRemoteSession(cfg, state)
         TrayTip("Cross-network WAN QR imported and connecting...", "QR Imported", 1)
         return
     }

@@ -647,7 +647,7 @@ StartSceneFreezeMonitor(cfg, state) {
     enabled := cfg.HasOwnProp("FreezeMonitorEnabled") ? !!cfg.FreezeMonitorEnabled : true
     mode := NormalizeFreezeMonitorMode(cfg.HasOwnProp("FreezeMonitorMode") ? cfg.FreezeMonitorMode : "Auto")
     if (!enabled || mode = "Off" || !cfg.HasOwnProp("EnableWS") || !cfg.EnableWS) {
-        StopSceneFreezeMonitor(state)
+        StopSceneFreezeMonitor(state, cfg)
         return false
     }
     if (!state.HasOwnProp("freezeMonitorTimerFn") || !IsObject(state.freezeMonitorTimerFn))

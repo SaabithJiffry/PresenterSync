@@ -463,13 +463,14 @@ class ObsWebSocketClient(
         val items = pendingReenableItems
         if (items.isEmpty() || closed.get()) return
         pendingReenableItems = emptyList()
+        val seenRec = HashSet<String>()
         for (it in items) {
             sendRequest("SetSceneItemEnabled", "ResetRecOn_${it.sceneItemId}", JSONObject().apply {
                 put("sceneName", it.sceneName)
                 put("sceneItemId", it.sceneItemId)
                 put("sceneItemEnabled", true)
             })
-            if (it.isDshow && it.inputName.isNotEmpty()) {
+            if (it.isDshow && it.inputName.isNotEmpty() && seenRec.add(it.inputName.lowercase())) {
                 sendRequest("PressInputPropertiesButton", "ResetRecAct", JSONObject().apply {
                     put("inputName", it.inputName)
                     put("propertyName", "activate")
@@ -670,10 +671,13 @@ class ObsWebSocketClient(
                             runCatching {
                                 resetScheduler.schedule({
                                     if (!closed.get()) {
+                                        val seenVer = HashSet<String>()
                                         for (ds in ctx.dshowItems) {
-                                            sendRequest("GetInputSettings", "ResetVerifyDshow:${ctx.token}:${ds.inputName}", JSONObject().apply {
-                                                put("inputName", ds.inputName)
-                                            })
+                                            if (seenVer.add(ds.inputName.lowercase())) {
+                                                sendRequest("GetInputSettings", "ResetVerifyDshow:${ctx.token}:${ds.inputName}", JSONObject().apply {
+                                                    put("inputName", ds.inputName)
+                                                })
+                                            }
                                         }
                                     }
                                 }, 1500L, TimeUnit.MILLISECONDS)

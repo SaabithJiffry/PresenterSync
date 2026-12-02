@@ -511,7 +511,7 @@ ToggleWS(cfg, state, *) {
         SyncStreamState(cfg, state, 0)
         SyncVCamState(cfg, state, false)
         if (IsSet(StopSceneFreezeMonitor))
-            try StopSceneFreezeMonitor(state)
+            try StopSceneFreezeMonitor(state, cfg)
     }
 
     UpdateZoomMonitorTimer(cfg, state)

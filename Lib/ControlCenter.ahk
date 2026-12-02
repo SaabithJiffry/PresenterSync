@@ -1997,7 +1997,7 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
             if (cfg.FreezeMonitorEnabled && cfg.FreezeMonitorMode != "Off" && cfg.EnableWS && state.HasOwnProp("obsConnected") && state.obsConnected)
                 StartSceneFreezeMonitor(cfg, state)
             else if (IsSet(StopSceneFreezeMonitor))
-                StopSceneFreezeMonitor(state)
+                StopSceneFreezeMonitor(state, cfg)
         }
 
         ; Tab 3: Pointer & Clicker

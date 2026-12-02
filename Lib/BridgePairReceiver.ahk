@@ -235,7 +235,7 @@ ApplyBridgeRelayHandoffToRemote(cfg, sanitized, pairFn := "") {
             pairMsg := (IsObject(res) && res.HasOwnProp("error")) ? res.error : "Bridge pairing pending"
         }
     }
-    if (!didLanPairSuccess && sanitized.obsPassword != "")
+    if (!didLanPairSuccess)
         cfg.ObsPassword := sanitized.obsPassword
     return { ok: true, paired: paired, pairMessage: pairMsg }
 }

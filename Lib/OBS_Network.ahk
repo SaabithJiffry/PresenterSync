@@ -2590,7 +2590,7 @@ HandleObsClose(cfg, state, ws, status, reason) {
     SyncStudioState(cfg, state, false)
     SyncSceneState(cfg, state, "Scene")
     if (IsSet(StopSceneFreezeMonitor))
-        try StopSceneFreezeMonitor(state)
+        try StopSceneFreezeMonitor(state, cfg)
     state.previewSceneName := ""
     state.previousProgramScene := ""
     state.sceneList := []
@@ -3169,10 +3169,16 @@ _RecoverOrphanSceneResetItems(cfg, state) {
         return false
     orphans := state._pendingSceneReenableItems
     state._pendingSceneReenableItems := []
+    seenRec := Map()
     for _, item in orphans {
         _SendResetSceneItemEnabled(cfg, state, item.scene, item.id, true)
-        if (item.HasOwnProp("kind") && item.kind = "dshow" && item.HasOwnProp("name") && item.name != "")
-            SendObsRequest(state.obsWs, "PressInputPropertiesButton", "ResetRecoverActivate", '{"inputName":"' EscapeJsonStr(item.name) '","propertyName":"activate"}')
+        if (item.HasOwnProp("kind") && item.kind = "dshow" && item.HasOwnProp("name") && item.name != "") {
+            dKey := StrLower(item.name)
+            if (!seenRec.Has(dKey)) {
+                seenRec[dKey] := true
+                SendObsRequest(state.obsWs, "PressInputPropertiesButton", "ResetRecoverActivate", '{"inputName":"' EscapeJsonStr(item.name) '","propertyName":"activate"}')
+            }
+        }
     }
     return true
 }
@@ -3194,9 +3200,15 @@ _VerifyDshowResetPhase(cfg, state, token, dshowItems) {
         state.sceneResetVerifyTimerFn := ""
     if (!IsObject(state) || !state.HasOwnProp("obsConnected") || !state.obsConnected || !state.HasOwnProp("obsWs") || !IsObject(state.obsWs))
         return
+    seenVer := Map()
     for _, ds in dshowItems {
-        if (ds.HasOwnProp("name") && ds.name != "")
-            SendObsRequest(state.obsWs, "GetInputSettings", "ResetVerifyDshow:" token ":" ds.name, '{"inputName":"' EscapeJsonStr(ds.name) '"}')
+        if (ds.HasOwnProp("name") && ds.name != "") {
+            dKey := StrLower(ds.name)
+            if (!seenVer.Has(dKey)) {
+                seenVer[dKey] := true
+                SendObsRequest(state.obsWs, "GetInputSettings", "ResetVerifyDshow:" token ":" ds.name, '{"inputName":"' EscapeJsonStr(ds.name) '"}')
+            }
+        }
     }
 }
 
