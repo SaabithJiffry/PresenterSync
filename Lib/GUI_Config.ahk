@@ -15,7 +15,7 @@ global g_IsTestMode := false
 #Include "%A_LineFile%\..\WindowFit.ahk"
 
 class UIConstants {
-    static APP_VERSION := "10.2.0"
+    static APP_VERSION := "10.3.0"
 
     ; --- Base HUD Dimensions & Ratios ---
     static BASE_WIDTH_TEXT := 168
