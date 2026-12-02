@@ -98,7 +98,7 @@ jobs:
             "tests\test_v851_mic_hold_rec_sync.ahk",
             "tests\test_v860_missile_defense.ahk",
             "tests\test_v870_block_drop.ahk",
-            "tests\test_v880_pinball_physics.ahk",
+            "tests\test_v1020_dino_runner.ahk",
             "tests\test_v901_runtime_audit.ahk",
             "tests\test_v910_hotpath_responsiveness.ahk",
             "tests\test_v920_m24_soak_optimistic.ahk",

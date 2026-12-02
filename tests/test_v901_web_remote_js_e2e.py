@@ -10,7 +10,7 @@ real headless Microsoft Edge / Google Chrome over Chrome DevTools Protocol (CDP)
   - Tap-to-mute round-trip (#micBtn -> AHK Host -> #micLbl updated)
   - Sector Z Vault unlock + launching, rendering & stepping ALL 10 Web games:
       snake, asteroids, brick_breaker, cyber_pong, flappy,
-      tron, pac_grid, missile_defense, block_drop, pinball
+      tron, pac_grid, missile_defense, block_drop, dino
     including Blaster mode switch (Asteroids <-> Alien Blaster) and
     Clicker Flappy / Gravity Wave title preservation across close & relaunch
   - Clean Disconnect (#discBtn) unregistering from host & resetting UI
@@ -41,7 +41,7 @@ ALL_GAME_IDS = [
     "pac_grid",
     "missile_defense",
     "block_drop",
-    "pinball",
+    "dino",
 ]
 
 
@@ -333,7 +333,7 @@ def main() -> int:
                     ec.wait_for_condition(
                         "Web Remote globals ready",
                         lambda: cdp.eval_js(
-                            "Boolean(document.getElementById('connBtn') && window.PSArcadeVault && window.PSWebPinball)"
+                            "Boolean(document.getElementById('connBtn') && window.PSArcadeVault && window.PSWebDino)"
                         )
                         is True,
                         timeout=10.0,

@@ -77,9 +77,9 @@ object ArcadeVaultManager {
             badge = "SECTOR Z-09"
         ),
         ArcadeGameEntry(
-            id = "pinball",
-            title = "Space Cadet Pinball",
-            subtitle = "240Hz sub-stepped physics table with bumpers, drop targets, rank LEDs & TILT",
+            id = "dino",
+            title = "Dino Runner",
+            subtitle = "Endless runner with variable jump, duck/fast-fall, flyers & 100-pt milestones",
             badge = "SECTOR Z-10"
         )
     )

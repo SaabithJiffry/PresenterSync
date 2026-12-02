@@ -35,7 +35,7 @@ ProcessSetPriority "High"
 #Include <Arcade\GameGridMazePack>
 #Include <Arcade\GameMissileDefense>
 #Include <Arcade\GameBlockDrop>
-#Include <Arcade\GameSpacePinball>
+#Include <Arcade\GameDinoRunner>
 
 g_RemoteCli := ParseRemoteCliArgs(A_Args)
 g_RemoteMutex := AcquireRemoteInstanceMutex(g_RemoteCli.instanceName)
@@ -819,7 +819,7 @@ ArcadeVault.RegisterGame("tron", "Neon Light Cycles (TRON)", "!^+t", "Ctrl+Alt+S
 ArcadeVault.RegisterGame("pac_grid", "Neon Pac-Grid", "!^+c", "Ctrl+Alt+Shift+C", (c, s) => GamePacGrid.Toggle(c, s), () => GamePacGrid.Stop())
 ArcadeVault.RegisterGame("missile_defense", "Missile Defense", "!^+m", "Ctrl+Alt+Shift+M", (c, s) => GameMissileDefense.Toggle(c, s), () => GameMissileDefense.Stop())
 ArcadeVault.RegisterGame("block_drop", "Neon Block Drop", "!^+d", "Ctrl+Alt+Shift+D", (c, s) => GameBlockDrop.Toggle(c, s), () => GameBlockDrop.Stop())
-ArcadeVault.RegisterGame("pinball", "Space Cadet Pinball", "!^+p", "Ctrl+Alt+Shift+P", (c, s) => GameSpacePinball.Toggle(c, s), () => GameSpacePinball.Stop())
+ArcadeVault.RegisterGame("dino", "Dino Runner", "!^+r", "Ctrl+Alt+Shift+R", (c, s) => GameDinoRunner.Toggle(c, s), () => GameDinoRunner.Stop())
 ArcadeVault.BindVaultHotkey(AppConfig, AppState)
 StartBackgroundUpdateChecker(AppConfig, "PresenterSync_Remote.exe")
 

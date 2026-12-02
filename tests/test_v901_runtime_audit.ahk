@@ -46,7 +46,7 @@ OnError(AuditFailFast)
 #Include "%A_LineFile%\..\..\Lib\Arcade\GameGridMazePack.ahk"
 #Include "%A_LineFile%\..\..\Lib\Arcade\GameMissileDefense.ahk"
 #Include "%A_LineFile%\..\..\Lib\Arcade\GameBlockDrop.ahk"
-#Include "%A_LineFile%\..\..\Lib\Arcade\GameSpacePinball.ahk"
+#Include "%A_LineFile%\..\..\Lib\Arcade\GameDinoRunner.ahk"
 
 AssertTrue(cond, label, detail := "") {
     global passed, failed, logFile
@@ -82,7 +82,7 @@ OnExit((*) => (
     GamePacGrid.Stop(),
     GameMissileDefense.Stop(),
     GameBlockDrop.Stop(),
-    GameSpacePinball.Stop(),
+    GameDinoRunner.Stop(),
     Theme.Shutdown(),
     UIA.Shutdown(),
     Gdip.Shutdown(),
@@ -222,10 +222,10 @@ RunGameCycle("GameLightCycles", GameLightCycles, cfg, st)
 RunGameCycle("GamePacGrid", GamePacGrid, cfg, st, (*) => GamePacGrid.ToggleViewMode())
 RunGameCycle("GameMissileDefense", GameMissileDefense, cfg, st)
 RunGameCycle("GameBlockDrop", GameBlockDrop, cfg, st, "", true)
-RunGameCycle("GameSpacePinball (Primary Dark/Light)", GameSpacePinball, cfg, st, "", true)
+RunGameCycle("GameDinoRunner (Primary Dark/Light)", GameDinoRunner, cfg, st, "", true)
 
-; Also exercise GameSpacePinball + GameBlockDrop directly with strict Remote-shape config/state!
-RunGameCycle("GameSpacePinball (Remote-shape)", GameSpacePinball, remoteCfg, remoteSt, "", true)
+; Also exercise GameDinoRunner + GameBlockDrop directly with strict Remote-shape config/state!
+RunGameCycle("GameDinoRunner (Remote-shape)", GameDinoRunner, remoteCfg, remoteSt, "", true)
 RunGameCycle("GameBlockDrop (Remote-shape)", GameBlockDrop, remoteCfg, remoteSt, "", true)
 
 ; 5. Real InitHUD -> HandleHudPillClick across HUD pills -> clean GUI teardown

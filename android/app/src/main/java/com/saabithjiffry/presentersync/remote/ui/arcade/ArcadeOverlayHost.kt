@@ -76,7 +76,7 @@ class ArcadeOverlayHost(
         if (!Settings.canDrawOverlays(context)) return false
 
         val cleanId = gameId.trim().lowercase()
-        val supported = setOf("asteroids", "brick_breaker", "cyber_pong", "flappy", "tron", "pac_grid", "missile_defense", "block_drop", "pinball")
+        val supported = setOf("asteroids", "brick_breaker", "cyber_pong", "flappy", "tron", "pac_grid", "missile_defense", "block_drop", "dino")
         if (cleanId !in supported) return false
 
         if (attached) {
@@ -254,17 +254,17 @@ class ArcadeOverlayHost(
                 resizer = { w, h, d, _ -> eng.updateDisplayMetrics(w, h, d) }
                 stopper = { eng.stop() }
             }
-            "pinball" -> {
-                val eng = SpacePinballEngine(
-                    onNewHighScore = { newBest -> configStore.updateArcadeHighScore("pinball", newBest) }
+            "dino" -> {
+                val eng = DinoRunnerEngine(
+                    onNewHighScore = { newBest -> configStore.updateArcadeHighScore("dino", newBest) }
                 )
                 eng.startNewSession(
                     widthPx = bounds.width,
                     heightPx = bounds.height,
                     screenDensity = density,
-                    initialHighScore = cfg.arcadeHighScores["pinball"] ?: 0
+                    initialHighScore = cfg.arcadeHighScores["dino"] ?: 0
                 )
-                view = SpacePinballOverlayView(
+                view = DinoRunnerOverlayView(
                     context = context,
                     engine = eng,
                     onExitRequested = { stop() },
