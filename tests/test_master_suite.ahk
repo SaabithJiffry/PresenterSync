@@ -1943,9 +1943,8 @@ vaultGated := InStr(primSrc, "ArcadeVault.RegisterGame") && InStr(primSrc, "Arca
     && InStr(remSrc, "HudArcadeBase.IsAnyGameActive()")
 helpPrimHits := SearchHelpEntries("sector z", "All", false)
 helpRemHits := SearchHelpEntries("sector z", "All", true)
-Assert("v8.1.1+ Master Arcade Vault gates Snake cleanly with zero menu/chord spoilers",
-    noUiMenuLeak && vaultGated && helpPrimHits.Length >= 1 && helpPrimHits[1].id == "feat-easter-snake"
-    && helpRemHits.Length >= 1 && helpRemHits[1].id == "rfeat-easter-snake",
+Assert("v8.1.1+ Master Arcade Vault gates Snake cleanly with zero public Sector Z Help leaks",
+    noUiMenuLeak && vaultGated && helpPrimHits.Length == 0 && helpRemHits.Length == 0,
     Format("noLeak={} vaultGated={} primHits={} remHits={}", noUiMenuLeak, vaultGated, helpPrimHits.Length, helpRemHits.Length))
 
 ; ==============================================================================
@@ -2252,23 +2251,13 @@ Assert("v4.5.0 HudSnake special bonus fruit is >= 2x wider/taller (~4x area) tha
     normSpan.w > 12 && bonusSpan.w >= (normSpan.w * 1.95) && bonusSpan.h >= (normSpan.h * 1.95) && bonusAreaRatio >= 3.8,
     Format("norm={}x{} bonus={}x{} areaRatio={:.2f}", normSpan.w, normSpan.h, bonusSpan.w, bonusSpan.h, bonusAreaRatio))
 
-; Verify Help Center exposes Sector Z breadcrumb playfully without leaking "Snake", "Easter", or "INSERT COIN" in visible copy
+; F-13 (C5): Verify Help Center exposes zero Sector Z / vault / arcade disclosures
 riskHits := SearchHelpEntries("Sector Z", "All", false)
-hasSecretRisk := false, hasScRisk := false, visibleSnakeSpoil := false
-for rh in riskHits {
-    if (rh.id = "feat-easter-snake")
-        hasSecretRisk := true
-    if (rh.id = "sc-global")
-        hasScRisk := true
-    visTxt := rh.title " " rh.menuPath " " rh.defVal " " rh.summary " " rh.body
-    if (InStr(visTxt, "Snake") || InStr(visTxt, "Easter") || InStr(visTxt, "INSERT COIN"))
-        visibleSnakeSpoil := true
-}
-Assert("v9.0.0 Help Search 'Sector Z' surfaces confidential breadcrumb without visibly spoiling Snake or passphrase",
-    hasSecretRisk && hasScRisk && !visibleSnakeSpoil,
-    Format("secret={} sc={} visSpoil={}", hasSecretRisk, hasScRisk, visibleSnakeSpoil))
+Assert("F-13: Help Search 'Sector Z' returns 0 public entries",
+    riskHits.Length == 0,
+    Format("hits={}", riskHits.Length))
 
-; Verify Primary ShowAboutWindow contains upgraded v4.5.0 capabilities text & zero Snake leaks
+; Verify Primary ShowAboutWindow contains upgraded v10.3.0 capabilities text & zero Snake/Sector Z leaks
 cfgAb := Config(testIni)
 stAb := OverlayState(cfgAb)
 abGui := ShowAboutWindow(cfgAb, stAb)
@@ -2278,18 +2267,18 @@ for abCtrl in abGui {
 }
 WinClose("ahk_id " abGui.Hwnd)
 Assert("Primary ShowAboutWindow displays full Primary Host capabilities without Snake leak",
-    InStr(abTextDump, UIConstants.APP_VERSION) && InStr(abTextDump, "4-Tier Live HUD Stack") && InStr(abTextDump, "Remote Companion Host")
+    InStr(abTextDump, UIConstants.APP_VERSION) && InStr(abTextDump, "5-Layer Live HUD Stack") && InStr(abTextDump, "Remote Companion Host")
     && !InStr(abTextDump, "Snake") && !InStr(abTextDump, "Easter"))
 
-; Verify Help Window Shortcuts tab renders Alt + Ctrl + Shift + S playfully without leaking Snake
+; F-13 (C5): Verify Help Window Shortcuts tab omits Sector Z disclosures cleanly
 helpTabGui := ShowHelpWindow(cfgAb, stAb)
 helpTextDump := ""
 for hCtrl in helpTabGui {
     try helpTextDump .= hCtrl.Text "`n"
 }
 WinClose("ahk_id " helpTabGui.Hwnd)
-Assert("v9.0.0 Help Shortcuts tab displays confidential Sector Z Subsystem ('Locked [0 Credits]') without spoilers",
-    InStr(helpTextDump, "Sector Z Subsystem") && InStr(helpTextDump, "Locked [0 Credits]") && !InStr(helpTextDump, "Snake") && !InStr(helpTextDump, "INSERT COIN"))
+Assert("F-13: Help Shortcuts tab displays hotkeys without Sector Z or arcade spoilers",
+    !InStr(helpTextDump, "Sector Z") && !InStr(helpTextDump, "Locked [0 Credits]") && !InStr(helpTextDump, "Snake") && !InStr(helpTextDump, "INSERT COIN"))
 
 ; Verify Snake Scoreboard & Status Banner render cleanly in Light & Dark modes without errors
 for themeName in ["dark", "light"] {
@@ -2653,14 +2642,13 @@ Assert("HudSnake supports 1-tier Remote state without RecGui & restores Remote c
     Format("ok={} seeds={} snake={} flip={} p={} r={} active={} refr={}", okRemStart, remSeedsLen, remSnakeLen, remWrapFlipped, remPaused, remResumed, HudSnake.IsActive, remSpy.refreshed))
 
 helpRemSnake := SearchHelpEntries("", "All", true)
-helpPriSnake := SearchHelpEntries("rfeat-easter-snake", "All", false)
-hasRemSnakeHint := false
+hasRemoteSectorZ := false
 for hEntry in helpRemSnake {
-    if (hEntry.id = "rfeat-easter-snake" && InStr(hEntry.body, "Ctrl + Alt + Shift + Z") && InStr(hEntry.body, "Sector Z"))
-        hasRemSnakeHint := true
+    if (InStr(hEntry.title " " hEntry.body, "Sector Z") || InStr(hEntry.title " " hEntry.body, "0 Credits"))
+        hasRemoteSectorZ := true
 }
-Assert("HelpCenter Remote catalog includes rfeat-easter-snake without leaking to Primary or Tray buttons",
-    hasRemSnakeHint && !InStr(remoteSrc, 'TrayMenu.Add("Try at your own risk') && !InStr(remoteSrc, "Play Snake"))
+Assert("F-13: HelpCenter Remote catalog omits public Sector Z & Tray spoilers cleanly",
+    !hasRemoteSectorZ && !InStr(remoteSrc, 'TrayMenu.Add("Try at your own risk') && !InStr(remoteSrc, "Play Snake"))
 
 ; ==============================================================================
 ; SECTION 25: v6.6.0 ZERO-CONFIG UDP DISCOVERY, FAILOVER & SLEEP/WAKE AUTO-HEAL

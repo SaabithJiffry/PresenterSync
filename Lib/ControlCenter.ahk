@@ -251,7 +251,7 @@ ShowHelpWindow(cfg, state := "", *) {
     Theme.RegisterControl(helpGui, helpGui.Add("Text", "x30 y94 w780 h22", "Feature Encyclopedia - Complete Plain-English Guide to Every Capability:"), "Text", "tabText")
     helpGui.SetFont("s9 w400 norm", Theme.UiFont)
 
-    featGroups := ["All Features", "Getting Started & Overview", "Audio Routing & OBS Telemetry", "Conferencing (Zoom / Teams / Meet)", "PowerPoint & Hardware Clicker", "HUD Customization & Visuals", "Profiles, Updates & Startup"]
+    featGroups := ["All Features", "Getting Started & Overview", "Audio Routing & OBS Telemetry", "Conferencing (Zoom / Teams / Meet)", "PowerPoint & Hardware Clicker", "HUD Customization & Visuals", "Safety Watchdogs & CLI", "Diagnostics & Privacy", "Profiles, Updates & Startup"]
     ddlFeatCat := helpGui.Add("DropDownList", "x30 y122 w360 Choose1", featGroups)
     Theme.RegisterControl(helpGui, ddlFeatCat, "DropDownList")
     lblFeatCount := helpGui.Add("Text", "x402 y125 w408 h22 Right", "")
@@ -259,14 +259,25 @@ ShowHelpWindow(cfg, state := "", *) {
 
     lbFeatItems := helpGui.Add("ListBox", "x30 y156 w300 h378 +0x0100")
     Theme.RegisterControl(helpGui, lbFeatItems, "ListBox")
-    edFeatDetail := AddHelpGuideEdit(helpGui, 342, 156, 468, 378, "")
+    edFeatDetail := AddHelpGuideEdit(helpGui, 342, 156, 468, 338, "")
+    btnFeatTryIt := helpGui.Add("Button", "x342 y500 w468 h34", "Open Control Center...")
+    Theme.RegisterControl(helpGui, btnFeatTryIt, "Button", "tabButton")
 
     featFiltered := []
     ShowFeatSelection(*) {
         idx := lbFeatItems.Value
-        if (idx >= 1 && idx <= featFiltered.Length)
-            edFeatDetail.Value := BuildHelpEntryDetailText(featFiltered[idx])
+        if (idx >= 1 && idx <= featFiltered.Length) {
+            cur := featFiltered[idx]
+            edFeatDetail.Value := BuildHelpEntryDetailText(cur)
+            act := cur.HasOwnProp("jumpAction") ? cur.jumpAction : ""
+            btnFeatTryIt.Text := IsSet(GetHelpJumpActionLabel) ? GetHelpJumpActionLabel(act) : "Open Control Center..."
+        }
     }
+    btnFeatTryIt.OnEvent("Click", (*) => (
+        idx := lbFeatItems.Value,
+        act := (idx >= 1 && idx <= featFiltered.Length && featFiltered[idx].HasOwnProp("jumpAction")) ? featFiltered[idx].jumpAction : "cc:1",
+        IsSet(ExecuteHelpJumpAction) ? ExecuteHelpJumpAction(act, cfg, state) : ShowControlCenterWindow(cfg, state)
+    ))
 
     RefreshFeatureExplorer(*) {
         allFeat := SearchHelpEntries("", "Features", false)
@@ -316,10 +327,12 @@ ShowHelpWindow(cfg, state := "", *) {
     Theme.RegisterControl(helpGui, lbSearchResults, "ListBox")
     edSearchDetail := AddHelpGuideEdit(helpGui, 362, 156, 448, 338, "")
 
-    btnSearchViewHud := helpGui.Add("Button", "x362 y500 w218 h34", "Jump to Visual HUD Diagram")
-    btnSearchOpenCC := helpGui.Add("Button", "x592 y500 w218 h34", "Open Control Center...")
+    btnSearchViewHud := helpGui.Add("Button", "x362 y500 w144 h34", "Visual HUD Diagram")
+    btnSearchOpenCC := helpGui.Add("Button", "x514 y500 w144 h34", "Open Control Center")
+    btnSearchTryIt := helpGui.Add("Button", "x666 y500 w144 h34", "Try Feature ->")
     Theme.RegisterControl(helpGui, btnSearchViewHud, "Button", "tabButton")
     Theme.RegisterControl(helpGui, btnSearchOpenCC, "Button", "tabButton")
+    Theme.RegisterControl(helpGui, btnSearchTryIt, "Button", "tabButton")
 
     searchResults := []
     ShowSearchSelection(*) {
@@ -328,7 +341,7 @@ ShowHelpWindow(cfg, state := "", *) {
             cur := searchResults[idx]
             edSearchDetail.Value := BuildHelpEntryDetailText(cur)
         } else {
-            edSearchDetail.Value := "No topics matched '" edGlobalSearch.Value "'.`r`n`r`nTry broader keywords such as: mute, obs, zoom, teams, meet, tray, stream, vcam, rec, chat, pulse, scale, theme, profile, clicker, or remote."
+            edSearchDetail.Value := "No topics matched '" edGlobalSearch.Value "'.`r`n`r`nTry broader keywords such as: mute, obs, zoom, teams, meet, tray, stream, bitrate, vcam, rec, chat, pulse, scale, theme, freeze, dead mic, clicker, qr, or remote."
         }
     }
 
@@ -347,6 +360,11 @@ ShowHelpWindow(cfg, state := "", *) {
         tabs.Choose(1)
     ))
     btnSearchOpenCC.OnEvent("Click", (*) => ShowControlCenterWindow(cfg, state))
+    btnSearchTryIt.OnEvent("Click", (*) => (
+        idx := lbSearchResults.Value,
+        act := (idx >= 1 && idx <= searchResults.Length && searchResults[idx].HasOwnProp("jumpAction")) ? searchResults[idx].jumpAction : "cc:1",
+        IsSet(ExecuteHelpJumpAction) ? ExecuteHelpJumpAction(act, cfg, state) : ShowControlCenterWindow(cfg, state)
+    ))
 
     OnGlobalSearchEdited(*) {
         if (Trim(edGlobalSearch.Value) != "" && tabs.Value != 4)
@@ -378,8 +396,7 @@ ShowHelpWindow(cfg, state := "", *) {
         . "OBS Mute / Rec / Pause:`n"
         . "OBS Transition Fallback:`n"
         . "Reset Active OBS Source:`n"
-        . "Conf Mute / Rec / Pause:`n"
-        . "Sector Z Subsystem:"
+        . "Conf Mute / Rec / Pause:"
     normApp := NormalizeConferencingApp(cfg.ConferencingApp)
     activeConfKey := (normApp = "Microsoft Teams" || normApp = "Teams") ? cfg.TeamsMuteHotkey : ((normApp = "Google Meet" || normApp = "Meet") ? cfg.MeetMuteHotkey : cfg.ZoomMuteHotkey)
     resetHkDisp := (cfg.HasOwnProp("ResetSceneHotkey") && Trim(cfg.ResetSceneHotkey) != "" && StrLower(Trim(cfg.ResetSceneHotkey)) != "none") ? FormatHK(cfg.ResetSceneHotkey) : "Unassigned"
@@ -394,8 +411,7 @@ ShowHelpWindow(cfg, state := "", *) {
         . FormatHK(cfg.ObsMuteHotkey) "  /  " FormatHK(cfg.ObsRecHotkey) "  /  " FormatHK(cfg.ObsPauseHotkey) "`n"
         . FormatHK(cfg.ObsTransitionHotkey) "`n"
         . resetHkDisp "`n"
-        . FormatHK(activeConfKey) "  /  " FormatHK(cfg.ZoomRecHotkey) "  /  " FormatHK(cfg.ZoomPauseHotkey) "  (" normApp ")`n"
-        . "Locked [0 Credits]  (Diagnostic clearance required)"
+        . FormatHK(activeConfKey) "  /  " FormatHK(cfg.ZoomRecHotkey) "  /  " FormatHK(cfg.ZoomPauseHotkey) "  (" normApp ")"
     Theme.RegisterControl(helpGui, helpGui.Add("Text", "x30 y122 w200 h208", scCol1), "Text", "tabMuted")
     Theme.RegisterControl(helpGui, helpGui.Add("Text", "x238 y122 w572 h208", scCol2), "Text", "tabText")
 
@@ -623,12 +639,11 @@ ShowAboutWindow(cfg := "", state := "", *) {
     aboutGui.SetFont("s9 w400 norm", Theme.UiFont)
     primCapsText := "Full presenter host suite engineered for live lecturing, streaming & hybrid classrooms.`r`n`r`n"
         . "CORE PRIMARY HOST CAPABILITIES:`r`n"
-        . Chr(0x2022) " 4-Tier Live HUD Stack & Secondary Mic Pill: Mic (VU bar + perimeter hold), Rec (click Start/Pause/Resume, hold Stop + OBS timer sync), Studio (hold bar), calm Scene marquee (+ right-click Live switch), read-only Stream & VCam pills, plus Secondary Mic Pill (incl. 1.25x scale).`r`n"
-        . Chr(0x2022) " Director Deck, Standby BRB, Countdown Timer & Stage Nudge: Multi-device OBS scenes, chapter split/pause, synchronized timer, silent floating alerts & Push-to-Talk mode.`r`n"
-        . Chr(0x2022) " Session Timeline & Chapter Export: Bounded 2,000-entry timeline exporting to Video Editor CSV chapters, Markdown tables & YouTube timestamps.`r`n"
-        . Chr(0x2022) " 3 Audio Routing Modes & Clicker Control: OBS VB-Cable, Direct Conf (Zoom/Teams/Meet) & Dual Sync, 1-click Capture Keystroke buttons, Cough Hold, Mutual Exclusion Shield & PPT forwarding.`r`n"
-        . Chr(0x2022) " Remote Companion Host (Bridge :4456, UDP :4457 & WAN Relay): Zero-config LAN/mDNS/QR pairing for Windows, Android & Zero-Install Browser Web Remote (favicon, About, Clean Disconnect, Direct OBS :4455 fallback).`r`n"
-        . Chr(0x2022) " Reorganized Tray Menus, Custom Hex Colors, Control Center, Guided Setup Wizard & SHA-256 GitHub Self-Updater."
+        . Chr(0x2022) " 5-Layer Live HUD Stack & Secondary Mic Pill: Core Mic pill ON by default (opt-in extra rows + 1-click Disable All Extra HUDs), decoupled OBS & Zoom Rec + Timer, Studio + Scene marquee, Live Stream + Bitrate Kbps Popover, VCam, and 4-Gesture guardrails.`r`n"
+        . Chr(0x2022) " Zero-False-Positive Freeze & Mic No-Signal Monitors: HDMI capture-card/media/static-slides awareness + 1-click Static-OK override, OBS InputVolumeMeters + WASAPI no-signal alert, and active-monitor banners even when HUDs are closed.`r`n"
+        . Chr(0x2022) " Recursive Source Reset, Director Deck & Timeline: Active-only source reset hotkey, Standby BRB curtain, synchronized timer, quiet Stage Nudge, and Chapter CSV/Markdown/YouTube exports.`r`n"
+        . Chr(0x2022) " Remote Companion Host (Bridge :4456, UDP :4457, QR & WAN Relay): LAN/mDNS/QR/Gallery/Android-as-Bridge pairing for Windows, Android & Zero-Install Web Remote (3-tier Float PiP, Direct OBS :4455 fallback, RBAC).`r`n"
+        . Chr(0x2022) " Dual-Channel Stable/Nightly Updater, Control Center, Guided Setup Wizard, Secret Redaction & Multi-Monitor WindowFit."
     edAboutCaps := AddHelpGuideEdit(aboutGui, 20, 214, 430, 224, primCapsText)
 
     aboutGui.SetFont("s9 w400 norm", Theme.UiFont)
@@ -2208,10 +2223,14 @@ _AddCCCaptureBtn(guiObj, x, y, w, h, btnText, edCtrl, capTitle, allowMods := tru
     return btn
 }
 
-ShowControlCenterWindow(cfg, state := "", *) {
+ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
+    tIdx := IsInteger(initialTab) ? Max(1, Min(6, Integer(initialTab))) : 1
     existing := Theme.FocusExistingWindow("PresenterSync - Control Center")
-    if IsObject(existing)
+    if IsObject(existing) {
+        if (existing.HasOwnProp("_tabs") && IsObject(existing._tabs))
+            try existing._tabs.Choose(tIdx)
         return existing
+    }
     if (IsObject(cfg) && cfg.HasOwnProp("KioskPin") && Trim(cfg.KioskPin) != "") {
         ib := PromptKioskPinModal("Enter Kiosk PIN to open Control Center:", "PresenterSync Kiosk Lock")
         if (ib.Result != "OK" || Trim(ib.Value) !== Trim(cfg.KioskPin)) {
@@ -2234,7 +2253,10 @@ ShowControlCenterWindow(cfg, state := "", *) {
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
     tabs := ccGui.Add("Tab2", "x14 y12 w692 h500 +0x0400", tabNames)
     tabs._tabNames := tabNames
+    ccGui._tabs := tabs
     Theme.RegisterControl(ccGui, tabs, "Tab")
+    if (tIdx > 1)
+        tabs.Choose(tIdx)
 
     ; ==========================================================================
     ; TAB 1: AUDIO & CONFERENCING

@@ -53,7 +53,8 @@ object DiagnosticLogger {
 
     private val secretKeys = setOf(
         "obsPassword", "ObsPassword", "InternetPairingCode",
-        "SessionPairingCode", "SessionToken", "password", "token", "pairingCode"
+        "SessionPairingCode", "SessionToken", "BridgeToken", "bridgeToken",
+        "KioskPin", "kioskPin", "password", "token", "pairingCode"
     )
 
     fun init(
@@ -289,7 +290,7 @@ object DiagnosticLogger {
         try {
             val cfg = configProvider()
             for ((k, v) in cfg) {
-                if (k in secretKeys || k.contains("password", ignoreCase = true) || k.contains("token", ignoreCase = true) || k.contains("pairingCode", ignoreCase = true)) {
+                if (k in secretKeys || k.contains("password", ignoreCase = true) || k.contains("token", ignoreCase = true) || k.contains("pairingCode", ignoreCase = true) || k.contains("kioskPin", ignoreCase = true)) {
                     val s = v?.toString()?.trim().orEmpty()
                     if (s.length >= 4) result.add(s)
                 }
@@ -309,12 +310,12 @@ object DiagnosticLogger {
     private val gcmEnvelopeRegex = Regex("""PSGCM([12])\|[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+""")
     private val legacyRelayAuthRegex = Regex("""(PSRELAY\|[^|\r\n"]+\|[^|\r\n"]+\|[^|\r\n"]*\|)[^|\r\n\s"}]+""")
     private val jsonSecretFieldRegex = Regex(
-        """(\\?"?(?:obsPassword|password|sessionToken|token|internetPairingCode|sessionPairingCode|kioskPin|code|auth)\\?"?\s*:\s*\\?")[^"\r\n]+""",
+        """(\\?"?(?:obsPassword|password|sessionToken|bridgeToken|token|internetPairingCode|sessionPairingCode|kioskPin|nonce|code|auth)\\?"?\s*:\s*\\?")[^"\r\n]+""",
         RegexOption.IGNORE_CASE
     )
     private val tokenHeaderRegex = Regex("""(X-PresenterSync-Token\s*:\s*)[^\r\n\s]+""", RegexOption.IGNORE_CASE)
     private val bearerHeaderRegex = Regex("""(Authorization\s*:\s*Bearer\s+)[^\r\n\s]+""", RegexOption.IGNORE_CASE)
-    private val uriSecretParamRegex = Regex("""([?&](?:pw|password|token|code|pair)=)[^&\s"'<>]+""", RegexOption.IGNORE_CASE)
+    private val uriSecretParamRegex = Regex("""([?&](?:pw|password|token|code|pair|kioskPin|rc|wan|n|nonce)=)[^&\s"'<>]+""", RegexOption.IGNORE_CASE)
 
     internal fun scrubSecrets(input: String, secrets: List<String> = emptyList()): String {
         var out = input

@@ -14,12 +14,12 @@ GetPrimaryHudAnatomyItems() {
         {
             id: 1,
             tag: "[1] STREAM",
-            pillTitle: "STREAM Status & Drop Alert (Row 4 Left)",
-            tier: "Tier 4 (OBS WebSocket v5 Only — Top Row Left)",
-            summary: "Read-only live OBS streaming output status plus automatic dropped-frame and bitrate congestion alerts.",
-            states: "• Slate OFF: Not streaming.`r`n• Rose/Red LIVE: Broadcast active cleanly.`r`n• Orange WARN: Reconnecting, skipped frames detected, or congestion >= 35%.",
-            actions: "• Short-Click: Read-only status tooltip showing exact stream state, congestion %, and skipped frame count (never starts/stops stream accidentally).`r`n• Left-Drag: Moves the entire HUD stack.`r`n• Right-Click: Opens the reorganized Tray menu.",
-            configWhere: "• Tray -> Show Extra HUDs (must be ON)`r`n• Tray -> Indicator Appearance -> Show Stream & VCam HUD`r`n• Tray -> Enable OBS WebSocket Sync (Alt+F12)`r`n• Control Center -> OBS & Stream tab"
+            pillTitle: "STREAM Status, Live Bitrate & Health Popover (Layer 5 Left)",
+            tier: "Layer 5 (OBS WebSocket v5 Only — Top Row Left)",
+            summary: "Read-only live OBS stream status, real-time Kbps bitrate, and clickable Stream Health Popover.",
+            states: "• Slate OFF: Not streaming.`r`n• Rose/Red LIVE: Broadcast active + live Kbps bitrate badge.`r`n• Amber/Orange WARN: Dropped/skipped frames or congestion >= 35%.",
+            actions: "• Short-Click: Opens the capture-safe Stream Details Popover (Bitrate Kbps, Skipped Frames, Congestion %, Duration) without stealing focus.`r`n• Left-Drag: Moves the entire HUD stack.`r`n• Right-Click: Opens the System Tray menu.",
+            configWhere: "• All extra HUD rows default OFF on fresh installs (only Mute pill stays ON).`r`n• Opt in via Tray -> Indicator Appearance -> Show Stream & Bitrate HUD`r`n• Disable anytime with Tray -> Disable All Extra HUDs`r`n• Control Center -> OBS & Stream / HUD & Theme"
         },
         {
             id: 2,
@@ -74,12 +74,12 @@ GetPrimaryHudAnatomyItems() {
         {
             id: 7,
             tag: "[7] LIVE/MUTE",
-            pillTitle: "Primary Mic Status Pill (Row 1 Bottom)",
-            tier: "Tier 1 (Always Available Base Pill — Bottom Row)",
-            summary: "Your unmistakable always-on-top microphone status indicator with fade-pop transition animation and muted breathing pulse.",
-            states: "• Bright Green LIVE: Microphone is unmuted / live on air.`r`n• Red MUTED (Pulses): Microphone is muted and pulses gently (or aggressively) so you never speak into a muted mic.",
-            actions: "• Short-Click or Perimeter Hold: Immediately toggles mic Mute/Unmute (perimeter hold bar confirms gesture).`r`n• Hardware Clicker: Press pointer button (default b), or HOLD >= 350ms for Cough Push-to-Mute (bind via Capture Keystroke buttons in Control Center).`r`n• Left-Drag / Right-Click: Reposition entire stack (supports 1.25x scale) or open reorganized Tray menu.",
-            configWhere: "• Tray -> Show Mute Indicator (Ctrl+Shift+F12)`r`n• Tray -> Indicator Appearance -> Show Text Label / Aggressive Mute Pulse / HUD Color Preset`r`n• Control Center -> Audio & Conf / HUD & Theme"
+            pillTitle: "Primary Mic Status Pill & 4-Gesture Guardrails (Layer 1 Bottom)",
+            tier: "Layer 1 (Core Always-Visible Base Pill — Bottom Row)",
+            summary: "Unmistakable always-on-top microphone status indicator with two-stage hold rings, fade-pop animation, and breathing pulse.",
+            states: "• Bright Green LIVE: Microphone is unmuted / live on air.`r`n• Red MUTED (Pulses): Microphone is muted and pulses gently (or aggressively) so you never talk into a muted mic.`r`n• Hold Rings: Stage 1 Amber (~600ms) -> Stage 2 Cyan/Red (~1400ms); dragging >= 4px cancels gestures safely.",
+            actions: "• Customize Single Tap, Double Tap, Long Press, and Very Long Press independently via Control Center -> HUD & Theme -> Configure 4-Gesture Mapping.`r`n• Hardware Clicker: Press pointer button (default b), or HOLD >= 350ms for Cough Push-to-Mute.`r`n• Left-Drag / Right-Click: Reposition entire stack (supports 1.25x scale) or open System Tray menu.",
+            configWhere: "• Tray -> Show Mute Indicator (Ctrl+Shift+F12)`r`n• Control Center -> HUD & Theme -> Configure 4-Gesture Mapping`r`n• Tray -> Disable All Extra HUDs (keeps only this Core Mic pill active)"
         },
         {
             id: 8,
@@ -102,8 +102,8 @@ GetRemoteHudAnatomyItems() {
         {
             id: 1,
             tag: "[1] Mic State",
-            pillTitle: "Remote 1-Tier Mic Pill (LIVE / MUTED / Offline)",
-            tier: "PresenterSync Remote (Dedicated Single-Pill Companion)",
+            pillTitle: "Remote Mic & Grouped Scene HUD (LIVE / MUTED / Offline)",
+            tier: "PresenterSync Remote (Smart Board & Secondary PC Companion)",
             summary: "Displays real-time microphone mute state synchronized from your Primary streaming PC over LAN or the Internet Relay.",
             states: "• Bright Green LIVE: Mic is open on host PC.`r`n• Red MUTED (Pulses): Mic is muted on host PC and pulses steadily.`r`n• Slate OFFLINE: Searching for host or LAN disconnected (uses your full chosen Transparency Level).`r`n• Amber PW REQ (Lock Icon): Host OBS WebSocket or Bridge requires a password (none configured yet).`r`n• Crimson AUTH ERR (Error Icon): Supplied password or pairing code was rejected (4009 / Bridge auth error).",
             actions: "• Press Pointer Mute Button (default b) or short-click the pill to toggle mic Mute/Unmute.`r`n• Toggle Pointer Mute Control ON/OFF with Ctrl+F12 (HUD still stays live when OFF).",
@@ -111,10 +111,10 @@ GetRemoteHudAnatomyItems() {
         },
         {
             id: 2,
-            tag: "[2] Short-Click",
-            pillTitle: "Interactive Pill Click & Cough Hold Gesture",
+            tag: "[2] Gestures",
+            pillTitle: "Unified 4-Gesture Mapping & Cough Hold",
             tier: "PresenterSync Remote Quick Interaction",
-            summary: "Lets you tap the floating pill directly on a Smart Board touchscreen or mouse, or hold your clicker for a temporary cough mute.",
+            summary: "Map Single Tap, Double Tap, Long Press (600ms), and Very Long Press (1400ms) independently with drag-cancels-gesture safety.",
             states: "• Short Tap (<= 3px move, < 400ms): Toggles host mute.`r`n• Disabled notice: If Pointer Mute Control is OFF, shows tooltip without changing OBS.",
             actions: "• Enable/disable clicking via Tray -> Indicator Appearance -> Interactive HUD Click Actions.`r`n• Hold Mute Button >= 350ms when Cough / Push-to-Mute is enabled to mute temporarily until release.",
             configWhere: "• Tray -> Pointer Controls -> Enable Cough / Push-to-Mute (Hold)`r`n• Tray -> Indicator Appearance -> Interactive HUD Click Actions"
@@ -158,7 +158,7 @@ GetHelpKnowledgeBase() {
     entries := []
 
     ; Helper to append normalized entries concisely
-    Add(id, cat, group, title, menuPath, shortcut, defVal, summary, body, keywords := "", hudId := 0) {
+    Add(id, cat, group, title, menuPath, shortcut, defVal, summary, body, keywords := "", hudId := 0, jumpAction := "") {
         entries.Push({
             id: id,
             cat: cat,
@@ -171,6 +171,7 @@ GetHelpKnowledgeBase() {
             body: body,
             keywords: keywords,
             hudId: hudId,
+            jumpAction: jumpAction,
             searchBlob: StrLower(title " " menuPath " " group " " cat " " shortcut " " defVal " " summary " " body " " keywords)
         })
     }
@@ -574,13 +575,13 @@ GetHelpKnowledgeBase() {
         "Remote Tray > Indicator Appearance", "None", "Both OFF by default",
         "Optional eyes-free 2-tone acoustic confirmation chime and brief cursor tooltip notifications when muting/unmuting.",
         "EYES-FREE MUTE CONFIRMATION (REMOTE)`r`n`r`n• Mute Audio Cue (Beep): Plays a distinct 2-tone rising chime when LIVE and a soft falling chime when MUTED—non-blocking on the Remote device.`r`n• Mute Status Toast: Displays a crisp 1.5-second cursor tooltip ('MIC MUTED' / 'MIC LIVE') whenever state flips.`r`n• Both default to OFF and live under Remote Tray -> Indicator Appearance.",
-        "remote audio cue beep toast eyes free chime tooltip confirmation")
+        "remote audio cue beep toast eyes free chime tooltip confirmation", 0, "rem:conn")
 
-    Add("rfeat-easter-snake", "Features", "Remote Clicker & Ergonomics", "Sector Z Subsystem — Locked [0 Credits]",
-        "Sector Z Clearance Required (About > Diagnostic Standby)", "Clearance Required", "Locked [0 Credits]",
-        "Confidential studio diagnostic layer. Summon via Sector Z clearance and enter the two classic arcade words.",
-        "SECTOR Z DIAGNOSTIC SUBSYSTEM (LOCKED)`r`n`r`n• CLEARANCE: Remains strictly locked in RAM on every launch [0 Credits].`r`n• WINDOWS REMOTE: Summon Sector Z clearance (Ctrl + Alt + Shift + Z) or inspect the About footer, then enter the two classic 1980s arcade words.`r`n• ANDROID REMOTE: Open About -> explore the diagnostic footer (7x version badge or 3s logo hold) -> enter clearance passphrase.",
-        "remote sector z diagnostic locked credits clearance standby cabinet about")
+    Add("rfeat-qr-relay", "Remote", "Remote Pairing & Bridge", "Android-as-Bridge QR Pairing & Gallery QR Image Import",
+        "Remote Tray > Pair via Android Phone (QR)... / Connection UI Quick Pair", "Single-click Tray Icon", "Top-level Tray & Quick Pair card",
+        "Pair Windows Remote in seconds by scanning the live pairing QR from Android Remote (camera bridge) or importing a saved QR screenshot.",
+        "FAST QR & ANDROID-AS-BRIDGE PAIRING (WINDOWS REMOTE)`r`n`r`n• Instant Tray Access: Single-click the Windows Remote tray icon to open Connection & Pairing Settings, or choose 'Pair via Android Phone (QR)...' / 'Import Pairing QR Image...' directly from the top-level Tray menu.`r`n• Android-as-Bridge Relay: Shows a live QR code on Windows Remote; scan it with Android Remote while paired to Primary to beam credentials automatically onto your secondary laptop.`r`n• Gallery Image Decode: Import any PNG/JPG screenshot of the Primary Host QR using pure GDI+ + ZXing adaptive thresholding (handles screen glare cleanly).",
+        "remote qr android bridge relay gallery image decode quick pair tray", 0, "rem:qr")
 
     Add("rsc-remote", "Shortcuts", "Remote Companion Shortcuts", "PresenterSync Remote Hotkeys & Clicker Mute Key",
         "Remote Tray > Change App Shortcuts... / Pointer Controls", "Ctrl+F12 / Alt+Shift+F12", "Editable to custom key or 'None'",
@@ -603,11 +604,11 @@ GetHelpKnowledgeBase() {
         "AUDIO ROUTING MODES EXPLAINED`r`n`r`n• MODE 1 — Pro OBS Setup (VB-Cable)`r`n  Audio routes OBS -> VB-Cable -> Conferencing app, so muting your OBS mic source ('Mic/Aux') silences everything cleanly. Clicker/HUD mute calls OBS WebSocket ToggleInputMute (or falls back to OBS Mute shortcut if WS is OFF).`r`n`r`n• MODE 2 — Standard Direct Mic (Conferencing-Only)`r`n  No OBS required! Dispatches your active platform's mute key (Zoom Alt+A, Teams Ctrl+Shift+M, Meet Ctrl+D) directly to the meeting window. Also automatically enables the Host Companion Relay Bridge so PresenterSync Remote on a Smart Board still works cleanly without OBS!`r`n`r`n• MODE 3 — Dual App Sync (OBS + Conferencing)`r`n  Controls OBS directly AND runs a directional sync lock: muting in OBS mirrors your mic mute into Zoom/Teams/Meet cleanly without infinite mute ping-pong loops (even during rapid <1000ms Cough Push-to-Mute releases).",
         "routing mode 1 2 3 vb cable direct mic dual sync directional lock")
 
-    Add("feat-obs", "Features", "Audio Routing & OBS Telemetry", "OBS Studio WebSocket v5 & 4-Tier Stream Telemetry",
+    Add("feat-obs", "Features", "Audio Routing & OBS Telemetry", "OBS Studio WebSocket v5 & 5-Layer Stream Telemetry",
         "Control Center > OBS & Stream / Tray > Enable OBS WebSocket Sync", "Alt+F12", "Port 4455 (Password optional)",
-        "Complete OBS Studio WebSocket v5 setup, Scene switching, Rec timer, Stream congestion alerts, and VCam control.",
-        "OBS STUDIO WEBSOCKET v5 SETUP & FEATURES`r`n`r`n1. In OBS Studio (v28+): Tools -> WebSocket Server Settings -> Enable WebSocket server (Port 4455) -> optionally Enable Authentication -> Copy Password.`r`n2. In PresenterSync: Tray -> Enable OBS WebSocket Sync (Alt+F12), or open Control Center -> OBS & Stream.`r`n3. Live features unlocked:`r`n   • Exact source mute control (case-sensitive match to OBS Mixer, default 'Mic/Aux').`r`n   • 3-State Recording status (NOT REC / REC MM:SS / PAUSED MM:SS) + Click-to-Record.`r`n   • Studio Mode pill (Click to toggle Preview/Program).`r`n   • Active Program Scene pill with auto-scrolling marquee + Click-to-Switch scene menu.`r`n   • 4th HUD Tier: STREAM health pill (monitors skipped frames + congestion >= 35% -> orange WARN + click tooltip) and VCAM pill (click to toggle Virtual Camera).`r`n   • Lightweight by design: Uses EventSubscription 2047 (excludes heavy 20Hz OBS audio meters!).",
-        "obs studio websocket v5 setup stream skipped frames congestion vcam studio mode scene")
+        "Complete OBS Studio WebSocket v5 setup, 5-layer HUD stack, Scene switching, Rec timer, Live Bitrate + Stream Popover, Freeze & No-Signal safety.",
+        "OBS STUDIO WEBSOCKET v5 SETUP & 5-LAYER TELEMETRY`r`n`r`n1. In OBS Studio (v28+): Tools -> WebSocket Server Settings -> Enable WebSocket server (Port 4455) -> optionally Enable Authentication -> Copy Password.`r`n2. In PresenterSync: Tray -> Enable OBS WebSocket Sync (Alt+F12), or open Control Center -> OBS & Stream.`r`n3. Live features unlocked:`r`n   • Exact source mute control + fast InputVolumeMeters zero-signal monitoring when enabled.`r`n   • Independent 3-State Recording HUD (OBS & Zoom decoupled) + True elapsed timer.`r`n   • Studio Mode pill + Active Program Scene marquee + quick scene switcher.`r`n   • Layer 5: STREAM + live Bitrate Kbps pill with capture-safe Click Popover & VCAM toggle.`r`n   • Recursive Source Reset (150ms default + dshow self-heal) & Scene Freeze Monitor.",
+        "obs studio websocket v5 setup stream bitrate popover skipped frames congestion vcam studio mode scene 5 layer", 0, "cc:2")
 
     Add("feat-conf", "Features", "Conferencing (Zoom / Teams / Meet)", "Zoom, Microsoft Teams & Google Meet Background Monitoring",
         "Control Center > Audio & Conf / Tray > Settings > Conferencing Platform", "Ctrl+Alt+F12", "Zoom (supports Teams & Meet)",
@@ -693,17 +694,41 @@ GetHelpKnowledgeBase() {
         "SESSION TIMELINE & VIDEO EDITOR CHAPTER EXPORTER`r`n`r`n• Bounded 2,000-Entry Timeline: Tracks Mic transitions, OBS recording start/pause/split, scene switches, Standby macros, slides, timers, and remote clients cleanly in memory.`r`n• Multi-Format Exports: Save CSV Chapter Markers (Timecode, Seconds, Color, Category, Marker Name, Notes), full Markdown Session Summary (.md), or copy 00:00 YouTube Chapters straight to clipboard.",
         "session timeline chapter csv markdown youtube export markers recording log")
 
+    Add("feat-hud-gestures", "Features", "HUD Customization & Visuals", "Minimal Default-OFF Extra HUDs, 1-Click Disable & 4-Gesture Mapping",
+        "Control Center > HUD & Theme / Tray > Disable All Extra HUDs", "4 Configurable Gestures", "Extra HUDs OFF on fresh install",
+        "Fresh installs start minimal with only the core LIVE/MUTED Mic pill ON; configure Single/Double/Long/Very Long Press gestures cleanly.",
+        "DEFAULT-OFF EXTRA HUDs & UNIFIED 4-GESTURE MAPPING`r`n`r`n• Minimal Fresh Defaults: Only the primary LIVE/MUTED Mic pill is enabled by default. Opt in cleanly to Zoom/Rec/Studio/Scene/Stream/Bitrate/Secondary pills anytime, or click 'Disable All Extra HUDs' in Tray or Control Center to return to mic-only.`r`n• 4-Gesture Guardrails: Customize Single Tap, Double Tap, Long Press (~600ms Amber ring), and Very Long Press (~1400ms Cyan/Red ring). Destructive actions (Stop Recording) safely require hold rings, and dragging >= 4px cancels any gesture.",
+        "default off extra huds disable all gestures single double long press guardrails", 0, "gestures")
+
+    Add("feat-freeze-monitor", "Features", "Safety Watchdogs & CLI", "Zero-False-Positive Freeze Monitor & Static-Slides Override",
+        "Control Center > OBS & Stream / Freeze Alert Banner", "1-Click Mark as Slides (Static OK)", "Auto Mode (6s Cam / 2.5s Slides)",
+        "Detects camera freezes, disconnected capture devices, and slide-advance stalls across all monitors—even when HUD pills are closed.",
+        "SCENE FREEZE & SIGNAL MONITOR`r`n`r`n• Smart Source Classification: Webcams (dshow_input) run 6s motion checks; HDMI slide capture cards and Window/Display captures never false-alarm on static slides; Media sources (ffmpeg/vlc) check Tier 1 health only.`r`n• 1-Click 'Mark as Slides (Static OK)': If a custom capture card ever triggers a freeze alert, click 'Mark as Slides (Static OK)' on the capture-safe banner (or manage pipe-delimited sources in Control Center -> OBS & Stream).`r`n• Active-Monitor Alerts: Alert banners display cleanly on your active monitor even when all HUD pills are hidden.",
+        "freeze monitor static slides override capture card hdmi dshow ffmpeg active monitor", 0, "cc:2")
+
+    Add("feat-deadmic-nosignal", "Features", "Safety Watchdogs & CLI", "Unmuted Mic Dead-Air / No-Signal Alert & Podium Telemetry",
+        "Control Center > Audio & Conf / Mic No-Signal Banner", "35s @ -65 dBFS (Configurable)", "ON (Disarms on Mute / BRB / Offline)",
+        "Alerts you across Host, Android Podium, and Web Remote if your mic is unmuted while OBS/Windows detects zero audio signal.",
+        "UNMUTED MIC NO-SIGNAL WATCHDOG`r`n`r`n• Dual-Source Sensing: Reads OBS WebSocket post-fader InputVolumeMeters via a zero-log fast path (catching muted Windows mixer / -inf dB faders) and falls back seamlessly to Windows CoreAudio WASAPI peaks.`r`n• Strict Anti-False-Alarm Guards: Arms ONLY when unmuted, not in BRB Standby, and actively connected; resets instantly the moment audio returns or mic is muted.`r`n• Actionable Capture-Safe Banner: Pops on your active monitor (even with HUDs closed) with 'Mute Mic' and 'Dismiss' buttons, plus live red banners in Android Podium & Web Remote.",
+        "dead mic no signal unmuted silent inputvolumemeters wasapi podium alert", 0, "cc:1")
+
+    Add("feat-source-reset", "Features", "Audio Routing & OBS Telemetry", "Recursive OBS Source Reset & Global Reset Hotkey",
+        "Control Center > Profiles & Sys / Web & Android Reset Source", "ResetSceneHotkey (Customizable)", "150ms toggle + dshow self-heal",
+        "Fixes frozen webcams or capture cards cleanly without cutting audio by toggling active video items recursively.",
+        "RECURSIVE SOURCE-LEVEL FREEZE RESET`r`n`r`n• Targets ONLY active visual items (nested groups/scenes supported up to 6 levels deep), preserving live microphones untouched.`r`n• Re-enables dshow_input sources with automatic +1500ms retry/recovery if USB bandwidth stalls, persisted safely against orphan crashes.`r`n• Trigger from Freeze Alert banner, ResetSceneHotkey, Android Podium, or Web Remote.",
+        "recursive source reset freeze webcam hdmi dshow hotkey", 0, "cc:6")
+
+    Add("feat-updater-channels", "Features", "Profiles, Updates & Startup", "Dual-Channel Stable / Nightly Updater & Build Selector",
+        "Control Center > Profiles & Sys / About > Check for Updates", "SHA-256 Verified", "Stable Channel (Opt-In Nightly)",
+        "Switch between finalized Stable GitHub Releases and latest main Nightly builds with automatic SHA-256 verification and rate-limit resilience.",
+        "DUAL-CHANNEL UPDATER & NIGHTLY SELECTOR`r`n`r`n• Supports Stable Releases and Nightly Builds with a single selector and non-intrusive channel warning.`r`n• Strictly verifies flat SHA256SUMS.txt digests fail-closed before launching any installer.`r`n• Handles GitHub API 403/429 rate limits gracefully with helpful browser release fallback.",
+        "updater stable nightly sha256 build selector github releases rate limit", 0, "updates")
+
     Add("feat-setup-wizard", "Features", "Getting Started & Overview", "Guided 4-Step Setup Wizard & Zero-Config Classroom UDP Discovery",
         "Tray > Settings > Guided Setup Wizard... (First-Run Auto)", "UDP Discovery :4457", "4 Live Hardware/Network Checks",
         "Interactive setup checklist probing OBS (:4455), CoreAudio routing, floating pill display, and Classroom LAN UDP beacon readiness.",
         "GUIDED SETUP WIZARD & CLASSROOM UDP DISCOVERY`r`n`r`n• 4-Step Windows Setup Probe: Checks OBS WebSocket :4455 reachability, Audio Routing & CoreAudio meter, active HUD window, and Host Bridge :4456 + Classroom UDP Discovery (:4457).`r`n• One-Click Tools: Flash HUD Pill to locate it, open Pairing QR directly, or jump straight into Control Center.",
-        "guided setup wizard onboarding checklist udp discovery 4457 classroom lan auto find")
-
-    Add("feat-easter-snake", "Features", "Profiles, Updates & Startup", "Sector Z Subsystem — Locked [0 Credits]",
-        "Sector Z Clearance Required (About > Diagnostic Standby)", "Clearance Required", "Locked [0 Credits]",
-        "Confidential studio diagnostic layer. Summon via Sector Z clearance and enter the two classic arcade words.",
-        "SECTOR Z DIAGNOSTIC SUBSYSTEM (LOCKED)`r`n`r`n• STATUS: Cabinet Standby [0 Credits] — never persisted across restarts.`r`n• ACCESS PROTOCOL: Summon the Sector Z Terminal via Ctrl + Alt + Shift + Z or About PresenterSync, then enter what every 1980s arcade cabinet asks before Player 1 starts.`r`n• AUDIO SAFETY: Hardware presenter mute remains LIVE even while Sector Z diagnostics run.",
-        "sector z diagnostic locked credits clearance standby cabinet about secret")
+        "guided setup wizard onboarding checklist udp discovery 4457 classroom lan auto find", 0, "remote_info")
 
     Add("feat-obs-transition", "Features", "Audio Routing & OBS Telemetry", "Native OBS Scene Transition Keystroke & Bounce Filter",
         "Settings > Change Pointer OBS Transition Button / Control Center > OBS & Stream", "HwTransitionHotkey / ObsTransitionHotkey", "25ms bounce shield",
@@ -719,9 +744,9 @@ GetHelpKnowledgeBase() {
 
     Add("feat-watchdogs-cli", "Features", "Safety Watchdogs & CLI", "CoreAudio Fallback, Safety Watchdogs, Auto-Mute Triggers & 64-bit CLI Flags",
         "Control Center > Audio & Conf / OBS & Stream / CLI", "--mute --transition --scene --nudge", "Active Watchdogs",
-        "Protects live sessions with CoreAudio OS mic drift monitoring, Forgotten-Record/Low-Disk/Dead-Mic watchdogs, Auto-Mute triggers, and WM_COPYDATA CLI control.",
-        "WATCHDOGS, AUTO-MUTE & CLI FLAGS`r`n`r`n• CoreAudio IAudioEndpointVolume Fallback & Drift Watchdog + Multi-Mic Lockstep (SecondaryAudioSources).`r`n• Watchdogs: Forgotten-Record (15s), Stream-Drop auto-backup record (10s), Low-Disk (30s), Dead-Mic (45s), and 3s Stop-Record 2nd-tap confirm guard.`r`n• Auto-Mute Triggers: Auto-mute on Windows lock screen, meeting end, or first OBS connect.`r`n• 64-bit WM_COPYDATA CLI Flags: --mute, --unmute, --toggle, --transition, --scene <name>, --brb, --nudge <msg>, --timer <sec|pause|reset>, --status.",
-        "watchdogs coreaudio drift forgotten record low disk dead mic auto mute cli wm_copydata")
+        "Protects live sessions with CoreAudio OS mic drift monitoring, Forgotten-Record/Low-Disk/No-Signal/Freeze watchdogs, Auto-Mute triggers, and CLI control.",
+        "WATCHDOGS, AUTO-MUTE & CLI FLAGS`r`n`r`n• CoreAudio IAudioEndpointVolume Fallback & Drift Watchdog + Multi-Mic Lockstep (SecondaryAudioSources).`r`n• Watchdogs: Forgotten-Record (15s), Stream-Drop auto-backup record (10s), Low-Disk (30s), Dead-Mic No-Signal (35s @ -65 dBFS, OBS+WASAPI), Freeze/Signal-Loss Monitor, and 3s Stop-Record 2nd-tap confirm guard.`r`n• Auto-Mute Triggers: Auto-mute on Windows lock screen, meeting end, or first OBS connect.`r`n• 64-bit WM_COPYDATA CLI Flags: --mute, --unmute, --toggle, --transition, --scene <name>, --brb, --nudge <msg>, --timer <sec|pause|reset>, --status.",
+        "watchdogs coreaudio drift forgotten record low disk dead mic no signal freeze auto mute cli wm_copydata", 0, "cc:1")
 
     Add("feat-diagnostics-privacy", "Features", "Diagnostics & Privacy", "Persistent Error Log, Secret Redaction & Screen-Share Capture Exclusion",
         "Tray > View Error & Diagnostic Log... / Export Sanitized Diagnostics...", "logs\\PresenterSync_ErrorLog.log", "5 MB Rotation + Capture Exclusion",
@@ -734,9 +759,9 @@ GetHelpKnowledgeBase() {
     ; ==========================================================================
     Add("sc-global", "Shortcuts", "Keyboard & Clicker Shortcuts", "Global App Hotkeys (Default Bindings & Conflict Rules)",
         "Settings > Change App Shortcuts / Control Center > Profiles & Sys", "Ctrl+F12 / Alt+F12 / etc.", "Editable live or to 'None'",
-        "Reference for all global hotkeys (plus one curious chord), Suspend behavior, and leaving keys unbound.",
-        "DEFAULT HOST HOTKEYS:`r`n• Ctrl + F12 : Cycle Pointer Modes (Full PPT + Mute -> Mute Only -> OFF)`r`n• Alt + F12  : Toggle OBS WebSocket Sync ON/OFF`r`n• Ctrl + Alt + F12 : Toggle Conferencing Monitoring ON/OFF`r`n• Ctrl + Shift + F12 : Show / Hide HUD Overlay Stack`r`n• Ctrl + Alt + Shift + F12 : Suspend All Hotkeys`r`n• Alt + Shift + F12 : Exit PresenterSync`r`n• Ctrl + Alt + Shift + Z : Sector Z Diagnostic Terminal (0 Credits)`r`n`r`nDEFAULT REMOTE COMPANION HOTKEYS:`r`n• Ctrl + F12 : Toggle Pointer Mute Control ON/OFF`r`n• Alt + Shift + F12 : Exit PresenterSync Remote`r`n`r`n• Clear a hotkey box or enter 'None' to disable that shortcut completely.",
-        "shortcuts hotkeys ctrl alt shift f12 suspend exit none disable sector z")
+        "Reference for all global hotkeys, Suspend behavior, Reset Scene hotkey, and leaving keys unbound.",
+        "DEFAULT HOST HOTKEYS:`r`n• Ctrl + F12 : Cycle Pointer Modes (Full PPT + Mute -> Mute Only -> OFF)`r`n• Alt + F12  : Toggle OBS WebSocket Sync ON/OFF`r`n• Ctrl + Alt + F12 : Toggle Conferencing Monitoring ON/OFF`r`n• Ctrl + Shift + F12 : Show / Hide HUD Overlay Stack`r`n• Ctrl + Alt + Shift + F12 : Suspend All Hotkeys`r`n• Alt + Shift + F12 : Exit PresenterSync`r`n• Reset Active OBS Source Hotkey: Configurable in Control Center -> Profiles & Sys`r`n`r`nDEFAULT REMOTE COMPANION HOTKEYS:`r`n• Ctrl + F12 : Toggle Pointer Mute Control ON/OFF`r`n• Alt + Shift + F12 : Exit PresenterSync Remote`r`n`r`n• Clear a hotkey box or enter 'None' to disable that shortcut completely.",
+        "shortcuts hotkeys ctrl alt shift f12 suspend exit none disable reset scene", 0, "cc:6")
 
     Add("sc-clicker", "Shortcuts", "Keyboard & Clicker Shortcuts", "Hardware Clicker Mute Button & Collision Prevention",
         "Settings > Change Pointer Mute Button / Configure Pointer Intercepts", "Default: b", "Supports any AHK key",
@@ -753,11 +778,11 @@ GetHelpKnowledgeBase() {
     ; ==========================================================================
     ; 5. REMOTE COMPANION GUIDES
     ; ==========================================================================
-    Add("rem-overview", "Remote", "PresenterSync Remote Companion", "How PresenterSync Remote Works (Dedicated 1-Tier Mic HUD)",
-        "Help > Remote Setup / PresenterSync_Remote.exe", "Ctrl+F12 (Toggle Pointer Mute)", "Strictly 1-Tier Mic Pill",
-        "Standalone portable companion for classroom Smart Boards (OPS modules) or secondary presenter laptops.",
-        "PRESENTER SYNC REMOTE COMPANION`r`n`r`n• Built specifically to run portably (zero installation—just copy PresenterSync_Remote.exe!) on a Smart Board PC or secondary presentation laptop.`r`n• Deliberately stays a super-clean, focused 1-tier LIVE / MUTED Mic HUD so it never clutters the whiteboard.`r`n• Supports touch-friendly dragging, Magnetic Snapping, Auto-Dodge, Click-Through (hold Alt), 5 Color Presets, and scales up to 5.0x for 86`" 4K displays.`r`n• Clicking 'Toggle Pointer Mute' (Ctrl+F12) lets you temporarily stop the Smart Board clicker from muting the host while keeping live mic status visible!",
-        "remote companion smart board ops 1 tier single pill touch portable")
+    Add("rem-overview", "Remote", "PresenterSync Remote Companion", "How PresenterSync Remote Works (Grouped Mic & Scene HUD)",
+        "Help > Remote Setup / PresenterSync_Remote.exe", "Ctrl+F12 (Toggle Pointer Mute)", "Core Mic ON, Extra HUDs OFF",
+        "Standalone portable companion for classroom Smart Boards (OPS modules) or secondary presenter laptops with QR pairing and grouped scene HUD.",
+        "PRESENTER SYNC REMOTE COMPANION`r`n`r`n• Built to run portably (just copy PresenterSync_Remote.exe!) on a Smart Board PC or secondary presentation laptop.`r`n• Core LIVE/MUTED Mic HUD is ON by default, with an optional Grouped Scene HUD row and 4-Gesture Mapping.`r`n• Pair in one click via Tray -> Pair via Android Phone (QR)..., Import Pairing QR Image..., or Connection & Pairing Settings...`r`n• Clicking 'Toggle Pointer Mute' (Ctrl+F12) stops the Smart Board clicker from muting the host while keeping live telemetry active!",
+        "remote companion smart board ops grouped mic scene pill touch portable qr", 0, "remote_info")
 
     Add("rem-lan", "Remote", "PresenterSync Remote Companion", "Same Router (LAN) Multi-Candidate Failover & Setup",
         "Settings > Remote Companion Info...  |  Remote > Change OBS Connection...", "Port 4455 (TCP)", "Same Router (LAN)",
@@ -765,17 +790,17 @@ GetHelpKnowledgeBase() {
         "SAME ROUTER (LAN) SETUP`r`n`r`n1. On Primary Host PC: Enable OBS WebSocket Server (Tools -> WebSocket Server Settings, Port 4455 + Password) and allow Private Firewall TCP port 4455.`r`n2. Open Tray -> Settings -> Remote Companion Info... -> click 'Copy Universal String to Clipboard' (contains HOSTNAME.local plus every Ethernet & Wi-Fi IP).`r`n3. On Secondary PC / Smart Board: Launch PresenterSync_Remote.exe, keep Mode '1: Same Router (LAN)', paste the Universal String, enter OBS Password, match Target Mic Name ('Mic/Aux'), click Test Connection, then Connect & Start!`r`n4. Failover: Remote cycles through every candidate address cleanly until the active route connects.",
         "remote lan same router universal string mdns local ip failover port 4455 firewall")
 
-    Add("rem-web-relay", "Remote", "Web Remote & AES-256-GCM Relay", "Zero-Install Browser Web Remote (:4456) & AES-256-GCM WAN Relay",
+    Add("rem-web-relay", "Remote", "Web Remote & AES-256-GCM Relay", "Zero-Install Browser Web Remote (:4456), 3-Tier Float PiP & WAN Relay",
         "http://<host-ip>:4456/  |  Control Center > Remote Companion", "TCP :4456 / Custom Relay URL", "AES-256-GCM",
-        "Control PresenterSync from any iOS, iPadOS, macOS, Linux, or Chromebook browser, or over encrypted AES-256-GCM WAN Relay.",
-        "ZERO-INSTALL BROWSER WEB REMOTE & AES-256-GCM WAN RELAY`r`n`r`n• Browser Web Remote (Lib\\WebRemoteUI.ahk): Open http://<host-ip>:4456/ (shown in Remote Companion Info) on any browser, enter the 6-char Session Code, and control Mic Mute, OBS Transition, Slides + Speaker Notes, Scenes, Timer, BRB, and Stage Nudges over WebSocket.`r`n• Authenticated AES-256-GCM WAN Relay: Uses Windows bcrypt.dll (Lib\\Crypto.ahk) <-> Android AES/GCM/NoPadding (RelayCrypto.kt) with 96-bit IV, 128-bit auth tag, replay protection, and optional self-hosted Relay Base URL (RelayBaseUrl).",
-        "web remote browser ios ipad mac linux chromebook 4456 aes gcm wan relay custom url")
+        "Control PresenterSync from any iOS, iPadOS, macOS, Linux, or Chromebook browser with Studio Podium, 3-Tier Pop-Out Float HUD, or WAN Relay.",
+        "ZERO-INSTALL BROWSER WEB REMOTE & AES-256-GCM WAN RELAY`r`n`r`n• Browser Web Remote (Lib\\WebRemoteUI.ahk): Open http://<host-ip>:4456/ on any browser, scan/enter the 6-char Session Code, and control Mic Mute, OBS Transition, Freeze Source Reset, Slides + Authenticated Preview, Scenes, Timer, BRB, Panic, and Stage Nudges.`r`n• 3-Tier Pop-Out Float HUD / PiP: Supports Document Picture-in-Picture, Standalone Popup Window, and LAN Video PiP stream with automatic idle teardown.`r`n• Authenticated AES-256-GCM WAN Relay: Uses Windows bcrypt.dll <-> Android AES/GCM/NoPadding with 96-bit IV, 128-bit auth tag, strict IPv4/replay validation, and optional self-hosted Relay Base URL.",
+        "web remote browser ios ipad mac linux chromebook 4456 aes gcm wan relay pip float custom url", 0, "cc:5")
 
-    Add("rem-ergonomics", "Remote", "Remote Ergonomics & Android", "Windows & Android Remote v8.0.0 Ergonomics, Podium Deck, Widget & Haptics",
-        "PresenterSync_Remote.exe  |  PresenterSync_Remote.apk", "Quick Deck / Podium / Widget / BT", "v8.0.0 Parity",
-        "Overview of Windows Remote Quick Deck, Saved Profiles, Lock/Auto-Dim, Screen-Ratio persistence, plus Android Podium Deck, 2x1 Widget, Haptics & BT Media Clicker.",
-        "WINDOWS & ANDROID REMOTE v8.0.0 ERGONOMICS`r`n`r`n• Windows Remote: Double-click pill for Touch Quick Deck (ShowRemoteTouchDeckGUI), Saved Host Profiles, Paste Pairing URI, Slide & OBS Transition hotkeys, Lock Pill Position (LockHudPosition), 10s Idle Auto-Dim (EnableIdleAutoDim), Screen-Ratio persistence (savedXRatio/savedYRatio), Pill Mini-Badges, and Sanitized Diagnostics Export.`r`n• Android Remote: High-DPI Smart Board Canvas (0.5x-5.0x), expanded Quick Menu (TRANSITION_SCENE), Full-Screen OLED Podium Deck (PodiumDeckScreen), 2x1 Home Screen App Widget, silent HapticAlertPlayer (API 26-34), Background BT Media Clicker, Battery Optimization check, and Share Pairing QR.",
-        "windows remote android quick deck podium widget haptics bt media clicker lock auto dim ratio mini badges")
+    Add("rem-ergonomics", "Remote", "Remote Ergonomics & Android", "Windows & Android Remote Feature Parity (Podium, Gestures, QR & Alerts)",
+        "PresenterSync_Remote.exe  |  PresenterSync_Remote.apk", "Quick Deck / Podium / Widget / BT", "v10.3.0 Parity",
+        "Overview of Windows Remote Quick Deck, Android-as-Bridge QR, 4-Gesture Mapping, plus Android Podium Deck, Freeze/Mic No-Signal Banners & Widget.",
+        "WINDOWS & ANDROID REMOTE FEATURE PARITY`r`n`r`n• Windows Remote: Single-click Tray Connection & Pairing, Android-as-Bridge QR pairing + Gallery image QR import, Grouped Mic+Scene HUD, Touch Quick Deck, 4-Gesture Mapping, Direct OBS :4455 failover, Reset Scene hotkey, Dual-Channel Stable/Nightly updater, and Sanitized Diagnostics Export.`r`n• Android Remote: High-DPI Smart Board Canvas (0.5x-5.0x), Full-Screen OLED Podium Deck with Freeze Reset & Mic No-Signal banners, Cutout-Safe Fullscreen overlay, 2x1 Home Screen App Widget, silent HapticAlertPlayer, Background BT Media Clicker, and Dual-Channel Updater.",
+        "windows remote android quick deck podium widget haptics bt media clicker qr bridge gestures lock auto dim", 0, "cc:5")
 
     Add("rem-internet", "Remote", "PresenterSync Remote Companion", "Different Networks (Internet Pairing Code) & Mode 2 Bridge",
         "Settings > Remote Network Mode > Different Networks (Internet)", "PS-XXXX-XXXX Code", "Auto-enabled in Mode 2",
@@ -816,6 +841,56 @@ BuildHelpEntryDetailText(entry) {
         . "SHORTCUT: " entry.shortcut "   |   DEFAULT: " entry.defVal "`r`n"
         . "------------------------------------------------`r`n"
         . entry.body
+}
+
+GetHelpJumpActionLabel(jumpAction) {
+    switch String(jumpAction) {
+        case "cc:1": return "Open Audio & Conf Settings ->"
+        case "cc:2": return "Open OBS & Stream Settings ->"
+        case "cc:3": return "Open Pointer Settings ->"
+        case "cc:4": return "Open HUD & Theme Settings ->"
+        case "cc:5": return "Open Remote Bridge Settings ->"
+        case "cc:6": return "Open Profiles & Sys Settings ->"
+        case "gestures": return "Configure 4-Gesture Mapping ->"
+        case "remote_info": return "Open Remote QR & Bridge ->"
+        case "updates": return "Open Dual-Channel Updater ->"
+        case "rem:conn": return "Open Connection & Pairing ->"
+        case "rem:qr": return "Pair via Android Phone (QR) ->"
+        case "rem:gestures": return "Configure 4-Gesture Mapping ->"
+        default: return "Open Control Center ->"
+    }
+}
+
+ExecuteHelpJumpAction(jumpAction, cfg, state := "") {
+    act := String(jumpAction)
+    if (SubStr(act, 1, 3) = "cc:") {
+        tabNum := Integer(SubStr(act, 4))
+        if (IsSet(ShowControlCenterWindow))
+            return ShowControlCenterWindow(cfg, state, tabNum)
+    } else if (act = "gestures") {
+        if (IsSet(ShowGestureMappingDialog))
+            return ShowGestureMappingDialog(cfg, state)
+        if (IsSet(ShowControlCenterWindow))
+            return ShowControlCenterWindow(cfg, state, 4)
+    } else if (act = "remote_info") {
+        if (IsSet(ShowRemoteCompanionInfo))
+            return ShowRemoteCompanionInfo(cfg, state)
+    } else if (act = "updates") {
+        if (IsSet(CheckForUpdates))
+            return CheckForUpdates(UIConstants.APP_VERSION, "", false, "", cfg)
+    } else if (act = "rem:conn") {
+        if (IsSet(ShowRemoteConnectionUI))
+            return ShowRemoteConnectionUI(cfg, state, false)
+    } else if (act = "rem:qr") {
+        if (IsSet(ShowRemoteBridgePairDialog))
+            return ShowRemoteBridgePairDialog(cfg, state)
+    } else if (act = "rem:gestures") {
+        if (IsSet(ShowRemoteGestureMappingUI))
+            return ShowRemoteGestureMappingUI(cfg, state)
+    }
+    if (IsSet(ShowControlCenterWindow))
+        return ShowControlCenterWindow(cfg, state, 1)
+    return ""
 }
 
 /**
@@ -1287,7 +1362,7 @@ BuildRemoteHudDiagramBitmap(cfg, selectedIdx := 1, targetW := 680, targetH := 19
     DllCall("gdiplus\GdipGraphicsClear", "Ptr", pGraphics, "UInt", isDark ? 0xFF2C2C2C : 0xFFFFFFFF)
     _GdipDrawRoundedBox(pGraphics, 0.5, 0.5, targetW - 1.0, targetH - 1.0, 8.0, canvasBgArgb, canvasBrdArgb, 1.1)
     _GdipDrawRoundedBox(pGraphics, spec.frame.x, spec.frame.y, spec.frame.w, spec.frame.h, 8.0, frameBgArgb, frameBrdArgb, 1.1, true)
-    Gdip.DrawText(pGraphics, "Strict 1-Tier Remote HUD States", "Segoe UI", 7.6, 0, subMutedArgb, spec.frame.x + 6, spec.frame.y + spec.frame.h - 15, spec.frame.w - 12, 13, 1, 1)
+    Gdip.DrawText(pGraphics, "Grouped Mic & Scene Remote HUD", "Segoe UI", 7.6, 0, subMutedArgb, spec.frame.x + 6, spec.frame.y + spec.frame.h - 15, spec.frame.w - 12, 13, 1, 1)
 
     for cardItem in spec.cards {
         isSel := (cardItem.id == selectedIdx)

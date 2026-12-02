@@ -316,6 +316,9 @@ def build_ahk_harness(auth_port, noauth_port, result_path, work_dir):
         extract_ahk_block(remote_src, "SyncRemoteMuteState("),
         extract_ahk_block(remote_src, "RemoteLocalTimerTick("),
         extract_ahk_block(remote_src, "SyncRemoteBridgeTelemetry("),
+        extract_ahk_block(remote_src, "CancelRemoteOptimisticReconcile("),
+        extract_ahk_block(remote_src, "IsRemoteTypingFocusActive("),
+        extract_ahk_block(remote_src, "_ShouldShowRemoteSceneHud("),
         extract_ahk_block(remote_src, "RemoveToolTip("),
         extract_ahk_block(remote_src, "OnRemoteClickerMute("),
         extract_ahk_block(remote_src, "_SetRemoteHotkeyState("),
@@ -403,9 +406,19 @@ WaitUntil(pred, timeoutMs := 3000) {{
     return pred.Call()
 }}
 
-; Stubs referenced by extracted remote config/tray handlers when running headless
+; Stubs referenced by extracted remote config/tray/UI handlers when running headless
 CheckRemotePointerEnable(cfg, ThisHotkey) => true
 BuildRemoteTrayMenu(cfg, state) => 0
+RemoteSceneMarqueeTick(*) => 0
+LayoutGroupedRemoteHudGeometry(*) => {{}}
+GetRemoteMonitorWorkArea(*) => {{ left: 0, top: 0, right: 1920, bottom: 1080 }}
+UpdateRemoteTouchDeckUI(*) => 0
+EmitRemotePresentationPulse(*) => 0
+EvaluateRemoteVersionMismatchPrompt(*) => 0
+RefreshRemoteHudAppearance(*) => 0
+SendRemoteResetActiveScene(*) => 0
+ResetAndReconnectRemoteSession(*) => 0
+ShowRemoteBridgePairDialog(*) => 0
 
 ; --- Extracted Real Production Functions (PresenterSync.ahk) ---
 {chr(10).join(host_blocks)}
@@ -599,6 +612,9 @@ hudCfg.savedY := vTopHud + 5
 hudState := OverlayState(hudCfg)
 InitHUD(hudCfg, hudState, false)
 hudCfg.ShowExtraHuds := true
+hudCfg.ShowRow2RecChatHud := true
+hudCfg.ShowRow3StudioSceneHud := true
+hudCfg.ShowStreamHud := true
 RefreshHudAppearance(hudCfg, hudState)
 expectedHudY := vTopHud + hudState.recHeight + hudState.row3Height + hudState.row4Height + (3 * hudState.hudGap)
 recVis := DllCall("IsWindowVisible", "Ptr", hudState.RecGui.Hwnd)
@@ -833,15 +849,14 @@ for c in remAboutCfg {{
         remAboutCfgHelpEnabled := c.Enabled
 }}
 AuditRemoteDialog("Remote About UI (With Config)", remAboutCfg, 440, 440)
-remAboutInc := InStr(remAbout0Edit, "STREAMLINED BY DESIGN") ? StrSplit(remAbout0Edit, "STREAMLINED BY DESIGN")[1] : ""
 Assert("Remote About curates strictly Remote capabilities without host bloat",
     remAbout0NoOverlap && remAbout0HelpDisabled && remAboutCfgHelpEnabled
     && InStr(remAbout0Edit, "WHAT REMOTE INCLUDES:")
-    && InStr(remAboutInc, "1-Tier LIVE / MUTED Mic HUD")
-    && InStr(remAboutInc, "PS-XXXX-XXXX")
-    && !InStr(remAboutInc, "Control Center")
-    && !InStr(remAboutInc, "Virtual Camera")
-    && !InStr(remAboutInc, "Studio Mode"))
+    && InStr(remAbout0Edit, "Grouped Mic & Scene HUD")
+    && InStr(remAbout0Edit, "Android-as-Bridge QR")
+    && !InStr(remAbout0Edit, "Control Center")
+    && !InStr(remAbout0Edit, "Virtual Camera")
+    && !InStr(remAbout0Edit, "Sector Z"))
 
 remHelpLive := ShowRemoteHelpUI(dualRemCfg, dualRemState)
 liveRefreshOk := false

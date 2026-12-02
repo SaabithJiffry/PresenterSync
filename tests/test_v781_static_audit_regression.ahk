@@ -90,6 +90,23 @@ for _, scanPath in ttPaths {
 }
 AssertTrue(toolTipHits == 0, "Zero native ToolTip calls outside Lib\CaptureSafety.ahk (found " toolTipHits ")")
 
+; 5. F-22: Extra secret patterns (BridgeToken, kioskPin, rc=, wan=, n=, nonce=) & /slide-preview.jpg header fetch
+f22Sample := 'presentersync://connect?rc=SEC-999&wan=PS-ABCD-EFGH&n=HOST1&nonce=NN77&kioskPin=8421 {"BridgeToken":"brg_secret_77","nonce":"nn_val_99"}'
+f22Scrubbed := DiagnosticLogger._ScrubSecrets(f22Sample, ["brg_secret_77"])
+AssertTrue(!InStr(f22Scrubbed, "SEC-999") && !InStr(f22Scrubbed, "PS-ABCD-EFGH") && !InStr(f22Scrubbed, "HOST1")
+    && !InStr(f22Scrubbed, "NN77") && !InStr(f22Scrubbed, "8421") && !InStr(f22Scrubbed, "brg_secret_77") && !InStr(f22Scrubbed, "nn_val_99"),
+    "F-22: DiagnosticLogger._ScrubSecrets redacts BridgeToken, kioskPin, rc=, wan=, n=, nonce=")
+
+webSrc := FileRead(A_ScriptDir "\..\Lib\WebRemoteUI.ahk", "UTF-8")
+AssertTrue(!InStr(webSrc, "/slide-preview.jpg?token=") && InStr(webSrc, "X-PresenterSync-Token") && InStr(webSrc, "URL.createObjectURL"),
+    "F-22: WebRemoteUI fetches /slide-preview.jpg via X-PresenterSync-Token header instead of ?token= query param")
+
+; 6. F-13: Public Help Center has zero Sector Z disclosures
+helpSrc := FileRead(A_ScriptDir "\..\Lib\HelpCenter.ahk", "UTF-8")
+ccSrc := FileRead(A_ScriptDir "\..\Lib\ControlCenter.ahk", "UTF-8")
+AssertTrue(!InStr(helpSrc, "Sector Z") && !InStr(ccSrc, "Sector Z") && InStr(helpSrc, "ExecuteHelpJumpAction"),
+    "F-13/#3: Help Center & Control Center Help tab omit public Sector Z disclosures and include jump actions")
+
 cfg.DeleteFile()
 
 try FileAppend("PASS=" passed " FAIL=" failed "`n", "*")

@@ -349,7 +349,7 @@ class DiagnosticLogger {
         if (!IsObject(cfg))
             return "  CfgRef          : (uninitialized)`r`n"
         fields := ["ActiveProfile", "AudioRoutingMode", "EnablePPT", "EnableMicOnly", "EnablePointerTransition", "HwMuteHotkey", "ObsMuteHotkey", "HwTransitionHotkey", "ObsTransitionHotkey", "EnableWS", "EnableZoom", "CatchArrows", "CatchPgUpDn", "CatchSpace", "CatchEnter", "CatchTab", "CatchB", "CatchEsc", "RemoteNetworkMode", "BridgePort"]
-        secretFields := ["obsPassword", "ObsPassword", "InternetPairingCode", "SessionPairingCode", "SessionToken", "KioskPin", "kioskPin"]
+        secretFields := ["obsPassword", "ObsPassword", "InternetPairingCode", "SessionPairingCode", "SessionToken", "BridgeToken", "bridgeToken", "KioskPin", "kioskPin"]
         out := ""
         for _, f in fields {
             if (cfg.HasOwnProp(f))
@@ -369,7 +369,7 @@ class DiagnosticLogger {
         if (!IsObject(cfg))
             return secrets
         seen := Map()
-        for _, sf in ["obsPassword", "ObsPassword", "InternetPairingCode", "SessionPairingCode", "SessionToken", "KioskPin", "kioskPin"] {
+        for _, sf in ["obsPassword", "ObsPassword", "InternetPairingCode", "SessionPairingCode", "SessionToken", "BridgeToken", "bridgeToken", "KioskPin", "kioskPin"] {
             if (cfg.HasOwnProp(sf)) {
                 sv := Trim(String(cfg.%sf%))
                 if (StrLen(sv) >= 4 && !seen.Has(sv)) {
@@ -402,10 +402,10 @@ class DiagnosticLogger {
         ; Scrub AES-256-GCM relay envelopes, legacy relay auth tokens, bearer/header tokens, JSON secret fields & pairing URI params
         out := RegExReplace(out, "(PSGCM[12]\|)[A-Za-z0-9+/=]+\|[A-Za-z0-9+/=]+", "$1[REDACTED]")
         out := RegExReplace(out, "(PSRELAY\|[^|\r\n`"]+\|[^|\r\n`"]+\|[^|\r\n`"]*\|)[^|\r\n\s`"}]+", "$1[REDACTED]")
-        out := RegExReplace(out, "i)(\\`"?(?:obsPassword|password|sessionToken|token|internetPairingCode|sessionPairingCode|kioskPin|code|auth)\\`"?\s*:\s*\\?`")[^`"\r\n]+", "$1[REDACTED]")
+        out := RegExReplace(out, "i)(\\?`"?(?:obsPassword|password|sessionToken|bridgeToken|token|internetPairingCode|sessionPairingCode|kioskPin|nonce|code|auth)\\?`"?\s*:\s*\\?`")[^`"\r\n]+", "$1[REDACTED]")
         out := RegExReplace(out, "i)(X-PresenterSync-Token\s*:\s*)[^\r\n\s]+", "$1[REDACTED]")
         out := RegExReplace(out, "i)(Authorization\s*:\s*Bearer\s+)[^\r\n\s]+", "$1[REDACTED]")
-        out := RegExReplace(out, "i)([?&](?:pw|password|token|code|pair)=)[^&\s`"'<>]+", "$1[REDACTED]")
+        out := RegExReplace(out, "i)([?&](?:pw|password|token|code|pair|kioskPin|rc|wan|n|nonce)=)[^&\s`"'<>]+", "$1[REDACTED]")
         return out
     }
 

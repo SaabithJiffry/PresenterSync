@@ -125,6 +125,8 @@ jobs:
             "tests\test_v1020_scene_freeze_monitor.ahk",
             "tests\test_v1020_scene_menu_and_version_compat.ahk",
             "tests\test_v1020_bridge_pair_relay.ahk",
+            "tests\test_v1030_security_hardening.ahk",
+            "tests\test_v1030_dead_mic_nosignal.ahk",
             "tests\test_master_suite.ahk"
           )
           foreach ($suite in $suites) {
@@ -183,6 +185,7 @@ jobs:
             "tests\test_v901_web_remote_js_e2e.py",
             "tests\test_v1020_scene_reset_e2e.py",
             "tests\test_v1020_web_remote_responsive_pip.py",
+            "tests\test_real_handlers_e2e.py",
             "tests\test_udp_discovery_e2e.py",
             "tests\test_windows_self_updater_e2e.py"
           )

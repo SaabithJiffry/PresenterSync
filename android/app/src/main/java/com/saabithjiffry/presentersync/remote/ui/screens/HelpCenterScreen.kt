@@ -123,27 +123,35 @@ private data class HelpTopic(
     val category: String,
     val title: String,
     val summary: String,
-    val steps: String
+    val steps: String,
+    val jumpAction: String = "",
+    val jumpLabel: String = ""
 )
 
 private val HELP_TOPICS = listOf(
     HelpTopic(
         "Connection",
-        "QR Code Instant Pairing",
-        "Scan the QR in Windows Primary Host -> Settings -> Remote Companion Info.",
-        "Open Connection Settings -> tap 'Scan QR'. CameraX + ZXing decodes offline with zero Google Play Services, auto-filling host IPs, OBS port, bridge port 4456, OBS password, and pairing code."
+        "QR Code Instant Pairing, Gallery Import & Android-as-Bridge",
+        "Scan the Primary Host QR, import a saved QR screenshot, or pair a Windows Remote laptop via Android.",
+        "Open Connection Settings -> tap 'Scan QR'. CameraX + ZXing decodes offline with zero Google Play Services, or pick a saved QR photo via Gallery Import. When already paired to Primary, scan a Windows Remote bridge QR to beam LAN/Relay credentials cleanly without exposing obsPassword.",
+        jumpAction = "connect",
+        jumpLabel = "Open Connection Settings"
     ),
     HelpTopic(
         "Connection",
         "Session Pairing Code (XXX-XXX) for No-Camera Boards",
         "Connect any Android Smart Board over LAN even without a webcam.",
-        "Read the 6-character code (e.g. K9P-4X7) shown in Windows Remote Companion Info -> enter it in 'Session Code' inside Connection Settings -> tap 'Pair Code'. Also works over OBS Bridge port 4456 for Mode 2 Zoom/Teams hosts!"
+        "Read the 6-character code (e.g. K9P-4X7) shown in Windows Remote Companion Info -> enter it in 'Session Code' inside Connection Settings -> tap 'Pair Code'. Also works over OBS Bridge port 4456 for Mode 2 Zoom/Teams hosts!",
+        jumpAction = "connect",
+        jumpLabel = "Open Connection Settings"
     ),
     HelpTopic(
         "Connection",
         "WAN Internet Relay Pairing (PS-XXXX-XXXX)",
-        "Use across campus VLANs, separate routers, or mobile hotspots.",
-        "Switch Network Mode to 'Different Networks (Internet)' on both Primary Windows app and Android Remote, then enter the PS-XXXX-XXXX code."
+        "Use across campus VLANs, separate routers, or mobile hotspots with AES-256-GCM encryption.",
+        "Switch Network Mode to 'Different Networks (Internet)' on both Primary Windows app and Android Remote, then enter the PS-XXXX-XXXX code.",
+        jumpAction = "connect",
+        jumpLabel = "Open Connection Settings"
     ),
     HelpTopic(
         "Connection",
@@ -177,15 +185,19 @@ private val HELP_TOPICS = listOf(
     ),
     HelpTopic(
         "Floating HUD",
-        "Floating Bubble Multi-Gestures & Position Lock",
+        "Two-Stage Hold Rings, 4-Gesture Mapping & Position Lock",
         "Customize Single Tap, Double Tap, Long Press, and Very Long Press independently.",
-        "Open HUD Style -> Floating Bubble Multi-Gestures. By default Single Tap is None (to avoid accidental board touches), Double Tap opens the Quick Menu, and Long Press (600ms) toggles mute. You can also set Long Press = Mute Only and Very Long Press = Unmute Only, and toggle 'Lock Pill Position' so touches never drag the bubble."
+        "Open HUD Style -> Floating Bubble Multi-Gestures. Single Tap defaults to None, Double Tap opens the Quick Menu, Long Press (~600ms Amber ring + tick) toggles mute, and Very Long Press (~1400ms Cyan/Red ring) runs your secondary action. Dragging cancels any pending gesture safely, and Cutout Mode keeps edges safe across camera cutouts.",
+        jumpAction = "hud_style",
+        jumpLabel = "Configure HUD & Gestures"
     ),
     HelpTopic(
         "Floating HUD",
-        "Sector Z Subsystem — Locked [0 Credits]",
-        "Dormant diagnostic channel on the floating badge and About hardware info.",
-        "PresenterSync contains an unadvertised Sector Z subsystem that stays strictly locked (0 Credits) during classes and Smart Board sessions. Single taps inside the Quick Menu intentionally do nothing mid-lecture; curious operators sometimes inspect the About dialog header & telemetry pulse for diagnostic prompts."
+        "Minimal Default-OFF Extra HUDs & 1-Tap Disable All",
+        "Start minimal with only the core LIVE/MUTED pill; toggle extra badges cleanly with 1 tap.",
+        "Fresh installs disable extra HUD badges/rows by default. Opt in individually to Pill Mini-Badges (Timer / REC / BRB / Chat / Voice) or tap 'Disable All Extra HUDs' in HUD Style anytime.",
+        jumpAction = "hud_style",
+        jumpLabel = "Open HUD Style"
     ),
     HelpTopic(
         "Pointer & Clicker",
@@ -260,10 +272,28 @@ private val HELP_TOPICS = listOf(
         "In Connection Settings, use the Battery Optimization banner if Android restricts background networking, tap 'Share Pairing QR' to pair a second device, or tap 'Test Connection' for a unified :4456/health + :4455 probe. Open Diagnostics in Help Center to search, copy, or clear the persistent Error Log."
     ),
     HelpTopic(
+        "Director Deck",
+        "Podium Freeze Monitor, Unmuted Mic No-Signal Alert & Source Reset",
+        "Instant red/amber Podium banners with 1-tap Reset Source and Mute Mic actions.",
+        "Primary monitors camera freezes, HDMI slide capture cards (Static-OK override on Windows), and OBS+WASAPI unmuted no-signal dead air. When triggered, Podium Deck displays high-contrast FEED FROZEN / SIGNAL LOST (with 1-tap Reset Source) and NO MIC AUDIO SIGNAL (with 1-tap Mute Mic), clearing automatically upon recovery.",
+        jumpAction = "status",
+        jumpLabel = "Open Status & Podium"
+    ),
+    HelpTopic(
+        "Troubleshooting",
+        "Dual-Channel Stable/Nightly Updater, RBAC Roles & Telemetry",
+        "Switch between Stable & Nightly releases, review RBAC permissions, and check health logs.",
+        "Open About -> Update Channel to choose Stable or Nightly builds (verified via SHA-256) or pick older Nightly builds. Host RBAC enforces Presenter, Director, and Tally-Only permissions server-side and wipes stale credentials immediately on revocation.",
+        jumpAction = "about",
+        jumpLabel = "Open About & Updater"
+    ),
+    HelpTopic(
         "Connection",
-        "Web Remote Tap-to-Mute, Clean Disconnect & Direct OBS :4455 Fallback",
-        "Full browser companion resilience with branding, About drawer, and automatic failover.",
-        "Open http://<host-ip>:4456/ in any browser for tap-to-mute control, branding & About drawer, Clean Disconnect (clears session token cleanly), automatic reconnect, and Direct OBS :4455 fallback when Host Bridge is unavailable. Windows Host also supports 1.25x HUD scale, Capture Keystroke buttons, True OBS Recording timer sync, and perimeter hold bars on Mic, Rec, and Studio pills."
+        "Web Remote 3-Tier Float PiP, Clean Disconnect & Direct OBS :4455 Fallback",
+        "Full browser companion resilience with OLED Podium, pop-out PiP HUD, and failover.",
+        "Open http://<host-ip>:4456/ in any browser for tap-to-mute control, OLED Studio Podium, 3-Tier Float HUD (Doc PiP / Popup / LAN Video PiP with automatic idle cleanup), authenticated slide preview, and Direct OBS :4455 fallback.",
+        jumpAction = "connect",
+        jumpLabel = "Open Connection Settings"
     )
 )
 
@@ -271,7 +301,8 @@ private val HELP_TOPICS = listOf(
 @Composable
 fun HelpCenterDialog(
     app: PresenterSyncRemoteApp,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onNavigateAction: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val cfg by app.configStore.config.collectAsStateWithLifecycle()
@@ -390,7 +421,8 @@ fun HelpCenterDialog(
                             query = searchQuery,
                             onQueryChange = { searchQuery = it },
                             selectedCat = selectedCat,
-                            onSelectCat = { selectedCat = it }
+                            onSelectCat = { selectedCat = it },
+                            onNavigateAction = onNavigateAction
                         )
                         else -> HelpDiagnosticsTab(
                             context = context,
@@ -493,11 +525,19 @@ private fun HelpOverviewTab(
 
     ExplorerCard(contentPadding = 16) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("3-Step Smart Board Quick Setup", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text("3-Step Smart Board & Phone Quick Setup", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Text(
                 text = "1. On Windows Host PC, open Tray -> Settings -> Remote Companion Info...\n" +
-                    "2. In Android Remote, tap Settings -> Scan QR (or enter the 6-char Session Code / Manual IP).\n" +
+                    "2. In Android Remote, tap Settings -> Scan QR (or Import QR Photo / 6-char Session Code).\n" +
                     "3. Grant Display Over Other Apps (and Notifications on Android 13+) — no Accessibility permission required.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Text("Quick Color & Gesture Legend", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = "• Green: Mic Live / Healthy  • Red Pulse: Mic Muted  • Amber Ring (~600ms): Hold Stage 1\n" +
+                    "• Cyan/Red Ring (~1400ms): Hold Stage 2  • Red Banner: Signal Lost / No Mic Signal  • Dragging >= 4px cancels gesture",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -511,13 +551,14 @@ private fun HelpSearchTab(
     query: String,
     onQueryChange: (String) -> Unit,
     selectedCat: String,
-    onSelectCat: (String) -> Unit
+    onSelectCat: (String) -> Unit,
+    onNavigateAction: (String) -> Unit
 ) {
-    val cats = listOf("All", "Connection", "Floating HUD", "Pointer & Clicker", "Troubleshooting")
+    val cats = listOf("All", "Connection", "Floating HUD", "Director Deck", "Pointer & Clicker", "Troubleshooting")
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
-        label = { Text("Search Help Topics (e.g. QR, 4456, Click-Through, Restricted)") },
+        label = { Text("Search Help Topics (e.g. QR, 4456, Gestures, Freeze, No Signal)") },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth()
@@ -549,15 +590,39 @@ private fun HelpSearchTab(
         }
     } else {
         matches.forEach { item ->
+            var expanded by remember(item.title) { mutableStateOf(q.isNotEmpty()) }
             ExplorerCard(contentPadding = 14) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "${item.category.uppercase()} • ${item.title}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${item.category.uppercase()} • ${item.title}",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f)
+                        )
+                        OutlinedButton(
+                            onClick = { expanded = !expanded },
+                            contentPadding = CompactExplorerButtonPadding
+                        ) {
+                            Text(if (expanded) "Hide" else "Walkthrough")
+                        }
+                    }
                     Text(item.summary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                    Text(item.steps, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (expanded) {
+                        Text(item.steps, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (item.jumpAction.isNotEmpty()) {
+                            OutlinedButton(
+                                onClick = { onNavigateAction(item.jumpAction) },
+                                contentPadding = CompactExplorerButtonPadding
+                            ) {
+                                Text(item.jumpLabel.ifEmpty { "Open Setting / Try It" })
+                            }
+                        }
+                    }
                 }
             }
         }

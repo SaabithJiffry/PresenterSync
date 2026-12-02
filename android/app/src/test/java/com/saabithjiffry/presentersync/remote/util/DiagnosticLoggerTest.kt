@@ -83,6 +83,19 @@ class DiagnosticLoggerTest {
         val jsonText = jsonlFile.readText(Charsets.UTF_8)
         assertFalse(jsonText.contains(secretPw))
         assertFalse(jsonText.contains(secretToken))
+
+        // F-22: Extra secret redaction (BridgeToken, kioskPin, rc=, wan=, n=, nonce=)
+        val extraPayload = "presentersync://connect?rc=SEC-999&wan=PS-ABCD-EFGH&n=HOST1&nonce=NN77&kioskPin=8421 " +
+            """{"BridgeToken":"brg_secret_77","kioskPin":"8421","nonce":"nn_val_99"}"""
+        val extraScrubbed = DiagnosticLogger.scrubSecrets(extraPayload, listOf("brg_secret_77", "8421"))
+        assertFalse(extraScrubbed.contains("SEC-999"))
+        assertFalse(extraScrubbed.contains("PS-ABCD-EFGH"))
+        assertFalse(extraScrubbed.contains("HOST1"))
+        assertFalse(extraScrubbed.contains("NN77"))
+        assertFalse(extraScrubbed.contains("8421"))
+        assertFalse(extraScrubbed.contains("brg_secret_77"))
+        assertFalse(extraScrubbed.contains("nn_val_99"))
+        assertTrue(extraScrubbed.contains("[REDACTED]"))
     }
 
     @Test

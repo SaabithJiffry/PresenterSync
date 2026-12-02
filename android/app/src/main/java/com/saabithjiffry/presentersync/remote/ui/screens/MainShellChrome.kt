@@ -745,7 +745,18 @@ internal fun RemoteDashboardScreen(
     if (showHelpDialog) {
         HelpCenterDialog(
             app = app,
-            onDismiss = { showHelpDialog = false }
+            onDismiss = { showHelpDialog = false },
+            onNavigateAction = { action ->
+                showHelpDialog = false
+                when (action) {
+                    "connect" -> showConnectionDialog = true
+                    "hud_style" -> selectedTabIndex = 1
+                    "pointer" -> selectedTabIndex = 2
+                    "status" -> selectedTabIndex = 0
+                    "about" -> showAboutDialog = true
+                    "qr" -> showQuickQrScanner = true
+                }
+            }
         )
     }
 

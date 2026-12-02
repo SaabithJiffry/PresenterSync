@@ -4162,20 +4162,20 @@ ShowRemoteHelpUI(cfg, state, *) {
     AddThemedCtrl(helpGui, "Text", "x14 y15 w84 h22", "Search Help:")
     helpGui.SetFont("s9 w400 norm", Theme.UiFont)
     edRemSearch := AddThemedCtrl(helpGui, "Edit", "x102 y12 w416 h26")
-    DllCall("SendMessage", "Ptr", edRemSearch.Hwnd, "UInt", 0x1501, "Ptr", 1, "WStr", "Search Remote HUD, Pointer Controls, Pairing Code, Tray menus...")
+    DllCall("SendMessage", "Ptr", edRemSearch.Hwnd, "UInt", 0x1501, "Ptr", 1, "WStr", "Search Remote HUD, Gestures, QR Bridge, Pairing Code, Tray menus...")
     btnRemClear := AddThemedCtrl(helpGui, "Button", "x526 y12 w68 h26", "Clear")
     AddThemedCtrl(helpGui, "Text", "x602 y15 w124 h22 Right", "Type to search", "Text", "muted")
 
-    tabNames := ["Mic HUD Guide", "Setup Guide", "Help Search"]
+    tabNames := ["Mic & Scene HUD", "Setup Guide", "Help Search"]
     helpGui.SetFont("s9 w600 norm", Theme.UiFont)
     tabs := helpGui.Add("Tab2", "x14 y48 w712 h436 +0x0400 -0x0200", tabNames)
     tabs._tabNames := tabNames
     Theme.RegisterControl(helpGui, tabs, "Tab")
 
-    ; --- TAB 1: REMOTE 1-TIER MIC HUD ANATOMY ---
+    ; --- TAB 1: REMOTE GROUPED MIC & SCENE HUD ANATOMY ---
     tabs.UseTab(1)
     helpGui.SetFont("s10 w700 norm", Theme.UiFont)
-    AddThemedCtrl(helpGui, "Text", "x30 y94 w680 h22", "Interactive Remote 1-Tier Mic HUD Guide - Click any state or callout [1]-[4]:", "Text", "tabText")
+    AddThemedCtrl(helpGui, "Text", "x30 y94 w680 h22", "Interactive Remote Grouped Mic & Scene HUD Guide - Click any callout [1]-[4]:", "Text", "tabText")
     helpGui.SetFont("s9 w400 norm", Theme.UiFont)
 
     remAnatomy := GetRemoteHudAnatomyItems()
@@ -4258,16 +4258,26 @@ ShowRemoteHelpUI(cfg, state, *) {
 
     lbRemItems := helpGui.Add("ListBox", "x30 y156 w270 h314 +0x0100")
     Theme.RegisterControl(helpGui, lbRemItems, "ListBox")
-    edRemTopicDetail := AddHelpGuideEdit(helpGui, 312, 156, 398, 314, "")
+    edRemTopicDetail := AddHelpGuideEdit(helpGui, 312, 156, 398, 274, "")
+    btnRemTryTopic := AddThemedCtrl(helpGui, "Button", "x312 y436 w398 h34", "Open Connection & Pairing...", "Button", "tabButton")
 
     remResults := []
     ShowRemSearchSelection(*) {
         idx := lbRemItems.Value
-        if (idx >= 1 && idx <= remResults.Length)
-            edRemTopicDetail.Value := BuildHelpEntryDetailText(remResults[idx])
-        else
-            edRemTopicDetail.Value := "No Remote help topics matched '" edRemSearch.Value "'. Clear the filter or try 'remote', 'pairing', 'cough', 'snap', 'dodge', or 'tray'."
+        if (idx >= 1 && idx <= remResults.Length) {
+            cur := remResults[idx]
+            edRemTopicDetail.Value := BuildHelpEntryDetailText(cur)
+            act := (cur.HasOwnProp("jumpAction") && cur.jumpAction != "") ? cur.jumpAction : "rem:conn"
+            btnRemTryTopic.Text := IsSet(GetHelpJumpActionLabel) ? GetHelpJumpActionLabel(act) : "Open Connection & Pairing..."
+        } else {
+            edRemTopicDetail.Value := "No Remote help topics matched '" edRemSearch.Value "'. Clear the filter or try 'qr', 'gestures', 'remote', 'pairing', 'cough', 'snap', or 'tray'."
+        }
     }
+    btnRemTryTopic.OnEvent("Click", (*) => (
+        idx := lbRemItems.Value,
+        act := (idx >= 1 && idx <= remResults.Length && remResults[idx].HasOwnProp("jumpAction") && remResults[idx].jumpAction != "") ? remResults[idx].jumpAction : "rem:conn",
+        IsSet(ExecuteHelpJumpAction) ? ExecuteHelpJumpAction(act, cfg, state) : ShowRemoteConnectionUI(cfg, state, false)
+    ))
 
     RunRemoteHelpSearch(*) {
         catArg := (ddlRemScope.Text = "All Remote Help") ? "All" : ddlRemScope.Text
@@ -4616,7 +4626,7 @@ ShowRemoteAboutUI(cfg := "", state := "", *) {
     lblAboutVer := AddThemedCtrl(aboutGui, "Text", "x20 y120 w430 h20 Center", "Version " UIConstants.APP_VERSION "  -  Remote Companion Edition", "Text", "accent")
 
     aboutGui.SetFont("s9 w400 norm", Theme.UiFont)
-    lblAboutSub := AddThemedCtrl(aboutGui, "Text", "x20 y142 w430 h20 Center", "Lightweight 1-Tier Mic Companion for Smart Boards & Secondary PCs", "Text", "muted")
+    lblAboutSub := AddThemedCtrl(aboutGui, "Text", "x20 y142 w430 h20 Center", "Grouped Mic + Scene Companion for Smart Boards & Secondary PCs", "Text", "muted")
 
     aboutGui.SetFont("s9 w600 norm", Theme.UiFont)
     lblAboutAuth := AddThemedCtrl(aboutGui, "Text", "x20 y164 w430 h18 Center", "Created by Saabith Jiffry")
@@ -4625,16 +4635,12 @@ ShowRemoteAboutUI(cfg := "", state := "", *) {
     lblAboutCaps := AddThemedCtrl(aboutGui, "Text", "x20 y192 w430 h18", "Included Remote Companion Capabilities & Scope:")
 
     aboutGui.SetFont("s9 w400 norm", Theme.UiFont)
-    remCapsText := "Streamlined companion engineered strictly for Smart Boards & secondary PCs.`r`n`r`n"
+    remCapsText := "Streamlined companion engineered for Smart Boards & secondary PCs.`r`n`r`n"
         . "WHAT REMOTE INCLUDES:`r`n"
-        . "• Dedicated 1-Tier LIVE / MUTED Mic HUD: Short-click or perimeter hold toggle, synced OBS recording timer, via OBS WebSocket v5 (Port 4455) OR Mode 2 Host Bridge.`r`n"
-        . "• Host Deck Control & Failover: Remote Scene switching, Standby / `"BRB`" curtain, Touch Quick Deck, Countdown Timer, Stage Nudge, & Direct OBS :4455 failover w/ :4456 auto-repromotion.`r`n"
-        . "• Zero-Config LAN & WAN Discovery: Scan Classroom LAN (UDP :4457 + mDNS failover) or Internet Pairing Code PS-XXXX-XXXX with safe heartbeat.`r`n"
-        . "• Clicker & Mic Modes: Assign mute button (1-click Capture Keystroke), Cough Hold (>= 350ms), Push-to-Talk (hold to unmute), Clicker Tester & Ctrl+F12.`r`n"
-        . "• Large-Board Visuals & Themes: 0.25x-5.0x (incl. 1.25x) scale, Dark/Light/System theme, 5 palettes + Custom Hex colors, monochrome icons, pulse & toast.`r`n"
-        . "• Smart Ergonomics & System: Reorganized Tray menu, 14px Magnetic Snap, Auto-Dodge, Click-Through (hold Alt), Startup (OFF by default) & SHA-256 Updates.`r`n`r`n"
-        . "STREAMLINED BY DESIGN (HOST-ONLY MODULES OMITTED):`r`n"
-        . "• Omits multi-tier overlay panels, secondary desktop pills, CoreAudio voice bar, UIA meeting monitoring, Control Center, Setup Wizard, and PowerPoint forwarding."
+        . "• Grouped Mic & Scene HUD: LIVE/MUTED core Mic pill (extra Scene HUD opt-in + 1-click Disable All Extra HUDs), 4-Gesture Mapping (amber/cyan hold rings + drag safety), and Reset Scene hotkey.`r`n"
+        . "• 1-Click QR & Bridge Pairing: Single-click Tray opening, top-level Android-as-Bridge QR pairing, Gallery QR image import, Classroom UDP :4457 scan, & AES-256-GCM WAN Relay.`r`n"
+        . "• Host Deck & Failover Parity: OBS scene switcher, Standby / `"BRB`" curtain, Touch Quick Deck, Countdown Timer, Stage Nudge, & Direct OBS :4455 failover w/ :4456 auto-repromotion.`r`n"
+        . "• Clicker, RBAC & Smart Visuals: Cough Hold (>= 350ms), Push-to-Talk, RBAC Tally-Only/Presenter/Director guardrails, 0.25x-5.0x scale, Dark/Light/System themes & Dual-Channel SHA-256 updates."
     edAboutCaps := AddHelpGuideEdit(aboutGui, 20, 214, 430, 214, remCapsText)
 
     aboutGui.SetFont("s9 w400 norm", Theme.UiFont)

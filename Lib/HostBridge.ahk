@@ -1844,10 +1844,12 @@ class HostCompanionBridge {
             if (method = "GET" && cleanPath = "/slide-preview.jpg") {
                 c.recvLen := _HB_ConsumeBytes(c.recvBuf, c.recvLen, hdrEnd)
                 authTok := ""
-                if (RegExMatch(rawPath, "[?&]token=([^&#]+)", &mTok))
-                    authTok := UriDecodeComponent(mTok[1])
+                if (RegExMatch(hdrText, "im)^X-PresenterSync-Token:\s*([^\r\n]+)", &mTokHdr))
+                    authTok := Trim(mTokHdr[1])
                 if (authTok = "" && RegExMatch(hdrText, "im)^Authorization:\s*Bearer\s+([^\r\n]+)", &mHdr))
                     authTok := Trim(mHdr[1])
+                if (authTok = "" && RegExMatch(rawPath, "[?&]token=([^&#]+)", &mTok))
+                    authTok := UriDecodeComponent(mTok[1])
                 if (authTok = "" || !this.validTokens.Has(authTok)) {
                     this._SendHttpResponse(c, "401 Unauthorized", '{"ok":false,"error":"Valid paired token required"}')
                     return
