@@ -1166,6 +1166,8 @@ StopAllRemoteTimers(state) {
         try CancelPillTapTimers(state)
     if (IsSet(HideRemoteVersionMismatchBanner))
         try HideRemoteVersionMismatchBanner(state)
+    if (IsSet(StopActiveRemoteBridgePairReceiver))
+        try StopActiveRemoteBridgePairReceiver(state)
     return stopped
 }
 

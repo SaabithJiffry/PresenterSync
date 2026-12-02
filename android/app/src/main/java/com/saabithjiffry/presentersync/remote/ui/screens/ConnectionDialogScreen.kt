@@ -82,9 +82,13 @@ import com.saabithjiffry.presentersync.remote.config.RemoteConfigStore
 import com.saabithjiffry.presentersync.remote.config.ResolvedFormFactor
 import com.saabithjiffry.presentersync.remote.config.SavedHostProfile
 import com.saabithjiffry.presentersync.remote.config.rememberFormFactor
+import com.saabithjiffry.presentersync.remote.network.BridgeHandoffTarget
+import com.saabithjiffry.presentersync.remote.network.BridgeRelayClient
+import com.saabithjiffry.presentersync.remote.network.BridgeRelayResult
 import com.saabithjiffry.presentersync.remote.network.ConnectionManager
 import com.saabithjiffry.presentersync.remote.network.DiscoveredPublicHost
 import com.saabithjiffry.presentersync.remote.network.RelayCrypto
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.saabithjiffry.presentersync.remote.ui.theme.CompactExplorerButtonPadding
 import com.saabithjiffry.presentersync.remote.ui.theme.ExplorerCard
 import kotlinx.coroutines.launch
@@ -163,6 +167,12 @@ fun ConnectionSettingsForm(
     var discoveredHosts by remember { mutableStateOf<List<DiscoveredPublicHost>>(emptyList()) }
     var selectedHostUuid by remember(initialConfig) { mutableStateOf(initialConfig.pairedHostUuid) }
     var showQrScanner by remember { mutableStateOf(false) }
+    var showBridgeRelayScanner by remember { mutableStateOf(false) }
+    var pendingBridgeTarget by remember { mutableStateOf<BridgeHandoffTarget?>(null) }
+    var bridgeRelaySending by remember { mutableStateOf(false) }
+    var bridgeRelayFallback by remember { mutableStateOf<String?>(null) }
+    val connUi by connectionManager.uiState.collectAsStateWithLifecycle()
+    val bridgeRelayClient = remember { BridgeRelayClient() }
     var statusText by remember { mutableStateOf("") }
     var validationError by remember { mutableStateOf<String?>(null) }
 
@@ -311,6 +321,37 @@ fun ConnectionSettingsForm(
                     )
                 }
             )
+
+            if (!connUi.isTallyOnly && (connUi.connected || initialConfig.sessionPairingCode.isNotBlank() || initialConfig.internetPairingCode.isNotBlank())) {
+                ExplorerCard(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    borderColor = MaterialTheme.colorScheme.outline,
+                    contentPadding = 12
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Android-to-Windows Pairing Relay",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Pair a Windows Remote laptop/podium PC directly by scanning its temporary handoff QR. The Windows Remote pairs with Primary as its own separate device.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedButton(
+                            onClick = { showBridgeRelayScanner = true },
+                            enabled = !bridgeRelaySending && !pairing && !testing,
+                            contentPadding = CompactExplorerButtonPadding,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Icon(Icons.Default.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (bridgeRelaySending) "Sending Pairing Handoff..." else "Pair a Windows Remote")
+                        }
+                    }
+                }
+            }
 
             SavedRoomProfilesCard(
                 savedProfiles = savedProfiles,
@@ -476,6 +517,89 @@ fun ConnectionSettingsForm(
                 }
             },
             onDismiss = { showQrScanner = false }
+        )
+    }
+
+    if (showBridgeRelayScanner) {
+        QrScannerDialog(
+            bridgeHandoffOnly = true,
+            onBridgeHandoffScanned = { target ->
+                showBridgeRelayScanner = false
+                pendingBridgeTarget = target
+            },
+            onDismiss = { showBridgeRelayScanner = false }
+        )
+    }
+
+    val targetToConfirm = pendingBridgeTarget
+    if (targetToConfirm != null) {
+        AlertDialog(
+            onDismissRequest = { if (!bridgeRelaySending) pendingBridgeTarget = null },
+            title = { Text("Pair Windows Remote?") },
+            text = {
+                Text(
+                    "Send Primary connection details (IP/Port & pairing code) to ${targetToConfirm.remoteName} " +
+                        "(${targetToConfirm.ips.joinToString(", ")}:${targetToConfirm.port})?\n\n" +
+                        "The Windows PC will pair with Primary as its own distinct device without sharing Android's token."
+                )
+            },
+            confirmButton = {
+                Button(
+                    enabled = !bridgeRelaySending,
+                    onClick = {
+                        bridgeRelaySending = true
+                        statusText = "Sending pairing handoff to ${targetToConfirm.remoteName}..."
+                        scope.launch {
+                            val res = bridgeRelayClient.sendHandoff(targetToConfirm, configStore.current, connUi)
+                            bridgeRelaySending = false
+                            pendingBridgeTarget = null
+                            when (res) {
+                                is BridgeRelayResult.Success -> {
+                                    statusText = "✓ Sent pairing details to ${targetToConfirm.remoteName} (${res.reachedIp}:${res.port})."
+                                }
+                                is BridgeRelayResult.Unreachable -> {
+                                    statusText = "✕ Bridge relay failed: ${res.reason}"
+                                    val manualLines = buildString {
+                                        appendLine(res.firewallGuidance)
+                                        appendLine()
+                                        appendLine("Manual Fallback Details (never includes OBS password):")
+                                        if (configStore.current.hostAddress.isNotBlank())
+                                            appendLine("Host IP(s): ${configStore.current.hostAddress}")
+                                        appendLine("Bridge Port: ${configStore.current.bridgePort}")
+                                        if (configStore.current.sessionPairingCode.isNotBlank())
+                                            appendLine("Session Code: ${configStore.current.sessionPairingCode}")
+                                        if (configStore.current.internetPairingCode.isNotBlank())
+                                            appendLine("WAN Code: ${configStore.current.internetPairingCode}")
+                                    }.trim()
+                                    bridgeRelayFallback = manualLines
+                                }
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (bridgeRelaySending) "Sending..." else "Confirm & Send")
+                }
+            },
+            dismissButton = {
+                OutlinedButton(
+                    enabled = !bridgeRelaySending,
+                    onClick = { pendingBridgeTarget = null }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    val fbMsg = bridgeRelayFallback
+    if (fbMsg != null) {
+        AlertDialog(
+            onDismissRequest = { bridgeRelayFallback = null },
+            title = { Text("Windows Remote Unreachable") },
+            text = { Text(fbMsg) },
+            confirmButton = {
+                Button(onClick = { bridgeRelayFallback = null }) { Text("Close") }
+            }
         )
     }
 }

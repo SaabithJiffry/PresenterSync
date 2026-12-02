@@ -1914,12 +1914,16 @@ class HostCompanionBridge {
             if (this.pairedDevices[devId].HasOwnProp("customName") && this.pairedDevices[devId].customName && this.pairedDevices[devId].deviceName != "")
                 devName := this.pairedDevices[devId].deviceName
         }
-        hadCustom := this.pairedDevices.Has(devId) && this.pairedDevices[devId].HasOwnProp("customName") && this.pairedDevices[devId].customName
-        prevRole := (this.pairedDevices.Has(devId) && this.pairedDevices[devId].HasOwnProp("role")) ? HostCompanionBridge.NormalizeRole(this.pairedDevices[devId].role) : "Presenter"
-        prevTrust := (this.pairedDevices.Has(devId) && this.pairedDevices[devId].HasOwnProp("trustTier")) ? HostCompanionBridge.NormalizeTrustTier(this.pairedDevices[devId].trustTier) : "Ephemeral Guest"
-        prevAllowFb := (this.pairedDevices.Has(devId) && this.pairedDevices[devId].HasOwnProp("allowDirectObsFallback")) ? !!this.pairedDevices[devId].allowDirectObsFallback : false
-        prevPaused := (this.pairedDevices.Has(devId) && this.pairedDevices[devId].HasOwnProp("paused")) ? !!this.pairedDevices[devId].paused : false
-        prevExp := (this.pairedDevices.Has(devId) && this.pairedDevices[devId].HasOwnProp("expiresAt")) ? Integer(this.pairedDevices[devId].expiresAt) : 0
+        isNewDevice := !this.pairedDevices.Has(devId)
+        platLow := StrLower(Trim(plat))
+        isNativePlat := (platLow = "android" || platLow = "windows" || platLow = "remote" || platLow = "desktop")
+        hadCustom := !isNewDevice && this.pairedDevices[devId].HasOwnProp("customName") && this.pairedDevices[devId].customName
+        prevRole := (!isNewDevice && this.pairedDevices[devId].HasOwnProp("role")) ? HostCompanionBridge.NormalizeRole(this.pairedDevices[devId].role) : "Presenter"
+        prevTrust := (!isNewDevice && this.pairedDevices[devId].HasOwnProp("trustTier")) ? HostCompanionBridge.NormalizeTrustTier(this.pairedDevices[devId].trustTier) : "Ephemeral Guest"
+        defaultNewAllowFb := (isNewDevice && isNativePlat && (prevRole = "Presenter" || prevRole = "Director"))
+        prevAllowFb := (!isNewDevice && this.pairedDevices[devId].HasOwnProp("allowDirectObsFallback")) ? !!this.pairedDevices[devId].allowDirectObsFallback : defaultNewAllowFb
+        prevPaused := (!isNewDevice && this.pairedDevices[devId].HasOwnProp("paused")) ? !!this.pairedDevices[devId].paused : false
+        prevExp := (!isNewDevice && this.pairedDevices[devId].HasOwnProp("expiresAt")) ? Integer(this.pairedDevices[devId].expiresAt) : 0
         sessionToken := this._IssueSessionToken(devId)
 
         this.validTokens[sessionToken] := devId

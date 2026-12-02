@@ -84,6 +84,8 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.core.content.ContextCompat
 import com.saabithjiffry.presentersync.remote.config.DeepLinkParser
+import com.saabithjiffry.presentersync.remote.network.BridgeHandoffTarget
+import com.saabithjiffry.presentersync.remote.network.BridgeRelayClient
 import com.saabithjiffry.presentersync.remote.config.DeviceProfileMode
 import com.saabithjiffry.presentersync.remote.config.ParsedConnectionPayload
 import com.saabithjiffry.presentersync.remote.config.QrImageDecoder
@@ -100,7 +102,9 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
 fun QrScannerDialog(
-    onPayloadScanned: (ParsedConnectionPayload) -> Unit,
+    onPayloadScanned: (ParsedConnectionPayload) -> Unit = {},
+    bridgeHandoffOnly: Boolean = false,
+    onBridgeHandoffScanned: ((BridgeHandoffTarget) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -139,6 +143,16 @@ fun QrScannerDialog(
             }
             if (decoded.isNullOrBlank()) {
                 pasteError = "No QR code detected inside the selected image."
+                return@launch
+            }
+            if (bridgeHandoffOnly) {
+                val target = BridgeRelayClient.parseTargetUri(decoded)
+                if (target == null) {
+                    pasteError = "QR code found, but it is not a Windows Remote handoff QR."
+                    return@launch
+                }
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onBridgeHandoffScanned?.invoke(target)
                 return@launch
             }
             val parsed = DeepLinkParser.parse(decoded)
@@ -192,7 +206,7 @@ fun QrScannerDialog(
                         )
                         Column {
                             Text(
-                                text = "Scan PresenterSync Host QR",
+                                text = if (bridgeHandoffOnly) "Scan Windows Remote QR" else "Scan PresenterSync Host QR",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -290,11 +304,27 @@ fun QrScannerDialog(
                                         }
                                         onPayloadScanned(payload)
                                     },
+                                    onRawQrDecoded = if (bridgeHandoffOnly) {
+                                        { raw ->
+                                            val tgt = BridgeRelayClient.parseTargetUri(raw)
+                                            if (tgt != null) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                onBridgeHandoffScanned?.invoke(tgt)
+                                                true
+                                            } else {
+                                                false
+                                            }
+                                        }
+                                    } else null,
                                     onUnrecognizedQr = {
                                         val now = System.currentTimeMillis()
                                         if (now - lastWarnMs > 3000L) {
                                             lastWarnMs = now
-                                            scanWarning = "Recognized a QR code, but it is not a PresenterSync pairing link."
+                                            scanWarning = if (bridgeHandoffOnly) {
+                                                "Recognized a QR code, but it is not a Windows Remote handoff link."
+                                            } else {
+                                                "Recognized a QR code, but it is not a PresenterSync pairing link."
+                                            }
                                         }
                                     },
                                     onCameraUnavailable = { err ->
@@ -363,11 +393,20 @@ fun QrScannerDialog(
                                 }
                                 Button(
                                     onClick = {
-                                        val parsed = DeepLinkParser.parse(manualUri)
-                                        if (parsed == null) {
-                                            pasteError = "Invalid pairing URI (expected presentersync://connect?...)"
+                                        if (bridgeHandoffOnly) {
+                                            val tgt = BridgeRelayClient.parseTargetUri(manualUri)
+                                            if (tgt == null) {
+                                                pasteError = "Invalid Windows Remote URI (expected presentersync-bridge://handoff?...)"
+                                            } else {
+                                                onBridgeHandoffScanned?.invoke(tgt)
+                                            }
                                         } else {
-                                            onPayloadScanned(parsed)
+                                            val parsed = DeepLinkParser.parse(manualUri)
+                                            if (parsed == null) {
+                                                pasteError = "Invalid pairing URI (expected presentersync://connect?...)"
+                                            } else {
+                                                onPayloadScanned(parsed)
+                                            }
                                         }
                                     },
                                     contentPadding = CompactExplorerButtonPadding,
@@ -388,6 +427,7 @@ fun QrScannerDialog(
 private fun CameraQrPreviewBox(
     lifecycleOwner: androidx.lifecycle.LifecycleOwner,
     onDecoded: (ParsedConnectionPayload) -> Unit,
+    onRawQrDecoded: ((String) -> Boolean)? = null,
     onUnrecognizedQr: () -> Unit,
     onCameraUnavailable: (String) -> Unit
 ) {
@@ -453,11 +493,23 @@ private fun CameraQrPreviewBox(
                         if (handled.get()) return@setAnalyzer
                         val decoded = QrImageDecoder.decodeImageProxy(image, reader)
                         if (decoded != null) {
-                            val parsed = DeepLinkParser.parse(decoded)
-                            if (parsed != null && handled.compareAndSet(false, true)) {
-                                mainExec.execute { onDecoded(parsed) }
-                            } else if (parsed == null) {
-                                mainExec.execute { onUnrecognizedQr() }
+                            if (onRawQrDecoded != null) {
+                                if (handled.compareAndSet(false, true)) {
+                                    mainExec.execute {
+                                        val accepted = onRawQrDecoded(decoded)
+                                        if (!accepted) {
+                                            handled.set(false)
+                                            onUnrecognizedQr()
+                                        }
+                                    }
+                                }
+                            } else {
+                                val parsed = DeepLinkParser.parse(decoded)
+                                if (parsed != null && handled.compareAndSet(false, true)) {
+                                    mainExec.execute { onDecoded(parsed) }
+                                } else if (parsed == null) {
+                                    mainExec.execute { onUnrecognizedQr() }
+                                }
                             }
                         }
                     } finally {

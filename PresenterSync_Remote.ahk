@@ -22,6 +22,7 @@ ProcessSetPriority "High"
 #Include <RemoteBridgeClient>
 #Include <Gdip>
 #Include <QrCode>
+#Include <BridgePairReceiver>
 #Include <OBS_Network>
 #Include <GUI_Config>
 #Include <WindowFit>
@@ -4293,15 +4294,21 @@ ShowRemoteFirstRunWizard(cfg, state := "", *) {
     Theme.RegisterControl(dlg, dlg.Add("Text", "xm y+10 w420", "1. Connect to Primary Host (LAN IP or WAN Code) or Direct OBS."), "Text")
     Theme.RegisterControl(dlg, dlg.Add("Text", "xm y+6 w420", "2. Drag the floating Mic Pill anywhere — even onto Monitor 2."), "Text")
     Theme.RegisterControl(dlg, dlg.Add("Text", "xm y+6 w420", "3. Right-click or middle-click the Pill for Quick Deck & Slide controls."), "Text")
-    btnConn := dlg.Add("Button", "xm y+14 w150 h30 Default", "Open Connection Setup")
-    btnImportWizQr := dlg.Add("Button", "x+8 yp w132 h30", "Import QR Image...")
-    btnOk := dlg.Add("Button", "x+8 yp w96 h30", "Done")
+    btnConn := dlg.Add("Button", "xm y+14 w148 h30 Default", "Open Connection Setup")
+    btnImportWizQr := dlg.Add("Button", "x+6 yp w124 h30", "Import QR Image...")
+    btnPairPhoneWiz := dlg.Add("Button", "x+6 yp w142 h30", "Pair via Android Phone")
+    btnOk := dlg.Add("Button", "xm y+8 w420 h28", "Done")
     Theme.RegisterControl(dlg, btnConn, "Button", "accent")
     Theme.RegisterControl(dlg, btnImportWizQr, "Button")
+    Theme.RegisterControl(dlg, btnPairPhoneWiz, "Button")
     Theme.RegisterControl(dlg, btnOk, "Button")
     CloseWizard := BindRemoteDialogClose(dlg, "RemoteFirstRunWizard", false, "", btnOk)
     btnConn.OnEvent("Click", (*) => (CloseWizard(), ShowRemoteConnectionUI(cfg, state, false)))
     btnImportWizQr.OnEvent("Click", (*) => _ImportQrFromWizard(dlg, CloseWizard, cfg, state))
+    btnPairPhoneWiz.OnEvent("Click", (*) => ShowRemoteBridgePairDialog(cfg, state, (*) => (
+        CloseWizard(),
+        ConnectToRemoteOBS(cfg, state)
+    )))
     WindowFit.Show(dlg, "AutoSize Center")
     return dlg
 }
@@ -4334,14 +4341,151 @@ _ImportQrFromWizard(dlg, closeFn, cfg, state) {
         cfg.InternetPairingCode := parsed.wanCode
     if (parsed.HasOwnProp("relayBaseUrl") && parsed.relayBaseUrl != "")
         cfg.RelayBaseUrl := NormalizeRelayBaseUrl(parsed.relayBaseUrl)
+    if (parsed.HasOwnProp("obsPass") && parsed.obsPass != "")
+        cfg.ObsPassword := parsed.obsPass
     cfg.FirstRun := false
+
+    needsPw := parsed.HasOwnProp("requiresRelayPassword") && parsed.requiresRelayPassword && cfg.ObsPassword = ""
+    if (!wantInternet && parsed.code != "") {
+        autoPair := PairRemoteWithHostBridge(cfg.HostAddress, cfg.BridgePort, parsed.code, cfg.DeviceId, GetRemoteDisplayDeviceName(cfg))
+        if (autoPair.ok) {
+            if (autoPair.HasOwnProp("hostsCsv") && autoPair.hostsCsv != "")
+                cfg.HostAddress := autoPair.hostsCsv
+            cfg.SessionToken := autoPair.sessionToken
+            if (autoPair.HasOwnProp("obsPassword") && autoPair.obsPassword != "")
+                cfg.ObsPassword := autoPair.obsPassword
+            if (autoPair.HasOwnProp("allowDirectObsFallback"))
+                cfg.DirectObsFallbackAllowed := !!autoPair.allowDirectObsFallback
+            if (autoPair.HasOwnProp("hostUuid") && autoPair.hostUuid != "")
+                cfg.PairedHostUuid := autoPair.hostUuid
+            SaveRemoteConnectionSettingsToIni(cfg)
+            closeFn()
+            ConnectToRemoteOBS(cfg, state)
+            TrayTip("Paired via QR image and connecting...", "QR Imported", 1)
+            return
+        }
+    }
     SaveRemoteConnectionSettingsToIni(cfg)
     closeFn()
+    if (!needsPw && wantInternet && cfg.InternetPairingCode != "" && cfg.ObsPassword != "") {
+        ConnectToRemoteOBS(cfg, state)
+        TrayTip("Cross-network WAN QR imported and connecting...", "QR Imported", 1)
+        return
+    }
     ShowRemoteConnectionUI(cfg, state, false)
-    if (parsed.HasOwnProp("requiresRelayPassword") && parsed.requiresRelayPassword)
-        TrayTip("Cross-network QR imported — enter your Relay Password in Connection Setup and click Save & Connect.", "QR Imported", 1)
+    if (needsPw)
+        TrayTip("Cross-network QR imported — enter your Relay Password in Connection Setup and click Save & Reconnect.", "QR Imported", 1)
     else
-        TrayTip("Pairing QR imported! Review fields and click Save & Connect.", "QR Imported", 1)
+        TrayTip("Pairing QR imported! Review fields and click Save & Reconnect.", "QR Imported", 1)
+}
+
+StopActiveRemoteBridgePairReceiver(state := "") {
+    if (IsObject(state) && state.HasOwnProp("_activeBridgePairSession") && IsObject(state._activeBridgePairSession)) {
+        try state._activeBridgePairSession.Stop("stopped")
+        state._activeBridgePairSession := ""
+    }
+}
+
+ShowRemoteBridgePairDialog(cfg, state, onAppliedFn := "") {
+    StopActiveRemoteBridgePairReceiver(state)
+    sess := BridgePairReceiverSession()
+    if (IsObject(state))
+        state._activeBridgePairSession := sess
+
+    bDlgRes := CreateThemedRemoteDialog("RemoteBridgePairDialog", "Pair via Android Phone", 16, 12, false)
+    bDlg := bDlgRes.gui
+    try ApplyWindowCaptureAffinity(bDlg.Hwnd, true)
+    bDlg._hBmp := 0
+    bDlg._cntFn := ""
+    bDlg._closed := false
+
+    CleanupBridgeDlg(reason := "cancelled", *) {
+        if (bDlg._closed)
+            return
+        bDlg._closed := true
+        if (IsObject(bDlg._cntFn)) {
+            try SetTimer(bDlg._cntFn, 0)
+            bDlg._cntFn := ""
+        }
+        try sess.Stop(reason)
+        if (IsObject(state) && state.HasOwnProp("_activeBridgePairSession") && state._activeBridgePairSession == sess)
+            state._activeBridgePairSession := ""
+        if (bDlg._hBmp) {
+            try DllCall("DeleteObject", "Ptr", bDlg._hBmp)
+            bDlg._hBmp := 0
+        }
+        Theme.UnregisterWindow(bDlg, "RemoteBridgePairDialog")
+        bDlg.Destroy()
+    }
+
+    onReceivedPayload(sanitized) {
+        if (bDlg._closed)
+            return
+        applyRes := ApplyBridgeRelayHandoffToRemote(cfg, sanitized,
+            (host, bPort, code, devId) => PairRemoteWithHostBridge(host, bPort, code, devId, GetRemoteDisplayDeviceName(cfg)))
+        SaveRemoteConnectionSettingsToIni(cfg)
+        CleanupBridgeDlg("consumed")
+        if (IsObject(onAppliedFn))
+            try onAppliedFn.Call(cfg, sanitized, applyRes)
+    }
+
+    onSessionClosed(reason) {
+        if (!bDlg._closed && reason = "expired") {
+            try SetTimer((*) => CleanupBridgeDlg("expired"), -1)
+        }
+    }
+
+    started := sess.Start(onReceivedPayload, onSessionClosed, 120)
+    if (!started.ok) {
+        bDlg.Destroy()
+        if (IsObject(state))
+            state._activeBridgePairSession := ""
+        MsgBox("Could not start local pairing receiver: " started.error "`n`nUse Import QR Image or Manual Setup instead.", "Bridge Receiver Error", "Icon!")
+        return ""
+    }
+
+    ipListTxt := ""
+    for idx, ip in started.ips
+        ipListTxt .= (idx > 1 ? ", " : "") ip
+
+    bDlg.SetFont("s10.5 w700", Theme.UiFont)
+    Theme.RegisterControl(bDlg, bDlg.Add("Text", "xm w360 Center", "Scan from PresenterSync on Android"), "Text")
+    bDlg.SetFont("s9 w400", Theme.UiFont)
+    Theme.RegisterControl(bDlg, bDlg.Add("Text", "xm y+4 w360 Center", "In Android Connection Settings -> Pair a Windows Remote, scan this QR:"), "Text", "muted")
+
+    qrRes := QrCode.BuildHBitmap(started.uri, 220)
+    if (IsObject(qrRes) && qrRes.hBitmap) {
+        bDlg._hBmp := qrRes.hBitmap
+        bDlg.Add("Picture", "x" (16 + 70) " y+10 w220 h220", "HBITMAP:" bDlg._hBmp)
+    }
+    bDlg.SetFont("s9 w600", Theme.UiFont)
+    lblTimer := bDlg.Add("Text", "xm y+10 w360 Center", "Listening on " ipListTxt " :" started.port " • Expires in 120s")
+    Theme.RegisterControl(bDlg, lblTimer, "Text")
+    bDlg.SetFont("s8.5 w400", Theme.UiFont)
+    lblHint := bDlg.Add("Text", "xm y+4 w360 Center", "Single-use 128-bit nonce. If blocked by Windows Firewall or guest Wi-Fi, use Import QR Image or Manual Code.")
+    Theme.RegisterControl(bDlg, lblHint, "Text", "muted")
+    btnCancel := bDlg.Add("Button", "xm y+10 w360 h28", "Cancel")
+    Theme.RegisterControl(bDlg, btnCancel, "Button")
+
+    updateTick(*) {
+        if (bDlg._closed || !sess.running) {
+            if (IsObject(bDlg._cntFn))
+                try SetTimer(bDlg._cntFn, 0)
+            return
+        }
+        rem := sess.RemainingSeconds()
+        lblTimer.Value := "Listening on " ipListTxt " :" started.port " • Expires in " rem "s"
+        if (rem <= 0)
+            CleanupBridgeDlg("expired")
+    }
+    bDlg._cntFn := updateTick
+    SetTimer(updateTick, 1000)
+
+    btnCancel.OnEvent("Click", (*) => CleanupBridgeDlg("cancelled"))
+    bDlg.OnEvent("Close", (*) => CleanupBridgeDlg("cancelled"))
+    bDlg.OnEvent("Escape", (*) => CleanupBridgeDlg("cancelled"))
+    WindowFit.Show(bDlg, "AutoSize Center")
+    return bDlg
 }
 
 ShowRemoteAboutUI(cfg := "", state := "", *) {
@@ -4605,10 +4749,12 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     btnPasteUri := dlg.Add("Button", "x+6 yp w100 h30", "Paste URI")
     btnImportQr := dlg.Add("Button", "x+6 yp w112 h30", "Import QR Image...")
     btnGuide := dlg.Add("Button", "x+6 yp w72 h30", "Guide")
+    btnPairPhone := dlg.Add("Button", "xm y+6 w360 h28", "Pair via Android Phone (QR Handoff)")
     Theme.RegisterControl(dlg, btnTest, "Button")
     Theme.RegisterControl(dlg, btnPasteUri, "Button")
     Theme.RegisterControl(dlg, btnImportQr, "Button")
     Theme.RegisterControl(dlg, btnGuide, "Button")
+    Theme.RegisterControl(dlg, btnPairPhone, "Button")
 
     OnProfileSelected(*) {
         profSel := ddlProfiles.Text
@@ -4663,7 +4809,7 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     }
     btnDelProf.OnEvent("Click", DeleteProfileAction)
 
-    ApplyParsedQrPayload(parsed, srcLabel := "pairing URI") {
+    ApplyParsedQrPayload(parsed, srcLabel := "pairing URI", autoConnectIfReady := false) {
         if (parsed.host != "")
             editHost.Value := parsed.host
         editBridgePort.Value := parsed.bridgePort
@@ -4679,10 +4825,14 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
         wantInternet := (parsed.HasOwnProp("mode") && parsed.mode = "internet") || (parsed.host = "" && parsed.wanCode != "")
         ddlNetMode.Choose(wantInternet ? 2 : 1)
         UpdateModeFields()
-        rpwHint := (parsed.HasOwnProp("requiresRelayPassword") && parsed.requiresRelayPassword && editPw.Value = "")
-            ? " — Enter Host OBS Password for encrypted WAN Relay!"
-            : ""
+        needsPw := (parsed.HasOwnProp("requiresRelayPassword") && parsed.requiresRelayPassword && editPw.Value = "")
+        rpwHint := needsPw ? " — Enter Host OBS Password for encrypted WAN Relay!" : ""
         statusTxt.Value := "✓ Imported " srcLabel " (" (wantInternet && parsed.wanCode != "" ? ("WAN " parsed.wanCode) : (parsed.host != "" ? parsed.host ":" parsed.bridgePort : parsed.wanCode)) ")" rpwHint
+        if (needsPw) {
+            try editPw.Focus()
+        } else if (autoConnectIfReady && ((wantInternet && Trim(editPair.Value) != "" && editPw.Value != "") || (!wantInternet && (Trim(editSession.Value) != "" || Trim(editHost.Value) != "")))) {
+            SaveAndConnect()
+        }
     }
 
     PastePairingUriAction(*) {
@@ -4708,10 +4858,29 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
             statusTxt.Value := "✕ " parsed.error
             return
         }
-        ApplyParsedQrPayload(parsed, "QR image")
+        ApplyParsedQrPayload(parsed, "QR image", true)
     }
     btnPasteUri.OnEvent("Click", PastePairingUriAction)
     btnImportQr.OnEvent("Click", ImportQrImageAction)
+    btnPairPhone.OnEvent("Click", (*) => ShowRemoteBridgePairDialog(cfg, state, (hCfg, sanitized, applyRes) => (
+        editHost.Value := hCfg.HostAddress,
+        editBridgePort.Value := hCfg.BridgePort,
+        editPort.Value := hCfg.HostPort,
+        editSession.Value := hCfg.SessionPairingCode,
+        editPair.Value := hCfg.InternetPairingCode,
+        editRelayUrl.Value := hCfg.RelayBaseUrl,
+        editMic.Value := hCfg.TargetMicName,
+        (hCfg.ObsPassword != "" ? editPw.Value := hCfg.ObsPassword : 0),
+        ddlNetMode.Choose(hCfg.NetworkMode = "Internet" ? 2 : 1),
+        dlg._pairedToken := hCfg.SessionToken,
+        dlg._pairedCode := hCfg.SessionPairingCode,
+        dlg._pairedHostUuid := hCfg.PairedHostUuid,
+        dlg._pairedDirectObsAllowed := !!hCfg.DirectObsFallbackAllowed,
+        UpdateModeFields(),
+        statusTxt.Value := "✓ Handoff received from Android! Reconnecting...",
+        CleanupDialog(false),
+        ConnectToRemoteOBS(cfg, state)
+    )))
 
     btnTest.OnEvent("Click", (*) => TestConnectionAction(dlg, btnTest, editHost.Value, editPort.Value, editPw.Value, statusTxt, (ddlNetMode.Value == 2 ? "Internet" : "LAN"), editPair.Value, editRelayUrl.Value, editBridgePort.Value))
     btnGuide.OnEvent("Click", (*) => ShowRemoteHelpUI(cfg, state))
