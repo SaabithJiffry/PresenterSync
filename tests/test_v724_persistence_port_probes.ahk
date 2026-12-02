@@ -117,7 +117,7 @@ AssertTrue(cfgSoftFail.ObsPassword = "" && hasSoftBc, "Guardrail #2: Corrupt DPA
 cfgSoftFail.DeleteFile()
 AssertTrue(!FileExist(tmpIni) && !FileExist(tmpIni ".bak"), "Config.DeleteFile removes both INI and .bak")
 
-; SchemaVersion=1 plaintext INI migrates cleanly to SchemaVersion=2 DPAPI on load
+; SchemaVersion=1 plaintext INI migrates cleanly to SchemaVersion=3 (DPAPI secrets + extra-HUD defaults) on load
 migIni := A_Temp "\PresenterSync_mig_" A_TickCount ".ini"
 if FileExist(migIni)
     try FileDelete(migIni)
@@ -128,7 +128,7 @@ IniWrite("LEGACY-CODE", migIni, "Settings", "SessionPairingCode")
 IniWrite(1, migIni, "ConfigMeta", "SchemaVersion")
 cfgMig := Config(migIni)
 rawMigPass := IniRead(migIni, "Settings", "ObsPassword", "")
-AssertTrue(cfgMig.ObsPassword = "LegacyPass123" && InStr(rawMigPass, "DPAPI_B64:") == 1 && IniRead(migIni, "ConfigMeta", "SchemaVersion", "") = "2", "ConfigStore.MigrateIniSchema upgrades SchemaVersion=1 plaintext secrets to DPAPI SchemaVersion=2")
+AssertTrue(cfgMig.ObsPassword = "LegacyPass123" && InStr(rawMigPass, "DPAPI_B64:") == 1 && IniRead(migIni, "ConfigMeta", "SchemaVersion", "") = "3", "ConfigStore.MigrateIniSchema upgrades SchemaVersion=1 plaintext secrets to DPAPI SchemaVersion=3")
 cfgMig.DeleteFile()
 
 ; ResolveDataDir falls back to %APPDATA%\PresenterSync when preferAppData=true

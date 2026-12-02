@@ -4019,9 +4019,9 @@ DetectZoomStates(targetSpec := "ahk_exe Zoom.exe", appType := "Zoom", mockElemen
     result.foundWindow := true
     normApp := NormalizeConferencingApp(appType)
     totalBudgetMs := 12
-    pollStartTick := A_TickCount
+    pollStartQpc := UIA.NowQpc()
     for hwnd in hwndList {
-        elapsedMs := A_TickCount - pollStartTick
+        elapsedMs := UIA.ElapsedMs(pollStartQpc)
         if (elapsedMs >= totalBudgetMs)
             break
         if !DllCall("IsWindowVisible", "Ptr", hwnd)
@@ -4035,7 +4035,7 @@ DetectZoomStates(targetSpec := "ahk_exe Zoom.exe", appType := "Zoom", mockElemen
         minH := isModernZoom ? 20 : 50
         if (ww < minW || wh < minH)
             continue
-        remBudget := Max(1, totalBudgetMs - (A_TickCount - pollStartTick))
+        remBudget := Max(1.0, totalBudgetMs - UIA.ElapsedMs(pollStartQpc))
         nodes := UIA.FindConferencingNodes(hwnd, remBudget, 160)
         ParseConferencingElementNames(nodes, appType, hwnd, result, cfg)
         if (!result.hasMic && UIA.IsWindowElevatedMismatch(hwnd))

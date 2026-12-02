@@ -317,6 +317,23 @@ class UIA {
         return elevated
     }
 
+    static _qpcFreq := 0
+    static NowQpc() {
+        c := 0
+        DllCall("QueryPerformanceCounter", "Int64*", &c)
+        return c
+    }
+    static ElapsedMs(startQpc) {
+        if (this._qpcFreq <= 0) {
+            f := 0
+            DllCall("QueryPerformanceFrequency", "Int64*", &f)
+            this._qpcFreq := (f > 0) ? f : 10000000
+        }
+        now := 0
+        DllCall("QueryPerformanceCounter", "Int64*", &now)
+        return ((now - startQpc) * 1000.0) / this._qpcFreq
+    }
+
     ; Targeted multi-property conferencing UIA scan strictly bounded by maxBudgetMs and maxNodes
     static FindConferencingNodes(hwnd, maxBudgetMs := 12, maxNodes := 160) {
         nodes := []
@@ -324,7 +341,7 @@ class UIA {
         if (!pRoot)
             return nodes
 
-        startTick := A_TickCount
+        startQpc := this.NowQpc()
         pArr := 0
         try {
             pCond := this.GetConfControlCondition()
@@ -341,7 +358,7 @@ class UIA {
                 ComCall(3, pArr, "int*", &len)
                 limit := Min(len, Max(1, Integer(maxNodes)))
                 Loop limit {
-                    if ((A_TickCount - startTick) >= maxBudgetMs)
+                    if (this.ElapsedMs(startQpc) >= maxBudgetMs)
                         break
                     pChild := 0
                     try {

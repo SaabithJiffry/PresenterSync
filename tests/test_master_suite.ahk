@@ -387,6 +387,9 @@ stDimNoExtra := OverlayState(cfgDim)
 Assert("OverlayState.ComputeDimensions skips extra HUD headroom when ShowExtraHuds=false", stDimNoExtra.savedY == vTop + 5)
 
 cfgDim.ShowExtraHuds := true
+cfgDim.ShowRow2RecChatHud := true
+cfgDim.ShowRow3StudioSceneHud := true
+cfgDim.ShowStreamHud := true
 stDimExtra := OverlayState(cfgDim)
 expectedTopPad := stDimExtra.recHeight + stDimExtra.row3Height + stDimExtra.row4Height + (3 * stDimExtra.hudGap)
 Assert("OverlayState.ComputeDimensions reserves extra HUD headroom when ShowExtraHuds=true", stDimExtra.savedY == vTop + expectedTopPad)
@@ -579,6 +582,11 @@ AuditDialogGeometry("RemoteCompanionInfo", ShowRemoteCompanionInfo(cfgScene, stS
 AuditDialogGeometry("CloseRemoteCompanion", PromptCloseRemoteCompanion(cfgScene, stScene), 340, 130)
 
 ; Multi-Scale HUD Stack & Label Mode Non-Overlap Audit across all 9 scales
+cfgScene.EnableZoom := false
+cfgScene.ShowExtraHuds := true
+cfgScene.ShowRow2RecChatHud := true
+cfgScene.ShowRow3StudioSceneHud := true
+cfgScene.ShowStreamHud := true
 allScalesOk := true
 scaleDetail := ""
 for sc in [0.25, 0.5, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 5.0] {
@@ -925,6 +933,10 @@ HandleObsClose(cfgStrm, stStrm, mockWs6, 1006, "")
 SetTimer(stStrm.obsTimerFn, 0)
 Assert("HandleObsClose resets streamState=0 and vcamActive=false", stStrm.streamState == 0 && stStrm.vcamActive == false)
 
+cfgStrm.ShowExtraHuds := true
+cfgStrm.ShowRow2RecChatHud := true
+cfgStrm.ShowRow3StudioSceneHud := true
+cfgStrm.ShowStreamHud := true
 cfgStrm.ShowText := true
 stStrm.ComputeDimensions(cfgStrm)
 lay6 := ComputeHudLayout(stStrm, 500, 500)
@@ -1930,7 +1942,7 @@ primSrc := FileRead(A_ScriptDir "\..\PresenterSync.ahk", "UTF-8")
 remSrc := FileRead(A_ScriptDir "\..\PresenterSync_Remote.ahk", "UTF-8")
 ccSrc := FileRead(A_ScriptDir "\..\Lib\ControlCenter.ahk", "UTF-8")
 trayPart := StrSplit(StrSplit(primSrc, "BuildTrayMenu(cfg, state) {")[2], "NotifyHelpRefresh(state)")[1]
-ccPart := StrSplit(ccSrc, "ShowControlCenterWindow(cfg, state := `"`", *) {")[2]
+ccPart := StrSplit(ccSrc, "ShowControlCenterWindow(cfg, state := `"`", initialTab := 1, *) {")[2]
 remTrayPart := StrSplit(StrSplit(remSrc, "BuildRemoteTrayMenu(cfg, state) {")[2], "ToggleRemoteIndicator(cfg, state")[1]
 
 noUiMenuLeak := !InStr(trayPart, "Snake") && !InStr(trayPart, "Easter") && !InStr(trayPart, "Arcade")
