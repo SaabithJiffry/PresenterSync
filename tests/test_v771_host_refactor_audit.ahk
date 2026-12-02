@@ -69,8 +69,8 @@ for _, p in primProps {
     if (p == "SecondaryMicGui")
         hasSecInPrim := true
 }
-AssertTrue(allProps.Length == 8 && hasSecInAll && primProps.Length == 7 && !hasSecInPrim,
-    "_GetHudGuiPropNames returns 8 props with secondary and 7 without")
+AssertTrue(allProps.Length == 10 && hasSecInAll && primProps.Length == 9 && !hasSecInPrim,
+    "_GetHudGuiPropNames returns 10 props with secondary and 9 without (5-layer HUD)")
 
 ; 4. Refactored Helper: ControlSendFast restores A_KeyDelay == -1 and A_KeyDuration == -1
 AssertTrue(ControlSendFast("", "ahk_exe notepad.exe") == false && ControlSendFast("None", "ahk_exe notepad.exe") == false,

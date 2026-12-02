@@ -1528,8 +1528,8 @@ ccAuditLight := ShowControlCenterWindow(cfgAudit, stAudit)
 PostMessage(0x0010, 0, 0, ccAuditLight.Hwnd)
 Sleep(50)
 Theme.SetMode("System")
-Assert("Control Center registers all 45 tab Checkboxes, warns on invalid hotkey interactively, & balances Theme lock",
-    ccChkTabCount == 45 && ccUiOk && Theme.SuspendLockCount == 0)
+Assert("Control Center registers all 46 tab Checkboxes, warns on invalid hotkey interactively, & balances Theme lock",
+    ccChkTabCount == 46 && ccUiOk && Theme.SuspendLockCount == 0)
 
 ; 21.6 Scope Guard: PresenterSync_Remote remains strictly 1-tier Mic HUD (no multi-tier GUIs)
 remoteSrc := FileRead(A_ScriptDir "\..\PresenterSync_Remote.ahk")
@@ -2992,10 +2992,10 @@ stSec.obsTimerFn := ""
 InitHUD(cfgSec, stSec, true)
 Sleep(40)
 
-Assert("InitHUD creates valid SecondaryMicGui strictly 1-tier (8 total primary HUD windows) and hides when OFF",
+Assert("InitHUD creates valid SecondaryMicGui strictly 1-tier (10 total primary HUD windows) and hides when OFF",
     IsGuiValid(stSec.SecondaryMicGui)
     && stSec.SecondaryMicGui.Hwnd != stSec.MicGui.Hwnd
-    && GetHudGuiList(stSec, true).Length == 8
+    && GetHudGuiList(stSec, true).Length == 10
     && !DllCall("IsWindowVisible", "Ptr", stSec.SecondaryMicGui.Hwnd))
 
 ToggleSecondaryMicHud(cfgSec, stSec)

@@ -3037,12 +3037,12 @@ BuildHostPairingUri(cfg, candidateIps := "", bridgePortOverride := 0) {
         }
     }
     for ep in nonVirt {
-        if (hosts.Length >= 4)
+        if (hosts.Length >= 5)
             break
         PushHost(ep)
     }
     for ep in virt {
-        if (hosts.Length >= 4)
+        if (hosts.Length >= 5)
             break
         PushHost(ep)
     }
