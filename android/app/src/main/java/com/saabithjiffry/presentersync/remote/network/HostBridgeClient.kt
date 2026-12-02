@@ -28,6 +28,8 @@ data class BridgeTelemetryState(
     val lowDiskWarnLevel: Int = 0,
     val lowDiskMb: Int = -1,
     val deadMicWarn: Boolean = false,
+    val micNoSignalState: String = "ok",
+    val micNoSignalSinceMs: Long = 0L,
     val recStallWarn: Boolean = false,
     val encoderOverloadWarn: Boolean = false,
     val obsCrashedRecWarn: Boolean = false,
@@ -276,6 +278,10 @@ class HostBridgeClient(
                             lowDiskWarnLevel = obj.optInt("lowDiskWarnLevel", 0),
                             lowDiskMb = obj.optInt("lowDiskMb", -1),
                             deadMicWarn = obj.optBoolean("deadMicWarn", false),
+                            micNoSignalState = obj.optString("micNoSignalState", "").ifBlank {
+                                if (obj.optBoolean("deadMicWarn", false)) "no_signal" else "ok"
+                            },
+                            micNoSignalSinceMs = obj.optLong("micNoSignalSinceMs", 0L).coerceAtLeast(0L),
             recStallWarn = obj.optBoolean("recStallWarn", false),
             encoderOverloadWarn = obj.optBoolean("encoderOverloadWarn", false),
             obsCrashedRecWarn = obj.optBoolean("obsCrashedRecWarn", false),

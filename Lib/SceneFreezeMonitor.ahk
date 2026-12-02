@@ -27,10 +27,102 @@ GetFreezeSlidesThresholdMs(cfg := "") {
     return Max(2000, Min(10000, ms))
 }
 
-ClassifyFreezeSourceKind(inputKind) {
+_SanitizeStaticAllowedEntry(sourceName) {
+    s := Trim(String(sourceName))
+    s := StrReplace(s, "|", " ")
+    return Trim(s)
+}
+
+ParseFreezeStaticAllowedList(rawList) {
+    out := []
+    seen := Map()
+    raw := Trim(String(rawList))
+    if (raw = "")
+        return out
+    for _, part in StrSplit(raw, "|") {
+        clean := Trim(part)
+        if (clean = "")
+            continue
+        low := StrLower(clean)
+        if (!seen.Has(low)) {
+            seen[low] := true
+            out.Push(clean)
+        }
+    }
+    return out
+}
+
+IsFreezeSourceStaticAllowed(cfg, sourceName) {
+    if (!IsObject(cfg) || !cfg.HasOwnProp("FreezeStaticAllowedSources"))
+        return false
+    target := StrLower(Trim(String(sourceName)))
+    if (target = "")
+        return false
+    for _, entry in ParseFreezeStaticAllowedList(cfg.FreezeStaticAllowedSources) {
+        if (StrLower(entry) = target)
+            return true
+    }
+    return false
+}
+
+AddFreezeStaticAllowedSource(cfg, sourceName) {
+    if (!IsObject(cfg))
+        return false
+    clean := _SanitizeStaticAllowedEntry(sourceName)
+    if (clean = "")
+        return false
+    list := cfg.HasOwnProp("FreezeStaticAllowedSources") ? ParseFreezeStaticAllowedList(cfg.FreezeStaticAllowedSources) : []
+    low := StrLower(clean)
+    exists := false
+    for _, item in list {
+        if (StrLower(item) = low) {
+            exists := true
+            break
+        }
+    }
+    if (!exists)
+        list.Push(clean)
+    joined := ""
+    for idx, item in list
+        joined .= (idx > 1 ? "|" : "") item
+    cfg.FreezeStaticAllowedSources := joined
+    if (cfg.HasMethod("Write"))
+        cfg.Write("Settings", "FreezeStaticAllowedSources", joined)
+    return true
+}
+
+ClearFreezeStaticAllowedSources(cfg) {
+    if (!IsObject(cfg))
+        return false
+    cfg.FreezeStaticAllowedSources := ""
+    if (cfg.HasMethod("Write"))
+        cfg.Write("Settings", "FreezeStaticAllowedSources", "")
+    return true
+}
+
+_HasSlideOrCaptureCardKeyword(sourceName := "", sceneName := "") {
+    hay := StrLower(Trim(String(sourceName)) " " Trim(String(sceneName)))
+    if (hay = "")
+        return false
+    static keywords := [
+        "slide", "ppt", "powerpoint", "presentation", "hdmi", "capture",
+        "laptop", "deck", "screen", "display", "elgato", "avermedia",
+        "magewell", "blackmagic", "decklink", "usb video", "keynote", "canva"
+    ]
+    for _, kw in keywords {
+        if (InStr(hay, kw))
+            return true
+    }
+    return false
+}
+
+ClassifyFreezeSourceKind(inputKind, sourceName := "", sceneName := "", cfg := "") {
     kd := StrLower(Trim(String(inputKind)))
-    if (kd = "dshow_input" || kd = "v4l2_input" || kd = "av_capture_input_v2" || kd = "av_capture_input")
+    if (kd = "dshow_input" || kd = "v4l2_input" || kd = "av_capture_input_v2" || kd = "av_capture_input") {
+        if (IsFreezeSourceStaticAllowed(cfg, sourceName) || _HasSlideOrCaptureCardKeyword(sourceName, sceneName))
+            return "slides"
         return "camera"
+    }
     if (kd = "monitor_capture" || kd = "window_capture" || kd = "game_capture"
         || kd = "mac_screen_capture" || kd = "xshm_input" || kd = "xcomposite_input"
         || kd = "pipewire-screen-capture-source" || kd = "display_capture")
@@ -63,7 +155,7 @@ _IsSceneItemTransformCollapsed(item) {
 
 ; Pure selector over OBS GetSceneItemList items: skips hidden items, overlays
 ; (text/image/color/browser/audio), and ranks camera > slides > media (or slides > media > camera in Slides mode).
-SelectFreezeTargetFromSceneItems(items, sceneName := "", mode := "Auto") {
+SelectFreezeTargetFromSceneItems(items, sceneName := "", mode := "Auto", cfg := "") {
     if !(items is Array)
         return ""
     preferSlides := (NormalizeFreezeMonitorMode(mode) = "Slides")
@@ -85,7 +177,7 @@ SelectFreezeTargetFromSceneItems(items, sceneName := "", mode := "Auto") {
                 nested.Push({ name: srcName, isGroup: isGrp })
             continue
         }
-        fKind := ClassifyFreezeSourceKind(inKind)
+        fKind := ClassifyFreezeSourceKind(inKind, srcName, sceneName, cfg)
         if (fKind = "" || srcName = "")
             continue
         if (preferSlides)
@@ -136,6 +228,7 @@ EnsureFreezeState(state) {
             slideAdvanceTicks: [],
             remoteSlideTicks: [],
             lastRemoteHash: "",
+            localChangeStreak: 0,
             pollInFlight: false,
             pollSeq: 0,
             crawlCtx: "",
@@ -284,7 +377,9 @@ _GetLocalSlideCaptureRect() {
     }
     mL := 0, mT := 0, mR := A_ScreenWidth, mB := A_ScreenHeight
     try MonitorGet(targetMon, &mL, &mT, &mR, &mB)
-    return { x: mL, y: mT, w: Max(1, mR - mL), h: Max(1, mB - mT) }
+    rawH := Max(1, mB - mT)
+    cropH := (rawH > 96) ? (rawH - 48) : rawH
+    return { x: mL, y: mT, w: Max(1, mR - mL), h: cropH }
 }
 
 CaptureLocalDesktopLuma(targetW := 160, targetH := 90) {
@@ -381,6 +476,7 @@ _ClearFreezeStateToOk(cfg, state, fst, notify := true) {
     fst.slidesFreezeSince := 0
     fst.lastStimulusTick := 0
     fst.lastStimulusType := ""
+    fst.localChangeStreak := 0
     fst.dismissedKey := ""
     HideSceneFreezeBanner(state)
     if (wasBad && notify)
@@ -431,7 +527,11 @@ EvaluateSceneFreezeSample(cfg, state, sample, nowTick := "") {
 
     srcName := (IsObject(sample) && sample.HasOwnProp("sourceName")) ? Trim(String(sample.sourceName)) : ""
     srcKind := (IsObject(sample) && sample.HasOwnProp("sourceKind")) ? StrLower(Trim(String(sample.sourceKind))) : ""
+    if (IsFreezeSourceStaticAllowed(cfg, srcName))
+        srcKind := "slides"
     if (srcName != "" && fst.sourceName != srcName) {
+        if (state.HasOwnProp("sceneFreezeState") && state.sceneFreezeState != "ok")
+            _ClearFreezeStateToOk(cfg, state, fst, true)
         fst.sourceName := srcName
         fst.sourceKind := srcKind
         fst.prevObsLuma := ""
@@ -443,6 +543,7 @@ EvaluateSceneFreezeSample(cfg, state, sample, nowTick := "") {
         fst.slidesFreezeSince := 0
         fst.lastStimulusTick := 0
         fst.lastStimulusType := ""
+        fst.localChangeStreak := 0
         fst.dismissedKey := ""
     }
 
@@ -505,6 +606,14 @@ EvaluateSceneFreezeSample(cfg, state, sample, nowTick := "") {
         return "ok"
     }
 
+    ; Media playback sources (ffmpeg_source / vlc_source) are Tier 1 health-only
+    ; (error / collapsed / flat signal) and must never trip Camera MAD==0 freeze alarms.
+    if (srcKind = "media") {
+        fst.camFreezeSince := 0
+        fst.slidesFreezeSince := 0
+        return state.sceneFreezeState
+    }
+
     ; Determine Tier mode cleanly
     effMode := (mode = "Auto") ? ((srcKind = "slides") ? "Slides" : "Camera") : mode
 
@@ -515,6 +624,12 @@ EvaluateSceneFreezeSample(cfg, state, sample, nowTick := "") {
         if ((t - fst.camFreezeSince) >= GetFreezeCameraThresholdMs(cfg))
             _SetSceneFreezeAlertState(cfg, state, fst, "frozen", srcName, "camera_frozen", t)
         return state.sceneFreezeState
+    }
+
+    ; Clear expired slide/pulse stimulus cleanly before evaluating Tier 3 correlation
+    if (fst.lastStimulusTick > 0 && (t - fst.lastStimulusTick) > 15000) {
+        fst.lastStimulusTick := 0
+        fst.lastStimulusType := ""
     }
 
     ; Tier 3 (Slides / Capture): ONLY trigger when presenter side shows change while OBS stayed identical
@@ -564,10 +679,10 @@ ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
     bodyText := (sourceName != "" ? sourceName : "Active Scene") " — " reasonLabel
 
     if (IsObject(fst.activeGui)) {
-        try {
-            if (fst.activeGui.HasOwnProp("_freezeKey") && fst.activeGui._freezeKey = (alertState "|" sourceName "|" reason))
-                return true
-        }
+        hwndOk := false
+        try hwndOk := !!WinExist("ahk_id " fst.activeGui.Hwnd)
+        if (hwndOk && fst.activeGui.HasOwnProp("_freezeKey") && fst.activeGui._freezeKey = (alertState "|" sourceName "|" reason))
+            return true
         HideSceneFreezeBanner(state)
     }
 
@@ -586,21 +701,35 @@ ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
         fGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
         fGui.Add("Text", "xm y8 c" accHex, titleText)
         fGui.SetFont("s10 w600", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        fGui.Add("Text", "xm y+2 w420 c" fgHex, bodyText)
-        btnReset := fGui.Add("Button", "xm y+8 w130 h26", "Reset Source")
+        fGui.Add("Text", "xm y+2 w440 c" fgHex, bodyText)
+        btnReset := fGui.Add("Button", "xm y+8 w124 h26", "Reset Source")
         btnReset.OnEvent("Click", (*) => (
             fst.dismissedKey := "",
             IsSet(ExecuteHostResetActiveScene) ? ExecuteHostResetActiveScene(cfg, state) : false,
             HideSceneFreezeBanner(state)
         ))
-        btnDismiss := fGui.Add("Button", "x+8 yp w96 h26", "Dismiss")
+        if (!isLost && sourceName != "") {
+            btnStaticOk := fGui.Add("Button", "x+8 yp w178 h26", "Mark as Slides (Static OK)")
+            btnStaticOk.OnEvent("Click", (*) => (
+                AddFreezeStaticAllowedSource(cfg, sourceName),
+                _ClearFreezeStateToOk(cfg, state, fst, true),
+                HideSceneFreezeBanner(state)
+            ))
+        }
+        btnDismiss := fGui.Add("Button", "x+8 yp w86 h26", "Dismiss")
         btnDismiss.OnEvent("Click", (*) => (
             fst.dismissedKey := fGui._freezeKey,
             HideSceneFreezeBanner(state)
         ))
         fGui.Show("AutoSize NoActivate Hide")
         fGui.GetPos(, , &gw, &gh)
-        MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
+        if (IsSet(GetActiveMonitorWorkArea)) {
+            wa := GetActiveMonitorWorkArea(state)
+            mL := wa.left, mT := wa.top, mR := wa.right, mB := wa.bottom
+        } else {
+            mL := 0, mT := 0, mR := A_ScreenWidth, mB := A_ScreenHeight
+            try MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
+        }
         xPos := mL + Round(((mR - mL) - gw) / 2)
         yPos := mT + 84
         fGui.Show("x" xPos " y" yPos " NoActivate")
@@ -758,7 +887,7 @@ _HandleSceneFreezeObsMessage(cfg, state, reqId, rawMsg) {
         ctx.pending -= 1
         if (statusOk && IsObject(rd) && rd.Has("sceneItems") && (rd["sceneItems"] is Array)) {
             monMode := cfg.HasOwnProp("FreezeMonitorMode") ? cfg.FreezeMonitorMode : "Auto"
-            sel := SelectFreezeTargetFromSceneItems(rd["sceneItems"], containerName, monMode)
+            sel := SelectFreezeTargetFromSceneItems(rd["sceneItems"], containerName, monMode, cfg)
             if (IsObject(sel)) {
                 if (IsObject(sel.target)) {
                     if (!IsObject(ctx.bestTarget) || sel.target.rank < ctx.bestTarget.rank)
@@ -797,7 +926,7 @@ _HandleSceneFreezeObsMessage(cfg, state, reqId, rawMsg) {
                 })
                 return true
             }
-            if (tgt.kind = "camera" && tgt.inputKind = "dshow_input") {
+            if (tgt.inputKind = "dshow_input") {
                 ctx.pending += 1
                 SendObsRequest(state.obsWs, "GetInputSettings", "FreezeCheckDshow:" ctx.token, '{"inputName":"' EscapeJsonStr(tgt.name) '"}')
             } else if (tgt.kind = "media") {
@@ -860,16 +989,27 @@ _FinalizeFreezePollIfReady(cfg, state, fst, ctx) {
     localChanged := false
     mode := NormalizeFreezeMonitorMode(cfg.HasOwnProp("FreezeMonitorMode") ? cfg.FreezeMonitorMode : "Auto")
     effMode := (mode = "Auto") ? ((tgt.kind = "slides") ? "Slides" : "Camera") : mode
-    if (effMode = "Slides") {
+    monCount := 1
+    try monCount := MonitorGetCount()
+    canCorrelateDesktop := (effMode = "Slides") && (tgt.inputKind = "monitor_capture" || tgt.inputKind = "display_capture") && (monCount > 1)
+    if (canCorrelateDesktop) {
         loc := CaptureLocalDesktopLuma(160, 90)
         if (IsObject(loc) && loc.HasOwnProp("samples")) {
             if (IsObject(fst.prevLocalLuma)) {
                 locMad := ComputeLumaMad(fst.prevLocalLuma, loc.samples)
-                if (locMad > 1.5)
-                    localChanged := true
+                if (locMad > 4.0) {
+                    fst.localChangeStreak += 1
+                    if (fst.localChangeStreak >= 2)
+                        localChanged := true
+                } else {
+                    fst.localChangeStreak := 0
+                }
             }
             fst.prevLocalLuma := loc.samples
         }
+    } else {
+        fst.localChangeStreak := 0
+        fst.prevLocalLuma := ""
     }
 
     EvaluateSceneFreezeSample(cfg, state, {

@@ -205,6 +205,12 @@ fun PodiumDeckScreen(
                     onResetSource = { podiumRunWithCooldown(deckTapGate, 250L) { app.connectionManager.sendResetActiveScene("podium_freeze") } }
                 )
             }
+            if (!conn.isMuted && (conn.micNoSignalState == "no_signal" || conn.deadMicWarn)) {
+                PodiumMicNoSignalBanner(
+                    canControl = !conn.connected || !conn.isTallyOnly,
+                    onMuteMic = { podiumRunWithCooldown(muteTapGate, 80L) { app.connectionManager.toggleMuteFromHud() } }
+                )
+            }
 
             PodiumMuteTouchSurface(
                 conn = conn,
@@ -346,6 +352,59 @@ private fun PodiumFreezeAlertBanner(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Text("Reset Source", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PodiumMicNoSignalBanner(
+    canControl: Boolean,
+    onMuteMic: () -> Unit
+) {
+    val accent = Color(0xFFEF4444)
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = accent.copy(alpha = 0.18f),
+        border = BorderStroke(1.5.dp, accent)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "NO MIC AUDIO SIGNAL",
+                    color = accent,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.sp
+                )
+                Text(
+                    text = "Mic is unmuted but no audio signal detected — check mic connection or transmitter power",
+                    color = Color.White,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (canControl) {
+                Button(
+                    onClick = onMuteMic,
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = accent,
+                        contentColor = Color.White
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Text("Mute Mic", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
         }

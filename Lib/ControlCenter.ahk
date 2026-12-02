@@ -1944,12 +1944,25 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
             cfg.EnableMuteToast := !!vals.EnableMuteToast
             cfg.WriteBool("Settings", "EnableMuteToast", cfg.EnableMuteToast)
         }
+        prevDeadMic := cfg.HasOwnProp("EnableDeadMicWatchdog") ? !!cfg.EnableDeadMicWatchdog : true
         for cProp in ["EnableCoreAudioFallback", "EnableOsMuteDriftWatchdog", "EnableForgottenRecordWatchdog", "EnableDeadMicWatchdog", "AutoRecordOnStreamDrop", "EnableLowDiskWatchdog", "AutoMuteOnLock", "AutoMuteOnMeetingEnd", "AutoMuteOnFirstObsConnect"] {
             if vals.HasOwnProp(cProp) {
                 cfg.%cProp% := !!vals.%cProp%
                 cfg.WriteBool("Settings", cProp, cfg.%cProp%)
             }
         }
+        if vals.HasOwnProp("DeadMicThresholdSec") {
+            dmSec := IsInteger(vals.DeadMicThresholdSec) ? Integer(vals.DeadMicThresholdSec) : 35
+            cfg.DeadMicThresholdSec := Max(15, Min(120, dmSec))
+            cfg.Write("Settings", "DeadMicThresholdSec", cfg.DeadMicThresholdSec)
+        }
+        if vals.HasOwnProp("DeadMicFloorDbfs") {
+            dmDb := IsInteger(vals.DeadMicFloorDbfs) ? Integer(vals.DeadMicFloorDbfs) : -65
+            cfg.DeadMicFloorDbfs := Max(-80, Min(-40, dmDb))
+            cfg.Write("Settings", "DeadMicFloorDbfs", cfg.DeadMicFloorDbfs)
+        }
+        if (IsObject(state) && cfg.EnableDeadMicWatchdog != prevDeadMic && IsSet(UpdateObsEventSubscriptions))
+            try UpdateObsEventSubscriptions(cfg, state)
 
         ; Tab 2: OBS & Stream
         if vals.HasOwnProp("EnableWS") {
@@ -1992,6 +2005,20 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
             cSec := IsInteger(vals.FreezeCameraThresholdSec) ? Integer(vals.FreezeCameraThresholdSec) : 6
             cfg.FreezeCameraThresholdSec := Max(4, Min(15, cSec))
             cfg.Write("Settings", "FreezeCameraThresholdSec", cfg.FreezeCameraThresholdSec)
+        }
+        if vals.HasOwnProp("FreezeStaticAllowedSources") {
+            rawStatic := IsSet(ParseFreezeStaticAllowedList)
+                ? ParseFreezeStaticAllowedList(vals.FreezeStaticAllowedSources)
+                : []
+            joinedStatic := ""
+            if (rawStatic.Length > 0) {
+                for idx, sItem in rawStatic
+                    joinedStatic .= (idx > 1 ? "|" : "") sItem
+            } else {
+                joinedStatic := Trim(String(vals.FreezeStaticAllowedSources))
+            }
+            cfg.FreezeStaticAllowedSources := joinedStatic
+            cfg.Write("Settings", "FreezeStaticAllowedSources", cfg.FreezeStaticAllowedSources)
         }
         if (IsObject(state) && IsSet(StartSceneFreezeMonitor)) {
             if (cfg.FreezeMonitorEnabled && cfg.FreezeMonitorMode != "Off" && cfg.EnableWS && state.HasOwnProp("obsConnected") && state.obsConnected)
@@ -2321,7 +2348,21 @@ ShowControlCenterWindow(cfg, state := "", *) {
     Theme.RegisterControl(ccGui, chkCoreAudioFallback, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkOsMuteDrift, "Checkbox", "tabText")
     chkForgottenRec := ccGui.Add("Checkbox", "x32 y390 w310 h22" (cfg.EnableForgottenRecordWatchdog ? " Checked" : ""), "Nudge if Presenting LIVE but Not Recording")
-    chkDeadMic := ccGui.Add("Checkbox", "x360 y390 w330 h22" (cfg.EnableDeadMicWatchdog ? " Checked" : ""), "Warn if Mic is LIVE but Silent for 45s")
+    chkDeadMic := ccGui.Add("Checkbox", "x360 y390 w134 h22" (cfg.EnableDeadMicWatchdog ? " Checked" : ""), "Alert if mic silent:")
+    edDeadMicSec := ccGui.Add("Edit", "x498 y389 w36 h22 Number", String(cfg.HasOwnProp("DeadMicThresholdSec") ? cfg.DeadMicThresholdSec : 35))
+    lblDeadMicSec := ccGui.Add("Text", "x538 y392 w16", "s")
+    deadMicFloors := [-70, -65, -60, -55]
+    deadMicFloorLabels := ["-70 dBFS", "-65 dBFS", "-60 dBFS", "-55 dBFS"]
+    curFloor := cfg.HasOwnProp("DeadMicFloorDbfs") ? Integer(cfg.DeadMicFloorDbfs) : -65
+    floorIdx := 2
+    for idx, fv in deadMicFloors {
+        if (fv == curFloor)
+            floorIdx := idx
+    }
+    ddlDeadMicFloor := ccGui.Add("DropDownList", "x564 y388 w116 Choose" floorIdx, deadMicFloorLabels)
+    Theme.RegisterControl(ccGui, edDeadMicSec, "Edit")
+    Theme.RegisterControl(ccGui, lblDeadMicSec, "Text", "tabText")
+    Theme.RegisterControl(ccGui, ddlDeadMicFloor, "DropDownList")
     chkAutoMuteMeetingEnd := ccGui.Add("Checkbox", "x32 y416 w310 h22" (cfg.AutoMuteOnMeetingEnd ? " Checked" : ""), "Auto-Mute on Meeting End")
     chkAutoMuteFirstObs := ccGui.Add("Checkbox", "x360 y416 w330 h22" (cfg.AutoMuteOnFirstObsConnect ? " Checked" : ""), "Auto-Mute on First OBS Connect")
     Theme.RegisterControl(ccGui, chkAutoMuteLock, "Checkbox", "tabText")
@@ -2428,6 +2469,14 @@ ShowControlCenterWindow(cfg, state := "", *) {
     ccGui.SetFont("s8 w400 norm", Theme.UiFont)
     lblFreezeHint := ccGui.Add("Text", "x32 y428 w648 h30", "Detects signal loss on all sources, camera freezes, local slide freezes, and Secondary HDMI slide freezes (requires Windows Remote running on secondary laptop for HDMI pulse).")
     Theme.RegisterControl(ccGui, lblFreezeHint, "Text", "tabMuted")
+    ccGui.SetFont("s9 w600 norm", Theme.UiFont)
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y467 w146", "Static-OK Sources (|):"), "Text", "tabText")
+    ccGui.SetFont("s9 w400 norm", Theme.UiFont)
+    edFreezeStaticSources := ccGui.Add("Edit", "x182 y463 w410 h24", cfg.HasOwnProp("FreezeStaticAllowedSources") ? cfg.FreezeStaticAllowedSources : "")
+    btnClearStaticSources := ccGui.Add("Button", "x598 y463 w82 h24", "Clear")
+    btnClearStaticSources.OnEvent("Click", (*) => (edFreezeStaticSources.Value := ""))
+    Theme.RegisterControl(ccGui, edFreezeStaticSources, "Edit")
+    Theme.RegisterControl(ccGui, btnClearStaticSources, "Button", "tabButton")
 
     ; ==========================================================================
     ; TAB 3: POINTER & CLICKER
@@ -2807,6 +2856,12 @@ ShowControlCenterWindow(cfg, state := "", *) {
         chkOsMuteDrift.Value := cfg.EnableOsMuteDriftWatchdog ? 1 : 0
         chkForgottenRec.Value := cfg.EnableForgottenRecordWatchdog ? 1 : 0
         chkDeadMic.Value := cfg.EnableDeadMicWatchdog ? 1 : 0
+        edDeadMicSec.Value := String(cfg.HasOwnProp("DeadMicThresholdSec") ? cfg.DeadMicThresholdSec : 35)
+        curFloor := cfg.HasOwnProp("DeadMicFloorDbfs") ? Integer(cfg.DeadMicFloorDbfs) : -65
+        for idx, fv in deadMicFloors {
+            if (fv == curFloor)
+                ddlDeadMicFloor.Choose(idx)
+        }
         chkAutoRecDrop.Value := cfg.AutoRecordOnStreamDrop ? 1 : 0
         chkLowDisk.Value := cfg.EnableLowDiskWatchdog ? 1 : 0
         chkConfirmStopRec.Value := cfg.ConfirmBeforeStopRecording ? 1 : 0
@@ -2820,6 +2875,7 @@ ShowControlCenterWindow(cfg, state := "", *) {
                 ddlFreezeMode.Choose(idx)
         }
         edFreezeCamSec.Value := String(cfg.FreezeCameraThresholdSec)
+        edFreezeStaticSources.Value := cfg.HasOwnProp("FreezeStaticAllowedSources") ? cfg.FreezeStaticAllowedSources : ""
         edObsMute.Value := cfg.ObsMuteHotkey
         edObsRec.Value := cfg.ObsRecHotkey
         edObsPause.Value := cfg.ObsPauseHotkey
@@ -2944,6 +3000,8 @@ ShowControlCenterWindow(cfg, state := "", *) {
             EnableOsMuteDriftWatchdog: chkOsMuteDrift.Value,
             EnableForgottenRecordWatchdog: chkForgottenRec.Value,
             EnableDeadMicWatchdog: chkDeadMic.Value,
+            DeadMicThresholdSec: edDeadMicSec.Value,
+            DeadMicFloorDbfs: deadMicFloors[Max(1, Min(deadMicFloors.Length, ddlDeadMicFloor.Value))],
             AutoRecordOnStreamDrop: chkAutoRecDrop.Value,
             EnableLowDiskWatchdog: chkLowDisk.Value,
             ConfirmBeforeStopRecording: chkConfirmStopRec.Value,
@@ -2954,6 +3012,7 @@ ShowControlCenterWindow(cfg, state := "", *) {
             ShowRecTimer: chkRecTimer.Value,
             FreezeMonitorMode: ddlFreezeMode.Text,
             FreezeCameraThresholdSec: edFreezeCamSec.Value,
+            FreezeStaticAllowedSources: edFreezeStaticSources.Value,
             ObsMuteHotkey: edObsMute.Value,
             ObsRecHotkey: edObsRec.Value,
             ObsPauseHotkey: edObsPause.Value,

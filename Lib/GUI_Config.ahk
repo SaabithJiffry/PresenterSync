@@ -1548,10 +1548,13 @@ class Config {
     AutoMuteOnFirstObsConnect := false
     EnableLowDiskWatchdog := true
     EnableDeadMicWatchdog := true
+    DeadMicThresholdSec := 35
+    DeadMicFloorDbfs := -65
     FreezeMonitorEnabled := true
     FreezeMonitorMode := "Auto"
     FreezeCameraThresholdSec := 6
     FreezeSlidesThresholdMs := 2500
+    FreezeStaticAllowedSources := ""
     ShowVoiceMeter := true
     ShowRecTimer := true
     ShowStreamHud := false
@@ -1850,6 +1853,8 @@ class Config {
         this.AutoMuteOnFirstObsConnect := this.ReadBool("Settings", "AutoMuteOnFirstObsConnect", false)
         this.EnableLowDiskWatchdog := this.ReadBool("Settings", "EnableLowDiskWatchdog", true)
         this.EnableDeadMicWatchdog := this.ReadBool("Settings", "EnableDeadMicWatchdog", true)
+        this.DeadMicThresholdSec := Max(15, Min(120, this.ReadInt("Settings", "DeadMicThresholdSec", 35)))
+        this.DeadMicFloorDbfs := Max(-80, Min(-40, this.ReadInt("Settings", "DeadMicFloorDbfs", -65)))
         this.ShowVoiceMeter := this.ReadBool("Settings", "ShowVoiceMeter", true)
         this.ShowRecTimer := this.ReadBool("Settings", "ShowRecTimer", true)
         this.ShowStreamHud := this.ReadBool("Settings", "ShowStreamHud", false)
@@ -1941,6 +1946,7 @@ class Config {
         this.FreezeMonitorMode := (fModeRaw = "camera") ? "Camera" : ((fModeRaw = "slides") ? "Slides" : ((fModeRaw = "off") ? "Off" : "Auto"))
         this.FreezeCameraThresholdSec := Max(4, Min(15, this.ReadInt("Settings", "FreezeCameraThresholdSec", 6)))
         this.FreezeSlidesThresholdMs := Max(2000, Min(10000, this.ReadInt("Settings", "FreezeSlidesThresholdMs", 2500)))
+        this.FreezeStaticAllowedSources := Trim(this.Read("Settings", "FreezeStaticAllowedSources", ""))
         this._LoadOrMigrateGesturePrefs()
 
         this.savedX := this.Read("Position", "X", "Default")
@@ -2128,6 +2134,8 @@ class Config {
             { sec: "Settings", key: "AutoMuteOnFirstObsConnect", prop: "AutoMuteOnFirstObsConnect", kind: "bool" },
             { sec: "Settings", key: "EnableLowDiskWatchdog", prop: "EnableLowDiskWatchdog", kind: "bool" },
             { sec: "Settings", key: "EnableDeadMicWatchdog", prop: "EnableDeadMicWatchdog", kind: "bool" },
+            { sec: "Settings", key: "DeadMicThresholdSec", prop: "DeadMicThresholdSec", kind: "int" },
+            { sec: "Settings", key: "DeadMicFloorDbfs", prop: "DeadMicFloorDbfs", kind: "int" },
             { sec: "Settings", key: "ShowVoiceMeter", prop: "ShowVoiceMeter", kind: "bool" },
             { sec: "Settings", key: "ShowRecTimer", prop: "ShowRecTimer", kind: "bool" },
             { sec: "Settings", key: "ShowStreamHud", prop: "ShowStreamHud", kind: "bool" },
@@ -2153,6 +2161,7 @@ class Config {
             { sec: "Settings", key: "FreezeMonitorMode", prop: "FreezeMonitorMode", kind: "str" },
             { sec: "Settings", key: "FreezeCameraThresholdSec", prop: "FreezeCameraThresholdSec", kind: "int" },
             { sec: "Settings", key: "FreezeSlidesThresholdMs", prop: "FreezeSlidesThresholdMs", kind: "int" },
+            { sec: "Settings", key: "FreezeStaticAllowedSources", prop: "FreezeStaticAllowedSources", kind: "str" },
             { sec: "Gestures", key: "GestureConfigVersion", prop: "GestureConfigVersion", kind: "int" },
             { sec: "Gestures", key: "MicSingleTapAction", prop: "MicSingleTapAction", kind: "str" },
             { sec: "Gestures", key: "MicDoubleTapAction", prop: "MicDoubleTapAction", kind: "str" },
@@ -2435,6 +2444,13 @@ class OverlayState {
     lowDiskWarnLevel := 0
     streamDropWarn := false
     deadMicWarn := false
+    micNoSignalState := "ok"
+    micNoSignalSinceMs := 0
+    obsMicPeak := -1.0
+    obsMicPeakTick := 0
+    _lastObsMeterParseTick := 0
+    _deadMicBannerGui := ""
+    _deadMicDismissedEpisode := false
     activeBridgePort := 0
     safetyWatchdogFn := ""
     _forgotRecSinceTick := 0
@@ -2629,6 +2645,8 @@ class OverlayState {
         }
         if (IsSet(ShutdownSceneFreezeMonitor))
             try ShutdownSceneFreezeMonitor(this)
+        if (IsSet(DismissMicNoSignalBanner))
+            try DismissMicNoSignalBanner(this)
         if (IsSet(HidePrimaryVersionMismatchBanner))
             try HidePrimaryVersionMismatchBanner(this)
         if (IsSet(CancelPillTapTimers))

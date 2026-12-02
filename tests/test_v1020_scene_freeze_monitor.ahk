@@ -7,6 +7,7 @@ OnError((err, mode) => (FileAppend("RUNTIME ERROR: " err.Message " (" err.File "
 #Include ..\Lib\Gdip.ahk
 #Include ..\Lib\OBS_Network.ahk
 #Include ..\Lib\GUI_Config.ahk
+#Include ..\Lib\HudRenderer.ahk
 #Include ..\Lib\HostBridge.ahk
 #Include ..\Lib\WebRemoteUI.ahk
 
@@ -69,11 +70,12 @@ items := [
     Map("sourceName", "Hidden Cam", "inputKind", "dshow_input", "sceneItemEnabled", false),
     Map("sourceName", "Logo", "inputKind", "image_source", "sceneItemEnabled", true),
     Map("sourceName", "Mic", "inputKind", "wasapi_input_capture", "sceneItemEnabled", true),
-    Map("sourceName", "HDMI Slides", "inputKind", "dshow_input", "sceneItemEnabled", true, "sceneItemTransform", Map("width", 1920, "height", 1080))
+    Map("sourceName", "Webcam 1", "inputKind", "dshow_input", "sceneItemEnabled", true, "sceneItemTransform", Map("width", 1920, "height", 1080))
 ]
 sel := SelectFreezeTargetFromSceneItems(items, "Main")
 AssertTrue(IsObject(sel) && IsObject(sel.target), "Selector finds active video target")
-AssertTrue(sel.target.name = "HDMI Slides" && sel.target.kind = "camera", "Selector skips overlays/hidden/audio and picks underlying dshow source")
+AssertTrue(sel.target.name = "Webcam 1" && sel.target.kind = "camera", "Selector skips overlays/hidden/audio and picks underlying dshow camera source")
+AssertTrue(ClassifyFreezeSourceKind("dshow_input", "HDMI Slides", "Main") = "slides", "#4: HDMI Slides dshow_input classifies as slides (zero false positives)")
 
 collapsedItems := [
     Map("sourceName", "Tiny Source", "inputKind", "monitor_capture", "sceneItemEnabled", true, "sceneItemTransform", Map("width", 0, "height", 1080))
@@ -200,6 +202,58 @@ AssertTrue(stClr.sceneFreezeState = "ok" && stClr.sceneFreezeSource = "", "Notif
 stClr.sceneFreezeState := "disconnected", stClr.sceneFreezeSource := "Cam1"
 StopSceneFreezeMonitor(stClr, cfgSl)
 AssertTrue(stClr.sceneFreezeState = "ok" && stClr.sceneFreezeSource = "", "StopSceneFreezeMonitor resets stale freeze alert state (P1-06)")
+
+; 9. #4: HDMI capture-card dshow_input keywords & pipe-delimited FreezeStaticAllowedSources (with commas) classify as slides & never false-positive
+AssertTrue(ClassifyFreezeSourceKind("dshow_input", "Elgato CamLink HDMI", "Stage Deck") = "slides", "#4: dshow_input with capture/HDMI keywords classifies as slides")
+cfgStatic := { FreezeMonitorEnabled: true, FreezeMonitorMode: "Auto", FreezeCameraThresholdSec: 5, FreezeSlidesThresholdMs: 2500, FreezeStaticAllowedSources: "Main Stage, Slides Card|Keynote Cam" }
+AssertTrue(IsFreezeSourceStaticAllowed(cfgStatic, "main stage, slides card"), "#4: FreezeStaticAllowedSources matches pipe-delimited names containing commas case-insensitively")
+AssertTrue(ClassifyFreezeSourceKind("dshow_input", "Main Stage, Slides Card", "Main", cfgStatic) = "slides", "#4: dshow_input in FreezeStaticAllowedSources classifies as slides")
+
+stHdmi := MakeMockState()
+lumaStatic := MakeSampleLuma(7)
+EvaluateSceneFreezeSample(cfgStatic, stHdmi, { sourceName: "HDMI Slides Card", sourceKind: "slides", obsOk: true, obsLuma: lumaStatic }, 1000)
+EvaluateSceneFreezeSample(cfgStatic, stHdmi, { sourceName: "HDMI Slides Card", sourceKind: "slides", obsOk: true, obsLuma: lumaStatic }, 30000)
+AssertTrue(stHdmi.sceneFreezeState = "ok", "#4: Static HDMI capture-card slides never trip camera_frozen after 29s")
+EvaluateSceneFreezeSample(cfgStatic, stHdmi, { sourceName: "HDMI Slides Card", sourceKind: "slides", obsOk: true, deviceActive: false }, 31000)
+AssertTrue(stHdmi.sceneFreezeState = "disconnected" && stHdmi.sceneFreezeReason = "device_inactive", "#4: Unplugged HDMI capture-card still fires Tier 1 device_inactive")
+
+; 10. #4: ffmpeg_source / vlc_source (media) is Tier 1 health-only and never trips camera_frozen
+stMedia := MakeMockState()
+lumaMedia := MakeSampleLuma(12)
+EvaluateSceneFreezeSample(cfgStatic, stMedia, { sourceName: "PromoLoop", sourceKind: "media", obsOk: true, obsLuma: lumaMedia }, 1000)
+EvaluateSceneFreezeSample(cfgStatic, stMedia, { sourceName: "PromoLoop", sourceKind: "media", obsOk: true, obsLuma: lumaMedia }, 25000)
+AssertTrue(stMedia.sceneFreezeState = "ok", "#4: Paused/static media source never triggers camera_frozen")
+EvaluateSceneFreezeSample(cfgStatic, stMedia, { sourceName: "PromoLoop", sourceKind: "media", obsOk: true, mediaStoppedUnexpected: true }, 26000)
+AssertTrue(stMedia.sceneFreezeState = "disconnected" && stMedia.sceneFreezeReason = "media_error", "#4: Media source error still fires Tier 1 media_error")
+
+; 11. F-16: Intra-scene source switch immediately clears stale freeze alert
+stSwap := MakeMockState()
+lumaCam := MakeSampleLuma(21)
+EvaluateSceneFreezeSample(cfgStatic, stSwap, { sourceName: "CamA", sourceKind: "camera", obsOk: true, obsLuma: lumaCam }, 1000)
+EvaluateSceneFreezeSample(cfgStatic, stSwap, { sourceName: "CamA", sourceKind: "camera", obsOk: true, obsLuma: lumaCam }, 8000)
+AssertTrue(stSwap.sceneFreezeState = "frozen", "Precondition: CamA trips frozen before intra-scene swap")
+EvaluateSceneFreezeSample(cfgStatic, stSwap, { sourceName: "CamB", sourceKind: "camera", obsOk: true, obsLuma: lumaCam }, 9000)
+AssertTrue(stSwap.sceneFreezeState = "ok" && stSwap.sceneFreezeSource = "", "F-16: Intra-scene source switch clears stale freeze alert")
+
+; 12. #4: _FinalizeFreezePollIfReady never runs desktop correlation for window_capture; #6: banner + stale HWND recovery with all HUDs closed
+cfgWinCap := { FreezeMonitorEnabled: true, FreezeMonitorMode: "Auto", FreezeCameraThresholdSec: 5, FreezeSlidesThresholdMs: 2500, FreezeStaticAllowedSources: "" }
+stWinCap := MakeMockState()
+stWinCap.ShowIndicator := false
+stWinCap.ShowExtraHuds := false
+stWinCap.SceneGui := ""
+fstWin := EnsureFreezeState(stWinCap)
+fstWin.pollInFlight := true
+_FinalizeFreezePollIfReady(cfgWinCap, stWinCap, fstWin, { pending: 0, shotOk: true, imageData: "", deviceActive: true, mediaStoppedUnexpected: false, bestTarget: { name: "PPTWindow", kind: "slides", inputKind: "window_capture", collapsed: false } })
+AssertTrue(fstWin.localChangeStreak = 0 && fstWin.prevLocalLuma = "", "#4: window_capture never triggers CaptureLocalDesktopLuma")
+
+stBanner := MakeMockState()
+fstB := EnsureFreezeState(stBanner)
+AssertTrue(ShowSceneFreezeBanner(cfgWinCap, stBanner, "frozen", "CamA", "camera_frozen") && IsObject(fstB.activeGui), "#6: ShowSceneFreezeBanner renders even with all HUDs closed")
+oldHwnd := fstB.activeGui.Hwnd
+fstB.activeGui.Destroy()
+AssertTrue(!WinExist("ahk_id " oldHwnd), "Precondition: Destroyed freeze banner HWND no longer exists")
+AssertTrue(ShowSceneFreezeBanner(cfgWinCap, stBanner, "frozen", "CamA", "camera_frozen") && IsObject(fstB.activeGui) && fstB.activeGui.Hwnd != oldHwnd, "#6: ShowSceneFreezeBanner rebuilds if HWND was destroyed externally")
+HideSceneFreezeBanner(stBanner)
 
 Gdip.Shutdown()
 FileAppend("SUMMARY: PASS=" pass " FAIL=" fail "`n", "*")

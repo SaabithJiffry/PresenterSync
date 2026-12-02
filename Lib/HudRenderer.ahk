@@ -1284,6 +1284,59 @@ ShowStageNudgeBanner(message, accentHex := "F59E0B", durationMs := 4500, sender 
     return _RenderStageNudgeBannerNow(msgText, accClean, durationMs, senderTxt, prio)
 }
 
+GetActiveMonitorWorkArea(state := "") {
+    monCount := 1
+    try monCount := MonitorGetCount()
+    primMon := 1
+    try primMon := MonitorGetPrimary()
+
+    _findMonitorForPoint(px, py) {
+        Loop monCount {
+            mL := 0, mT := 0, mR := 0, mB := 0
+            try MonitorGet(A_Index, &mL, &mT, &mR, &mB)
+            if (px >= mL && px < mR && py >= mT && py < mB)
+                return A_Index
+        }
+        return 0
+    }
+
+    chosenMon := 0
+    try {
+        fgHwnd := WinExist("A")
+        if (fgHwnd) {
+            fx := 0, fy := 0, fw := 0, fh := 0
+            WinGetPos(&fx, &fy, &fw, &fh, "ahk_id " fgHwnd)
+            if (fw > 0 && fh > 0)
+                chosenMon := _findMonitorForPoint(fx + (fw // 2), fy + (fh // 2))
+        }
+    }
+    if (!chosenMon) {
+        try {
+            pt := Buffer(8, 0)
+            if (DllCall("GetCursorPos", "Ptr", pt)) {
+                cx := NumGet(pt, 0, "Int")
+                cy := NumGet(pt, 4, "Int")
+                chosenMon := _findMonitorForPoint(cx, cy)
+            }
+        }
+    }
+    if (!chosenMon && IsObject(state)) {
+        try {
+            if (state.HasOwnProp("MainGui") && IsObject(state.MainGui) && WinExist("ahk_id " state.MainGui.Hwnd)) {
+                hx := 0, hy := 0, hw := 0, hh := 0
+                state.MainGui.GetPos(&hx, &hy, &hw, &hh)
+                chosenMon := _findMonitorForPoint(hx + (hw // 2), hy + (hh // 2))
+            }
+        }
+    }
+    if (!chosenMon)
+        chosenMon := primMon
+
+    wL := 0, wT := 0, wR := A_ScreenWidth, wB := A_ScreenHeight
+    try MonitorGetWorkArea(chosenMon, &wL, &wT, &wR, &wB)
+    return { left: wL, top: wT, right: wR, bottom: wB, monIndex: chosenMon }
+}
+
 _RenderStageNudgeBannerNow(msgText, accentHex := "F59E0B", durationMs := 4500, senderTxt := "", prio := 0) {
     global g_StageNudgeGui, g_StageNudgeHideFn, g_StageNudgeActivePriority, g_StageNudgeActiveMsg
     fullText := (senderTxt != "") ? (senderTxt ": " msgText) : msgText
@@ -1292,7 +1345,7 @@ _RenderStageNudgeBannerNow(msgText, accentHex := "F59E0B", durationMs := 4500, s
 
     nGui := ""
     try {
-        nGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x20", "PresenterSyncStageBanner")
+        nGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x20 +E0x08000000", "PresenterSyncStageBanner")
         ApplyWindowCaptureAffinity(nGui.Hwnd, true)
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
         bgHex := isDark ? "1E293B" : "FFFFFF"
@@ -1307,9 +1360,9 @@ _RenderStageNudgeBannerNow(msgText, accentHex := "F59E0B", durationMs := 4500, s
         nGui.Add("Text", "xm y+2 w440 c" fgHex, fullText)
         nGui.Show("AutoSize NoActivate Hide")
         nGui.GetPos(,, &gw, &gh)
-        MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
-        xPos := mL + Round(((mR - mL) - gw) / 2)
-        yPos := mT + 22
+        wa := GetActiveMonitorWorkArea()
+        xPos := wa.left + Round(((wa.right - wa.left) - gw) / 2)
+        yPos := wa.top + 22
         nGui.Show("x" xPos " y" yPos " NoActivate")
         WinSetAlwaysOnTop(1, "ahk_id " nGui.Hwnd)
         g_StageNudgeGui := nGui
@@ -1951,26 +2004,117 @@ EvaluateLowDiskWatchdog(cfg, state, freeMb, nowTick := "") {
     return newLevel
 }
 
-EvaluateDeadMicWatchdog(cfg, state, peak, isPresenting, nowTick := "") {
+DbfsToLinearPeak(dbfs := -65) {
+    db := IsNumber(dbfs) ? Float(dbfs) : -65.0
+    if (db <= -100.0)
+        return 0.0
+    return 10.0 ** (db / 20.0)
+}
+
+GetDeadMicThresholdMs(cfg := "") {
+    sec := (IsObject(cfg) && cfg.HasOwnProp("DeadMicThresholdSec") && IsInteger(cfg.DeadMicThresholdSec))
+        ? Integer(cfg.DeadMicThresholdSec) : 35
+    return Max(15, Min(120, sec)) * 1000
+}
+
+GetDeadMicFloorLinear(cfg := "") {
+    db := (IsObject(cfg) && cfg.HasOwnProp("DeadMicFloorDbfs") && IsNumber(cfg.DeadMicFloorDbfs))
+        ? Max(-80.0, Min(-40.0, Float(cfg.DeadMicFloorDbfs))) : -65.0
+    return DbfsToLinearPeak(db)
+}
+
+DismissMicNoSignalBanner(state := "", *) {
+    if (!IsObject(state))
+        return
+    if (state.HasOwnProp("_deadMicBannerGui") && IsObject(state._deadMicBannerGui)) {
+        try state._deadMicBannerGui.Destroy()
+        state._deadMicBannerGui := ""
+    }
+}
+
+ShowMicNoSignalBanner(cfg, state) {
+    if (!IsObject(state))
+        return false
+    if (state.HasOwnProp("_deadMicBannerGui") && IsObject(state._deadMicBannerGui)) {
+        try {
+            if (WinExist("ahk_id " state._deadMicBannerGui.Hwnd))
+                return true
+        }
+        DismissMicNoSignalBanner(state)
+    }
+    bGui := ""
+    try {
+        bGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PresenterSyncMicNoSignalBanner")
+        if (IsSet(ApplyWindowCaptureAffinity))
+            ApplyWindowCaptureAffinity(bGui.Hwnd, true)
+        isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
+        bGui.BackColor := isDark ? "1E293B" : "FFFFFF"
+        fgHex := isDark ? "F8FAFC" : "0F172A"
+        bGui.MarginX := 14
+        bGui.MarginY := 10
+        bGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
+        bGui.Add("Text", "xm y8 cEF4444", "NO MIC AUDIO SIGNAL")
+        bGui.SetFont("s10 w600", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
+        bGui.Add("Text", "xm y+2 w430 c" fgHex, "Mic is unmuted but no audio signal detected — check mic connection or transmitter power")
+        btnMute := bGui.Add("Button", "xm y+8 w110 h26", "Mute Mic")
+        btnMute.OnEvent("Click", (*) => (
+            state._deadMicDismissedEpisode := true,
+            IsSet(ExecuteHostRemoteSetMute) ? ExecuteHostRemoteSetMute(cfg, state, true) : false,
+            DismissMicNoSignalBanner(state)
+        ))
+        btnDismiss := bGui.Add("Button", "x+8 yp w96 h26", "Dismiss")
+        btnDismiss.OnEvent("Click", (*) => (
+            state._deadMicDismissedEpisode := true,
+            DismissMicNoSignalBanner(state)
+        ))
+        bGui.Show("AutoSize NoActivate Hide")
+        bGui.GetPos(, , &gw, &gh)
+        wa := GetActiveMonitorWorkArea(state)
+        xPos := wa.left + Round(((wa.right - wa.left) - gw) / 2)
+        yPos := wa.top + 148
+        bGui.Show("x" xPos " y" yPos " NoActivate")
+        WinSetAlwaysOnTop(1, "ahk_id " bGui.Hwnd)
+        state._deadMicBannerGui := bGui
+        return true
+    } catch {
+        if (IsObject(bGui))
+            try bGui.Destroy()
+        return false
+    }
+}
+
+EvaluateDeadMicWatchdog(cfg, state, peak, isArmed, nowTick := "") {
     if (!IsObject(cfg) || !IsObject(state))
         return false
     if (nowTick = "")
         nowTick := A_TickCount
     if (!state.HasOwnProp("deadMicWarn"))
         state.deadMicWarn := false
+    if (!state.HasOwnProp("micNoSignalState"))
+        state.micNoSignalState := "ok"
+    if (!state.HasOwnProp("micNoSignalSinceMs"))
+        state.micNoSignalSinceMs := 0
     if (!state.HasOwnProp("_deadMicSinceTick"))
         state._deadMicSinceTick := 0
     if (!state.HasOwnProp("_lastDeadMicWarnTick"))
         state._lastDeadMicWarnTick := 0
+    if (!state.HasOwnProp("_deadMicDismissedEpisode"))
+        state._deadMicDismissedEpisode := false
 
     enabled := (!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
     appMuted := (state.HasOwnProp("isMuted") && state.isMuted)
-    silent := (IsNumber(peak) && Float(peak) < 0.005)
+    isStandby := (state.HasOwnProp("isStandby") && state.isStandby)
+    floorLin := GetDeadMicFloorLinear(cfg)
+    silent := (IsNumber(peak) && Float(peak) < floorLin)
     wasWarn := !!state.deadMicWarn
 
-    if (!enabled || appMuted || !isPresenting || !silent) {
+    if (!enabled || appMuted || isStandby || !isArmed || !silent) {
         state._deadMicSinceTick := 0
+        state._deadMicDismissedEpisode := false
         state.deadMicWarn := false
+        state.micNoSignalState := "ok"
+        state.micNoSignalSinceMs := 0
+        DismissMicNoSignalBanner(state)
         if (wasWarn) {
             _NotifyHostTelemetryChanged(cfg, state)
             if (cfg.HasOwnProp("HudVisibilityMode") && (cfg.HudVisibilityMode = "MutedOrAlert" || cfg.HudVisibilityMode = "CornerTallyDot") && IsSet(UpdateHudVisibility))
@@ -1981,22 +2125,24 @@ EvaluateDeadMicWatchdog(cfg, state, peak, isPresenting, nowTick := "") {
 
     if (state._deadMicSinceTick = 0)
         state._deadMicSinceTick := nowTick
-    if ((nowTick - state._deadMicSinceTick) < 45000)
+    if ((nowTick - state._deadMicSinceTick) < GetDeadMicThresholdMs(cfg))
         return false
 
     state.deadMicWarn := true
-    nudgeFired := false
-    if (state._lastDeadMicWarnTick = 0 || (nowTick - state._lastDeadMicWarnTick) >= 180000) {
+    state.micNoSignalState := "no_signal"
+    state.micNoSignalSinceMs := state._deadMicSinceTick
+    if (!wasWarn) {
         state._lastDeadMicWarnTick := nowTick
-        nudgeFired := true
-        _EmitWatchdogAlert(cfg, state, "Audio", "DeadMicWatchdog", "LIVE mic 0% audio detected for >=45s",
-            "Dead-Mic Watchdog Alert",
-            "Mic is LIVE but 0% audio detected for 45s — check hardware switch or input", "EF4444", 6000, "Mic Guard")
-    }
-    if (!wasWarn || nudgeFired)
+        if (IsSet(DiagnosticLogger))
+            try DiagnosticLogger.RecordBreadcrumb("Audio", "DeadMicWatchdog", "LIVE mic below floor for >=" (GetDeadMicThresholdMs(cfg) // 1000) "s")
+        if (IsSet(SessionTimeline) && (cfg is Config))
+            try SessionTimeline.Record("Alert", "No mic audio signal while unmuted", state)
+        if ((!IsSet(g_IsTestMode) || !g_IsTestMode) && !state._deadMicDismissedEpisode)
+            ShowMicNoSignalBanner(cfg, state)
         _NotifyHostTelemetryChanged(cfg, state)
-    if (!wasWarn && cfg.HasOwnProp("HudVisibilityMode") && (cfg.HudVisibilityMode = "MutedOrAlert" || cfg.HudVisibilityMode = "CornerTallyDot") && IsSet(UpdateHudVisibility))
-        try UpdateHudVisibility(cfg, state)
+        if (cfg.HasOwnProp("HudVisibilityMode") && (cfg.HudVisibilityMode = "MutedOrAlert" || cfg.HudVisibilityMode = "CornerTallyDot") && IsSet(UpdateHudVisibility))
+            try UpdateHudVisibility(cfg, state)
+    }
     return true
 }
 
@@ -2013,6 +2159,7 @@ SafetyWatchdogTick(cfg, state) {
             _NotifyHostTelemetryChanged(cfg, state)
     }
     obsConn := (state.HasOwnProp("obsConnected") && state.obsConnected)
+    zoomConn := (state.HasOwnProp("zoomConnected") && state.zoomConnected)
 
     if (obsConn)
         EvaluateForgottenRecordWatchdog(cfg, state, isSlideshow, nowTick)
@@ -2042,15 +2189,23 @@ SafetyWatchdogTick(cfg, state) {
             EvaluateLowDiskWatchdog(cfg, state, -1, nowTick)
     }
 
-    isPresenting := isSlideshow
-        || (state.HasOwnProp("recState") && state.recState == 1)
-        || (state.HasOwnProp("streamState") && (state.streamState == 1 || state.streamState == 2))
-        || (state.HasOwnProp("zoomConnected") && state.zoomConnected)
+    wasapiAvail := (IsSet(AudioMeter) && AudioMeter.HasMethod("GetPeak")) ? (AudioMeter.GetPeak() >= 0.0) : false
+    isArmed := (obsConn || zoomConn || wasapiAvail)
+    isMutedNow := (state.HasOwnProp("isMuted") && state.isMuted)
+    isStandbyNow := (state.HasOwnProp("isStandby") && state.isStandby)
     if ((!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
-        && (!state.HasOwnProp("isMuted") || !state.isMuted) && isPresenting) {
-        livePeak := IsSet(AudioMeter) ? AudioMeter.GetPeak() : 0.0
-        curPeak := state.HasOwnProp("voicePeak") ? Float(state.voicePeak) : 0.0
-        EvaluateDeadMicWatchdog(cfg, state, Max(livePeak, curPeak), true, nowTick)
+        && !isMutedNow && !isStandbyNow && isArmed) {
+        obsFresh := obsConn && state.HasOwnProp("obsMicPeakTick") && state.obsMicPeakTick > 0
+            && (nowTick - state.obsMicPeakTick) <= 2000
+            && state.HasOwnProp("obsMicPeak") && IsNumber(state.obsMicPeak) && Float(state.obsMicPeak) >= 0.0
+        if (obsFresh) {
+            effPeak := Float(state.obsMicPeak)
+        } else {
+            livePeak := IsSet(AudioMeter) ? AudioMeter.GetPeak() : 0.0
+            curPeak := state.HasOwnProp("voicePeak") ? Float(state.voicePeak) : 0.0
+            effPeak := Max(livePeak, curPeak)
+        }
+        EvaluateDeadMicWatchdog(cfg, state, effPeak, true, nowTick)
     } else {
         EvaluateDeadMicWatchdog(cfg, state, 0.0, false, nowTick)
     }
@@ -2075,7 +2230,11 @@ UpdateSafetyWatchdogTimer(cfg, state) {
     state._forgotRecSinceTick := 0
     state._streamDropSinceTick := 0
     state._deadMicSinceTick := 0
+    state._deadMicDismissedEpisode := false
     state.deadMicWarn := false
+    state.micNoSignalState := "ok"
+    state.micNoSignalSinceMs := 0
+    DismissMicNoSignalBanner(state)
     if (wasDeadMic) {
         _NotifyHostTelemetryChanged(cfg, state)
         if (IsObject(cfg) && cfg.HasOwnProp("HudVisibilityMode") && (cfg.HudVisibilityMode = "MutedOrAlert" || cfg.HudVisibilityMode = "CornerTallyDot") && IsSet(UpdateHudVisibility))

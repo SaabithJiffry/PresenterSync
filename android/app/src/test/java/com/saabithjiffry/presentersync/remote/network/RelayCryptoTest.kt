@@ -48,4 +48,23 @@ class RelayCryptoTest {
 
         assertNull(RelayCrypto.parseRelayPacket("""{"event":"open"}"""))
     }
+
+    @Test
+    fun parsesMicNoSignalStateAndBackwardCompatibleDefault() {
+        val code = "XY99ZZ11"
+        val jsonExplicit = """{"v":2,"src":"host","cmd":"state","data":"0","seq":1,"ts":1700000000,"isMuted":false,"deadMicWarn":true,"micNoSignalState":"no_signal","micNoSignalSinceMs":12345}"""
+        val envExplicit = RelayCrypto.encryptRelayPayload(jsonExplicit, code, "")
+        val parsedExplicit = RelayCrypto.parseRelayEnvelope("""{"id":"1","event":"message","message":"$envExplicit"}""", code, "")
+        assertNotNull(parsedExplicit)
+        assertTrue(parsedExplicit!!.ok)
+        assertEquals("no_signal", parsedExplicit.telemetry?.micNoSignalState)
+        assertEquals(12345L, parsedExplicit.telemetry?.micNoSignalSinceMs)
+
+        val jsonLegacy = """{"v":2,"src":"host","cmd":"state","data":"0","seq":2,"ts":1700000001,"isMuted":false,"deadMicWarn":true,"recState":0}"""
+        val envLegacy = RelayCrypto.encryptRelayPayload(jsonLegacy, code, "")
+        val parsedLegacy = RelayCrypto.parseRelayEnvelope("""{"id":"2","event":"message","message":"$envLegacy"}""", code, "")
+        assertNotNull(parsedLegacy)
+        assertTrue(parsedLegacy!!.ok)
+        assertEquals("no_signal", parsedLegacy.telemetry?.micNoSignalState)
+    }
 }

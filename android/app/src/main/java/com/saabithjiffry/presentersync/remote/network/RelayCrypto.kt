@@ -33,6 +33,8 @@ data class RelayTelemetryState(
     val lowDiskWarnLevel: Int = 0,
     val lowDiskMb: Int = -1,
     val deadMicWarn: Boolean = false,
+    val micNoSignalState: String = "ok",
+    val micNoSignalSinceMs: Long = 0L,
     val slideIndex: Int = 0,
     val slideTotal: Int = 0,
     val slideTitle: String = "",
@@ -427,7 +429,7 @@ object RelayCrypto {
                 obj.has("voiceWhileMuted") || obj.has("scenes") || obj.has("activeScene") ||
                 obj.has("isStandby") || obj.has("recState") ||
                 obj.has("osMicMutedDrift") || obj.has("slideIndex") || obj.has("sceneFreezeState") ||
-                obj.has("appVersion")
+                obj.has("micNoSignalState") || obj.has("appVersion")
             val telemetry = if (hasTelemetry) {
                 val scenesList = mutableListOf<String>()
                 val arr: JSONArray? = obj.optJSONArray("scenes")
@@ -450,6 +452,10 @@ object RelayCrypto {
                     lowDiskWarnLevel = obj.optInt("lowDiskWarnLevel", 0),
                     lowDiskMb = obj.optInt("lowDiskMb", -1),
                     deadMicWarn = obj.optBoolean("deadMicWarn", false),
+                    micNoSignalState = obj.optString("micNoSignalState", "").ifBlank {
+                        if (obj.optBoolean("deadMicWarn", false)) "no_signal" else "ok"
+                    },
+                    micNoSignalSinceMs = obj.optLong("micNoSignalSinceMs", 0L).coerceAtLeast(0L),
                     slideIndex = obj.optInt("slideIndex", 0).coerceAtLeast(0),
                     slideTotal = obj.optInt("slideTotal", 0).coerceAtLeast(0),
                     slideTitle = obj.optString("slideTitle", ""),

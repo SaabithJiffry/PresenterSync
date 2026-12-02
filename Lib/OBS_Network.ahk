@@ -1318,6 +1318,8 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
     lowDiskLvl := (IsObject(state) && state.HasOwnProp("lowDiskWarnLevel") && IsInteger(state.lowDiskWarnLevel)) ? Integer(state.lowDiskWarnLevel) : 0
     lowDiskMb := (IsObject(state) && state.HasOwnProp("lowDiskMb") && IsInteger(state.lowDiskMb)) ? Integer(state.lowDiskMb) : -1
     deadMic := (IsObject(state) && state.HasOwnProp("deadMicWarn") && state.deadMicWarn) ? true : false
+    micNoSigSt := (IsObject(state) && state.HasOwnProp("micNoSignalState") && state.micNoSignalState != "") ? String(state.micNoSignalState) : (deadMic ? "no_signal" : "ok")
+    micNoSigSince := (IsObject(state) && state.HasOwnProp("micNoSignalSinceMs") && IsInteger(state.micNoSignalSinceMs)) ? Max(0, Integer(state.micNoSignalSinceMs)) : 0
     sIdx := (IsObject(state) && state.HasOwnProp("slideIndex") && IsInteger(state.slideIndex)) ? Max(0, Integer(state.slideIndex)) : 0
     sTot := (IsObject(state) && state.HasOwnProp("slideTotal") && IsInteger(state.slideTotal)) ? Max(0, Integer(state.slideTotal)) : 0
     sTitle := (IsObject(state) && state.HasOwnProp("slideTitle")) ? SubStr(Trim(String(state.slideTitle)), 1, 120) : ""
@@ -1360,6 +1362,8 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
             . ',"lowDiskWarnLevel":' lowDiskLvl
             . ',"lowDiskMb":' lowDiskMb
             . ',"deadMicWarn":' (deadMic ? "true" : "false")
+            . ',"micNoSignalState":"' EscapeJsonStr(micNoSigSt) '"'
+            . ',"micNoSignalSinceMs":' micNoSigSince
             . ',"slideIndex":' sIdx
             . ',"slideTotal":' sTot
             . ',"slideTitle":"' EscapeJsonStr(titleStr) '"'
@@ -1449,7 +1453,7 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             }
         }
 
-        hasTelemetry := (InStr(plain, '"recSeconds"') || InStr(plain, '"streamDropWarn"') || InStr(plain, '"voiceWhileMuted"') || InStr(plain, '"scenes"') || InStr(plain, '"activeScene"') || InStr(plain, '"osMicMutedDrift"') || InStr(plain, '"slideIndex"') || InStr(plain, '"unreadChatCount"') || InStr(plain, '"recSourceTag"') || InStr(plain, '"sceneFreezeState"'))
+        hasTelemetry := (InStr(plain, '"recSeconds"') || InStr(plain, '"streamDropWarn"') || InStr(plain, '"voiceWhileMuted"') || InStr(plain, '"scenes"') || InStr(plain, '"activeScene"') || InStr(plain, '"osMicMutedDrift"') || InStr(plain, '"slideIndex"') || InStr(plain, '"unreadChatCount"') || InStr(plain, '"recSourceTag"') || InStr(plain, '"sceneFreezeState"') || InStr(plain, '"micNoSignalState"'))
         hasMutedField := (InStr(plain, '"isMuted"') != 0)
         return {
             ok: true,
@@ -1481,6 +1485,8 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             lowDiskWarnLevel: _RelayJsonExtractInt(plain, "lowDiskWarnLevel", 0),
             lowDiskMb: _RelayJsonExtractInt(plain, "lowDiskMb", -1),
             deadMicWarn: _RelayJsonExtractBool(plain, "deadMicWarn", false),
+            micNoSignalState: ((_mnss := _RelayJsonExtractStr(plain, "micNoSignalState")) != "" ? _mnss : (_RelayJsonExtractBool(plain, "deadMicWarn", false) ? "no_signal" : "ok")),
+            micNoSignalSinceMs: Max(0, _RelayJsonExtractInt(plain, "micNoSignalSinceMs", 0)),
             slideIndex: Max(0, _RelayJsonExtractInt(plain, "slideIndex", 0)),
             slideTotal: Max(0, _RelayJsonExtractInt(plain, "slideTotal", 0)),
             slideTitle: _RelayJsonExtractStr(plain, "slideTitle"),
@@ -2576,6 +2582,9 @@ HandleObsClose(cfg, state, ws, status, reason) {
     }
 
     state.obsConnected := false
+    state.obsMicPeak := -1.0
+    state.obsMicPeakTick := 0
+    state._lastObsMeterParseTick := 0
     state.recordDirectory := ""
     state.streamDropWarn := false
     if (state.HasOwnProp("obsRecState") && state.obsRecState == 1) {
@@ -2695,10 +2704,130 @@ PollStreamStatus(cfg, state) {
     SendObsRequest(state.obsWs, "GetStreamStatus", "PollStreamStatus")
 }
 
+GetObsEventSubscriptions(cfg := "") {
+    watch := (!IsObject(cfg) || !cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
+    return watch ? (2047 | 65536) : 2047
+}
+
+UpdateObsEventSubscriptions(cfg, state) {
+    if (!IsObject(state) || !state.HasOwnProp("obsConnected") || !state.obsConnected)
+        return false
+    if (!state.HasOwnProp("obsWs") || !IsObject(state.obsWs))
+        return false
+    subs := GetObsEventSubscriptions(cfg)
+    return TrySendWsText(state.obsWs, '{"op":3,"d":{"eventSubscriptions":' subs '}}')
+}
+
+ParseObsInputVolumeMeterPeak(rawJson, targetMicName) {
+    mic := Trim(String(targetMicName))
+    if (mic = "" || !InStr(rawJson, '"InputVolumeMeters"'))
+        return -1.0
+    needle := '"' EscapeJsonStr(mic) '"'
+    if (!InStr(rawJson, needle))
+        return -1.0
+    safeNeedle := StrReplace(needle, "\E", "\E\\E\Q")
+    namePos := RegExMatch(rawJson, '"inputName"\s*:\s*\Q' safeNeedle '\E')
+    if (!namePos)
+        return -1.0
+
+    ; Locate enclosing {...} object around this input so field order (inputLevelsMul before/after inputName) never matters
+    rawLen := StrLen(rawJson)
+    objStart := 0
+    depth := 0
+    i := namePos
+    while (i >= 1) {
+        ch := SubStr(rawJson, i, 1)
+        if (ch = "}")
+            depth += 1
+        else if (ch = "{") {
+            if (depth = 0) {
+                objStart := i
+                break
+            }
+            depth -= 1
+        }
+        i -= 1
+    }
+    if (!objStart)
+        return -1.0
+    objEnd := 0
+    depth := 0
+    i := objStart
+    while (i <= rawLen) {
+        ch := SubStr(rawJson, i, 1)
+        if (ch = "{")
+            depth += 1
+        else if (ch = "}") {
+            depth -= 1
+            if (depth = 0) {
+                objEnd := i
+                break
+            }
+        }
+        i += 1
+    }
+    if (!objEnd || objEnd <= objStart)
+        return -1.0
+
+    objSlice := SubStr(rawJson, objStart, objEnd - objStart + 1)
+    if (!RegExMatch(objSlice, '"inputLevelsMul"\s*:\s*\[', &mHdr))
+        return -1.0
+    startIdx := mHdr.Pos + mHdr.Len
+    depth := 1
+    pos := startIdx
+    sliceLen := StrLen(objSlice)
+    while (pos <= sliceLen && depth > 0) {
+        ch := SubStr(objSlice, pos, 1)
+        if (ch = "[")
+            depth += 1
+        else if (ch = "]")
+            depth -= 1
+        pos += 1
+    }
+    if (depth != 0)
+        return -1.0
+    inner := Trim(SubStr(objSlice, startIdx, Max(0, (pos - 1) - startIdx)))
+    if (inner = "")
+        return 0.0
+
+    maxPeak := 0.0
+    foundChannel := false
+    chPos := 1
+    while (RegExMatch(inner, "\[(.*?)\]", &mCh, chPos)) {
+        chPos := mCh.Pos + mCh.Len
+        foundChannel := true
+        vals := StrSplit(mCh[1], ",")
+        ; OBS InputVolumeMeters channel tuple is [magnitude, postFaderPeak, inputPeak] -> index 2 in 1-based AHK (inputLevelsMul[ch][1])
+        rawVal := (vals.Length >= 2) ? Trim(vals[2]) : (vals.Length >= 1 ? Trim(vals[1]) : "")
+        if (rawVal != "" && IsNumber(rawVal)) {
+            pk := Float(rawVal)
+            if (pk > maxPeak)
+                maxPeak := pk
+        }
+    }
+    return foundChannel ? maxPeak : 0.0
+}
+
 HandleObsMessage(cfg, state, ws, rawMsg) {
     if (IsObject(ws) && IsObject(state.obsWs) && ws != state.obsWs)
         return
     msg := (Type(rawMsg) == "Buffer") ? StrGet(rawMsg, "UTF-8") : String(rawMsg)
+
+    ; High-frequency (20Hz) OBS InputVolumeMeters fast-path: short-circuit BEFORE any logging or generic parsing
+    if (InStr(msg, '"InputVolumeMeters"')) {
+        if (IsObject(cfg) && (!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog) && IsObject(state)) {
+            nowMs := A_TickCount
+            if (!state.HasOwnProp("_lastObsMeterParseTick") || (nowMs - state._lastObsMeterParseTick) >= 250) {
+                state._lastObsMeterParseTick := nowMs
+                pk := ParseObsInputVolumeMeterPeak(msg, cfg.targetMicName)
+                if (pk >= 0.0) {
+                    state.obsMicPeak := pk
+                    state.obsMicPeakTick := nowMs
+                }
+            }
+        }
+        return
+    }
 
     if (!RegExMatch(msg, '"op"\s*:\s*(\d+)', &matchOp))
         return
@@ -2715,8 +2844,8 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
             authString := ',"authentication":"' authResponse '"'
         }
 
-        ; 2047 = EventSubscription::All (all standard low-volume events; excludes 20Hz InputVolumeMeters)
-        identifyJson := '{"op":1,"d":{"rpcVersion":1,"eventSubscriptions":2047' authString '}}'
+        subs := GetObsEventSubscriptions(cfg)
+        identifyJson := '{"op":1,"d":{"rpcVersion":1,"eventSubscriptions":' subs authString '}}'
         TrySendWsText(ws, identifyJson)
     }
     else if (opCode == 2) {

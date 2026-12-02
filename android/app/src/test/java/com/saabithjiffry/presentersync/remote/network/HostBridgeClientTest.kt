@@ -212,6 +212,9 @@ class HostBridgeClientTest {
                         .put("recSeconds", 95)
                         .put("streamDropWarn", true)
                         .put("voiceWhileMuted", true)
+                        .put("deadMicWarn", true)
+                        .put("micNoSignalState", "no_signal")
+                        .put("micNoSignalSinceMs", 98765L)
                         .toString()
                 )
             }
@@ -255,6 +258,9 @@ class HostBridgeClientTest {
         assertEquals(95, t.recSeconds)
         assertTrue(t.streamDropWarn)
         assertTrue(t.voiceWhileMuted)
+        assertTrue(t.deadMicWarn)
+        assertEquals("no_signal", t.micNoSignalState)
+        assertEquals(98765L, t.micNoSignalSinceMs)
 
         assertTrue(client.sendPptNext())
         assertTrue(client.sendPptPrev())
