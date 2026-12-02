@@ -703,7 +703,7 @@ private fun FloatingBubbleGesturesCard(
             )
             GenericGestureSlotRow(
                 title = "Scene Double Tap",
-                subtitle = "Quick double tap on the OBS Scene pill",
+                subtitle = "Default: Open Scene Quick Menu (customizable)",
                 currentAction = cfg.sceneDoubleTapAction,
                 options = SceneGestureAction.entries,
                 labelOf = { it.label },

@@ -398,4 +398,43 @@ class HostBridgeClientTest {
         assertEquals(2, observedFallback.count { it.first == "" && !it.second })
         client.close()
     }
+
+    @Test
+    fun parsesCorruptedSceneFreezeStateAndReasonFromTelemetry() {
+        val telemetryLatch = CountDownLatch(1)
+        val received = java.util.concurrent.atomic.AtomicReference<BridgeTelemetryState?>()
+        server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                if (JSONObject(text).optString("type") == "auth") {
+                    webSocket.send("""{"type":"auth_ok","protocolVersion":2,"hostBootId":"b4","stateSeq":1,"hostName":"HALL-PC","role":"Presenter"}""")
+                    webSocket.send("""{"type":"mute_state","stateSeq":2,"isMuted":false,"sceneFreezeState":"corrupted","sceneFreezeSource":"HDMI Capture","sceneFreezeReason":"color_bars_detected","sceneFreezeSinceMs":12345}""")
+                }
+            }
+        }))
+        val client = HostBridgeClient(
+            httpClient = httpClient,
+            wsBaseUrl = "ws://127.0.0.1:${server.port}/ws",
+            sessionToken = "tok-c",
+            sessionCode = "",
+            deviceId = "dev-corrupt",
+            deviceName = "Board",
+            callbacks = object : HostBridgeCallbacks {
+                override fun onBridgeConnected(hostName: String) = Unit
+                override fun onBridgeAuthFailed(reason: String) = Unit
+                override fun onMuteStateChanged(isMuted: Boolean, routingMode: Int, targetMicName: String) = Unit
+                override fun onTelemetryChanged(telemetry: BridgeTelemetryState) {
+                    received.set(telemetry)
+                    telemetryLatch.countDown()
+                }
+                override fun onCloseRemoteSignal() = Unit
+                override fun onBridgeDisconnected(reason: String) = Unit
+            }
+        )
+        client.connect()
+        assertTrue(telemetryLatch.await(3, TimeUnit.SECONDS))
+        assertEquals("corrupted", received.get()?.sceneFreezeState)
+        assertEquals("color_bars_detected", received.get()?.sceneFreezeReason)
+        assertEquals("HDMI Capture", received.get()?.sceneFreezeSource)
+        client.close()
+    }
 }

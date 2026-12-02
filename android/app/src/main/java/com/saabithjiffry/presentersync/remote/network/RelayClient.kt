@@ -12,12 +12,15 @@ import okhttp3.WebSocket
 import okhttp3.WebSocketListener
 import org.json.JSONObject
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
 interface RelaySessionCallbacks {
     fun onRelayConnected()
     fun onFrameReceived() {}
+    fun onHostStateSynced() {}
     fun onRelayAuthFailed()
     fun onRelayMuteState(muted: Boolean)
     fun onRelayDirectorState(
@@ -53,7 +56,14 @@ class RelayClient(
     private val outSeq = AtomicLong(0L)
     private val sessionId = RelayCrypto.generateSessionId()
     private val replayGuard = RelayReplayGuard()
+    private val lastSyncReqMs = AtomicLong(0L)
+    private val consecutivePublishFailures = AtomicInteger(0)
     private var webSocket: WebSocket? = null
+    private val wsHttpClient: OkHttpClient by lazy {
+        httpClient.newBuilder()
+            .pingInterval(25L, TimeUnit.SECONDS)
+            .build()
+    }
 
     fun resolveWsUrl(): String {
         if (topic.isEmpty()) return ""
@@ -75,9 +85,11 @@ class RelayClient(
             return
         }
         replayGuard.reset()
+        lastSyncReqMs.set(0L)
+        consecutivePublishFailures.set(0)
         val wsUrl = resolveWsUrl()
         val req = Request.Builder().url(wsUrl).build()
-        webSocket = httpClient.newWebSocket(req, object : WebSocketListener() {
+        webSocket = wsHttpClient.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 if (closed.get()) return
                 callbacks.onRelayConnected()
@@ -134,15 +146,17 @@ class RelayClient(
             }
             peerLegacy.set(allowLegacyPlaintext && !env.encrypted)
             when (env.cmd) {
-                "state" -> {
+                "state", "state_snapshot" -> {
                     val muted = env.telemetry?.isMuted
                         ?: (env.data == "1" || env.data.equals("true", ignoreCase = true))
+                    callbacks.onHostStateSynced()
                     callbacks.onRelayMuteState(muted)
                     env.telemetry?.let { dispatchRelayTelemetry(it.copy(isMuted = muted)) }
                 }
                 "dir_state" -> {
                     val tel = env.telemetry ?: RelayCrypto.parseDirStatePayload(env.data)
                     if (tel != null) {
+                        callbacks.onHostStateSynced()
                         if (tel.isMuted != null) {
                             callbacks.onRelayMuteState(tel.isMuted)
                         }
@@ -164,18 +178,26 @@ class RelayClient(
             return
         }
 
-        // ntfy open event JSON
+        // ntfy open event JSON (debounced so connect + open don't double-publish sync_req)
         try {
             val obj = JSONObject(rawMsg)
             if (obj.optString("event") == "open") {
-                sendSyncRequest()
+                sendSyncRequest(force = false)
             }
         } catch (_: Exception) {
         }
     }
 
-    fun sendSyncRequest() {
-        publishPacket("sync_req", "0")
+    fun sendSyncRequest(force: Boolean = true): Boolean {
+        val now = System.currentTimeMillis()
+        if (!force) {
+            val prev = lastSyncReqMs.get()
+            if (prev > 0L && (now - prev) in 0L until 400L) {
+                return true
+            }
+        }
+        lastSyncReqMs.set(now)
+        return publishPacket("sync_req", "0")
     }
 
     fun sendToggleMute(): Boolean {
@@ -245,10 +267,18 @@ class RelayClient(
             .build()
         return try {
             httpClient.newCall(req).enqueue(object : Callback {
-                override fun onFailure(call: Call, e: IOException) {}
+                override fun onFailure(call: Call, e: IOException) {
+                    val fails = consecutivePublishFailures.incrementAndGet()
+                    if (fails >= 3 && !closed.getAndSet(true)) {
+                        runCatching { webSocket?.cancel() }
+                        callbacks.onRelayDisconnected("publish_io_failed:${e.message ?: "io"}")
+                    }
+                }
+
                 override fun onResponse(call: Call, response: Response) {
                     val code = response.code
                     response.close()
+                    consecutivePublishFailures.set(0)
                     if (code == 429) {
                         callbacks.onRelayWarning("http_429", "WAN Relay rate limited (HTTP 429) — slowing updates.")
                     } else if (code == 413) {

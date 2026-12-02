@@ -1337,7 +1337,11 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
     frzSince := (IsObject(state) && state.HasOwnProp("sceneFreezeSinceMs") && IsInteger(state.sceneFreezeSinceMs)) ? Max(0, Integer(state.sceneFreezeSinceMs)) : 0
 
     sceneList := _GetHostSceneListForRelay(state)
-    dataStr := (cmd = "state") ? (isMuted ? "1" : "0") : ""
+    studioAct := (IsObject(state) && state.HasOwnProp("studioModeActive") && state.studioModeActive) ? true : false
+    prevSc := (IsObject(state) && state.HasOwnProp("previewSceneName")) ? String(state.previewSceneName) : ""
+    strmSt := (IsObject(state) && state.HasOwnProp("streamState") && IsInteger(state.streamState)) ? Integer(state.streamState) : 0
+    vcamAct := (IsObject(state) && state.HasOwnProp("vcamActive") && state.vcamActive) ? true : false
+    dataStr := (cmd = "state" || cmd = "state_snapshot") ? (isMuted ? "1" : "0") : ""
     seqNum := (seq > 0) ? Integer(seq) : _NextRelaySequence(state)
     tsNum := (ts > 0) ? Integer(ts) : (IsSet(GetCurrentUnixEpochSec) ? GetCurrentUnixEpochSec() : A_TickCount)
     sidStr := (sid != "") ? String(sid) : _GetRelaySessionId(state)
@@ -1350,6 +1354,10 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
         return '{"v":2,"src":"host","cmd":"' EscapeJsonStr(cmd) '","data":"' EscapeJsonStr(dataStr) '","seq":' seqNum ',"ts":' tsNum ',"sid":"' EscapeJsonStr(sidStr) '","auth":"' EscapeJsonStr(auth) '","appVersion":"' EscapeJsonStr(IsSet(UIConstants) ? UIConstants.APP_VERSION : "") '"'
             . ',"isMuted":' (isMuted ? "true" : "false")
             . ',"isStandby":' (isStandby ? "true" : "false")
+            . ',"studioModeActive":' (studioAct ? "true" : "false")
+            . ',"previewSceneName":"' EscapeJsonStr(prevSc) '"'
+            . ',"streamState":' strmSt
+            . ',"vcamActive":' (vcamAct ? "true" : "false")
             . ',"recState":' recSt
             . ',"obsRecState":' obsRecSt
             . ',"confRecState":' confRecSt
@@ -1453,7 +1461,7 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             }
         }
 
-        hasTelemetry := (InStr(plain, '"recSeconds"') || InStr(plain, '"streamDropWarn"') || InStr(plain, '"voiceWhileMuted"') || InStr(plain, '"scenes"') || InStr(plain, '"activeScene"') || InStr(plain, '"osMicMutedDrift"') || InStr(plain, '"slideIndex"') || InStr(plain, '"unreadChatCount"') || InStr(plain, '"recSourceTag"') || InStr(plain, '"sceneFreezeState"') || InStr(plain, '"micNoSignalState"'))
+        hasTelemetry := (InStr(plain, '"recSeconds"') || InStr(plain, '"streamDropWarn"') || InStr(plain, '"voiceWhileMuted"') || InStr(plain, '"scenes"') || InStr(plain, '"activeScene"') || InStr(plain, '"osMicMutedDrift"') || InStr(plain, '"slideIndex"') || InStr(plain, '"unreadChatCount"') || InStr(plain, '"recSourceTag"') || InStr(plain, '"sceneFreezeState"') || InStr(plain, '"micNoSignalState"') || InStr(plain, '"studioModeActive"') || InStr(plain, '"streamState"'))
         hasMutedField := (InStr(plain, '"isMuted"') != 0)
         return {
             ok: true,
@@ -1473,6 +1481,10 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             isMuted: hasMutedField ? _RelayJsonExtractBool(plain, "isMuted", false) : (data = "1" || StrLower(data) = "true"),
             hasTelemetry: hasTelemetry,
             isStandby: _RelayJsonExtractBool(plain, "isStandby", false),
+            studioModeActive: _RelayJsonExtractBool(plain, "studioModeActive", false),
+            previewSceneName: _RelayJsonExtractStr(plain, "previewSceneName"),
+            streamState: _RelayJsonExtractInt(plain, "streamState", 0),
+            vcamActive: _RelayJsonExtractBool(plain, "vcamActive", false),
             recState: _RelayJsonExtractInt(plain, "recState", 0),
             obsRecState: _RelayJsonExtractInt(plain, "obsRecState", 0),
             confRecState: _RelayJsonExtractInt(plain, "confRecState", 0),
@@ -1580,6 +1592,7 @@ PublishInternetRelayPacket(topic, packetStr, relayBaseUrl := "https://ntfy.sh", 
     try {
         baseUrl := NormalizeRelayBaseUrl(relayBaseUrl)
         whr := ComObject("WinHttp.WinHttpRequest.5.1")
+        try whr.SetTimeouts(5000, 5000, 8000, 8000)
         whr.Open("POST", baseUrl "/" topic, true)
         whr.SetRequestHeader("Cache-Control", "no-cache")
         whr.Send(packetStr)
@@ -1682,7 +1695,10 @@ ConnectHostInternetRelay(cfg, state) {
     wsUrl := BuildRelayWsUrl(GetEffectiveRelayBaseUrl(cfg), topic)
     if (wsUrl = "")
         return
+    if (state.HasOwnProp("relayReplayGuard") && IsObject(state.relayReplayGuard))
+        try state.relayReplayGuard.Reset()
     state._activeRelayWsUrl := wsUrl
+    state._lastRelayWsRxTick := A_TickCount
     try {
         state.relayWs := WebSocket(wsUrl, {
             message: HandleHostRelayMessage.Bind(cfg, state),
@@ -1691,9 +1707,38 @@ ConnectHostInternetRelay(cfg, state) {
     } catch {
         state.relayWs := ""
         state._activeRelayWsUrl := ""
+        state._lastRelayWsRxTick := 0
         if (ShouldEnableHostInternetRelay(cfg) && state.HasOwnProp("relayTimerFn") && state.relayTimerFn)
             SetTimer state.relayTimerFn, -3000
     }
+}
+
+CheckHostRelayKeepaliveWatchdog(cfg, state, nowTick := "", maxIdleMs := 95000) {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    if (!ShouldEnableHostInternetRelay(cfg))
+        return false
+    if (!state.HasOwnProp("relayConnected") || !state.relayConnected)
+        return false
+    if (!state.HasOwnProp("_lastRelayWsRxTick") || !IsInteger(state._lastRelayWsRxTick) || state._lastRelayWsRxTick <= 0)
+        return false
+    t := (nowTick != "") ? Integer(nowTick) : A_TickCount
+    if ((t - state._lastRelayWsRxTick) <= maxIdleMs)
+        return false
+    if (IsSet(DiagnosticLogger))
+        try DiagnosticLogger.RecordBreadcrumb("Relay", "KeepaliveTimeoutReconnect", "idleMs=" (t - state._lastRelayWsRxTick))
+    if (state.HasOwnProp("relayWs") && IsObject(state.relayWs)) {
+        try state.relayWs.shutdown()
+        state.relayWs := ""
+    }
+    state.relayConnected := false
+    state._activeRelayWsUrl := ""
+    state._lastRelayWsRxTick := 0
+    if (state.HasOwnProp("relayTimerFn") && state.relayTimerFn)
+        try SetTimer state.relayTimerFn, -80
+    if (!IsSet(g_IsTestMode) || !g_IsTestMode)
+        ConnectHostInternetRelay(cfg, state)
+    return true
 }
 
 HandleHostRelayClose(cfg, state, ws, status, reason) {
@@ -1705,6 +1750,7 @@ HandleHostRelayClose(cfg, state, ws, status, reason) {
         state.relayWs := ""
     state.relayConnected := false
     state._activeRelayWsUrl := ""
+    state._lastRelayWsRxTick := 0
     if (state.HasOwnProp("refreshHelpFn") && state.refreshHelpFn)
         try state.refreshHelpFn.Call()
     if (ShouldEnableHostInternetRelay(cfg) && state.HasOwnProp("relayTimerFn") && state.relayTimerFn)
@@ -1714,12 +1760,18 @@ HandleHostRelayClose(cfg, state, ws, status, reason) {
 HandleHostRelayMessage(cfg, state, ws, rawMsg) {
     if (IsObject(ws) && IsObject(state.relayWs) && ws != state.relayWs)
         return
+    state._lastRelayWsRxTick := A_TickCount
     msg := (Type(rawMsg) == "Buffer") ? StrGet(rawMsg, "UTF-8") : String(rawMsg)
     if RegExMatch(msg, '"event"\s*:\s*"open"') {
         state.relayConnected := true
+        if (state.HasOwnProp("relayReplayGuard") && IsObject(state.relayReplayGuard))
+            try state.relayReplayGuard.Reset()
         BroadcastHostRelayMuteState(cfg, state)
         if (state.HasOwnProp("refreshHelpFn") && state.refreshHelpFn)
             try state.refreshHelpFn.Call()
+        return
+    }
+    if RegExMatch(msg, '"event"\s*:\s*"keepalive"') {
         return
     }
 
@@ -1751,13 +1803,16 @@ HandleHostRelayMessage(cfg, state, ws, rawMsg) {
     expectedAuth := GetInternetRelayAuthToken(cfg.InternetPairingCode, pw)
     mockWs := (state.HasOwnProp("relayMockWs") && IsObject(state.relayMockWs)) ? state.relayMockWs : ""
     if (pkt.auth != expectedAuth) {
-        PublishInternetRelayPacket(topic, FormatRelayPacket("host", "auth_error", "0", "none"), GetEffectiveRelayBaseUrl(cfg), mockWs)
+        errPkt := ShouldUseRelayEncryption(cfg, state)
+            ? FormatEncryptedRelayPacket("host", "auth_error", "0", cfg.InternetPairingCode, pw, state)
+            : FormatRelayPacket("host", "auth_error", "0", "none")
+        PublishInternetRelayPacket(topic, errPkt, GetEffectiveRelayBaseUrl(cfg), mockWs)
         return
     }
 
     state._relayPeerLegacy := (allowLegacy && !pkt.encrypted)
 
-    if (pkt.cmd = "sync_req") {
+    if (pkt.cmd = "sync_req" || pkt.cmd = "request_state" || pkt.cmd = "sync_hello") {
         BroadcastHostRelayMuteState(cfg, state)
         if (state._relayPeerLegacy) {
             hasDirActivity := (state.HasOwnProp("isStandby") && state.isStandby)

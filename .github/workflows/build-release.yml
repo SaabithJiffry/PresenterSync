@@ -127,6 +127,7 @@ jobs:
             "tests\test_v1020_bridge_pair_relay.ahk",
             "tests\test_v1030_security_hardening.ahk",
             "tests\test_v1030_dead_mic_nosignal.ahk",
+            "tests\test_v1030_relay_sync.ahk",
             "tests\test_master_suite.ahk"
           )
           foreach ($suite in $suites) {

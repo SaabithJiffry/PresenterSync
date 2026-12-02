@@ -63,6 +63,11 @@ class MainActivity : ComponentActivity() {
         handleAutoStartIntent(intent)
     }
 
+    override fun onResume() {
+        super.onResume()
+        (application as? PresenterSyncRemoteApp)?.connectionManager?.verifyOrReconnect()
+    }
+
     override fun onPause() {
         super.onPause()
         focusedKeyController.resetHoldState()

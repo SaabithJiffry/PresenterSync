@@ -370,9 +370,11 @@ class FloatingSceneOverlayManager(
         val lockCancelSlopPx = (56f * density).coerceAtLeast(slopPx * 2.5f)
         var downRawX = 0f
         var downRawY = 0f
+        var downAtMs = 0L
         var startParamX = 0
         var startParamY = 0
         var movedPastSlop = false
+        var lastHoldStage = BubbleHoldStage.IDLE
         val scheduler = object : GestureScheduler {
             override fun schedule(delayMs: Long, task: () -> Unit): Any {
                 val r = Runnable { task() }
@@ -388,6 +390,7 @@ class FloatingSceneOverlayManager(
         fun stopHoldTick() {
             holdTickRunnable?.let { handler.removeCallbacks(it) }
             holdTickRunnable = null
+            lastHoldStage = BubbleHoldStage.IDLE
             view.setHoldVisualState(BubbleHoldStage.IDLE, 0f)
         }
 
@@ -404,17 +407,21 @@ class FloatingSceneOverlayManager(
         fun startHoldTick() {
             stopHoldTick()
             val cfgNow = currentConfig.toSceneGestureConfig()
-            val holdStartedMs = SystemClock.uptimeMillis()
+            if (!cfgNow.enabled || (cfgNow.longPressAction == SceneGestureAction.NONE && cfgNow.veryLongPressAction == SceneGestureAction.NONE)) {
+                return
+            }
             val ticker = object : Runnable {
                 override fun run() {
-                    if (!isTouchActive || isDragging) {
+                    if (!isTouchActive || isDragging || !recognizer.isHoldActive) {
                         stopHoldTick()
                         return
                     }
-                    val stagePair = computeGenericHoldVisualState(cfgNow, SystemClock.uptimeMillis() - holdStartedMs)
-                    view.setHoldVisualState(stagePair.first, stagePair.second)
-                    if (stagePair.first != BubbleHoldStage.REACHED_VERY_LONG) {
-                        handler.postDelayed(this, 40L)
+                    val (nextStage, keepRunning) = syncSceneHoldVisualAndHaptics(view, recognizer, lastHoldStage)
+                    lastHoldStage = nextStage
+                    if (keepRunning) {
+                        handler.postDelayed(this, 32L)
+                    } else {
+                        holdTickRunnable = null
                     }
                 }
             }
@@ -433,9 +440,11 @@ class FloatingSceneOverlayManager(
                     dismissQuickMenu()
                     downRawX = event.rawX
                     downRawY = event.rawY
+                    downAtMs = SystemClock.uptimeMillis()
                     startParamX = params.x
                     startParamY = params.y
                     movedPastSlop = false
+                    lastHoldStage = BubbleHoldStage.IDLE
                     recognizer.onDown(currentConfig.toSceneGestureConfig())
                     startHoldTick()
                     true
@@ -451,7 +460,8 @@ class FloatingSceneOverlayManager(
                         }
                         return@setOnTouchListener true
                     }
-                    if (!movedPastSlop && (abs(dx) > slopPx || abs(dy) > slopPx)) {
+                    val activeSlop = resolveHoldTolerantDragSlopPx(slopPx, density, downAtMs, SystemClock.uptimeMillis())
+                    if (!movedPastSlop && (abs(dx) > activeSlop || abs(dy) > activeSlop)) {
                         movedPastSlop = true
                         isDragging = true
                         stopHoldTick()
@@ -749,6 +759,34 @@ internal fun computeGenericHoldVisualState(
         }
         else -> BubbleHoldStage.REACHED_LONG to 1f
     }
+}
+
+internal fun resolveHoldTolerantDragSlopPx(
+    baseSlopPx: Float,
+    density: Float,
+    downAtMs: Long,
+    nowMs: Long
+): Float {
+    val elapsedMs = (nowMs - downAtMs).coerceAtLeast(0L)
+    return if (elapsedMs >= 220L) maxOf(baseSlopPx * 1.8f, 28f * density) else baseSlopPx
+}
+
+internal fun syncSceneHoldVisualAndHaptics(
+    view: ScenePillCanvasView,
+    recognizer: FourStageGestureRecognizer<SceneGestureAction>,
+    lastStage: BubbleHoldStage
+): Pair<BubbleHoldStage, Boolean> {
+    val (stage, frac) = recognizer.currentVisualHoldState()
+    if (stage != lastStage) {
+        when (stage) {
+            BubbleHoldStage.REACHED_LONG -> runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+            BubbleHoldStage.REACHED_VERY_LONG -> runCatching { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+            else -> Unit
+        }
+    }
+    view.setHoldVisualState(stage, frac)
+    val keepRunning = recognizer.isHoldActive && stage != BubbleHoldStage.REACHED_VERY_LONG
+    return stage to keepRunning
 }
 
 internal fun createScenePillGestureRecognizer(

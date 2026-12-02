@@ -220,6 +220,7 @@ EnsureFreezeState(state) {
             lastObsVariance: 99.0,
             lastFrameChangeTick: 0,
             flatStreak: 0,
+            corruptStreak: 0,
             failStreak: 0,
             camFreezeSince: 0,
             slidesFreezeSince: 0,
@@ -270,6 +271,166 @@ _ComputeLumaSamplesFromBgraPtr(scan0, stride, w, h, step := 2) {
     mean := sum / Max(1, idx)
     variance := Max(0.0, (sumSq / Max(1, idx)) - (mean * mean))
     return { samples: out, count: idx, mean: mean, variance: variance }
+}
+
+AnalyzeBgraFrameCorruption(scan0, stride, w, h) {
+    if (!scan0 || stride <= 0 || w < 16 || h < 16)
+        return { detected: false, reason: "", score: 0.0 }
+
+    ; 1) SMPTE / EBU Vertical Color Bars ("Rainbow Screen") in main upper stripe region
+    yStart := Floor(h * 0.10)
+    yEnd := Max(yStart + 4, Floor(h * 0.60))
+    yStep := Max(1, (yEnd - yStart) // 24)
+    xStep := Max(1, w // 80)
+
+    colsData := []
+    totalCols := 0
+    uniformCols := 0
+    x := 0
+    while (x < w) {
+        sumR := 0.0, sumG := 0.0, sumB := 0.0, nRows := 0
+        y := yStart
+        while (y < yEnd) {
+            px := NumGet(scan0 + (y * stride) + (x * 4), 0, "UInt")
+            sumB += (px & 0xFF)
+            sumG += ((px >> 8) & 0xFF)
+            sumR += ((px >> 16) & 0xFF)
+            nRows += 1
+            y += yStep
+        }
+        if (nRows > 0) {
+            mR := sumR / nRows, mG := sumG / nRows, mB := sumB / nRows
+            madSum := 0.0
+            y := yStart
+            while (y < yEnd) {
+                px := NumGet(scan0 + (y * stride) + (x * 4), 0, "UInt")
+                madSum += Abs(((px >> 16) & 0xFF) - mR) + Abs(((px >> 8) & 0xFF) - mG) + Abs((px & 0xFF) - mB)
+                y += yStep
+            }
+            colMad := madSum / nRows
+            isUnif := (colMad < 15.0)
+            if (isUnif)
+                uniformCols += 1
+            maxC := Max(mR, mG, mB), minC := Min(mR, mG, mB), chroma := maxC - minC
+            sat := (maxC > 0.5) ? (chroma / maxC) : 0.0
+            hueId := -1
+            if (isUnif && sat >= 0.45 && maxC >= 80.0) {
+                if (mR >= mG && mR >= mB)
+                    hueId := ((mG - mB) > chroma * 0.45) ? 1 : (((mB - mG) > chroma * 0.45) ? 5 : 0)
+                else if (mG >= mR && mG >= mB)
+                    hueId := ((mR - mB) > chroma * 0.45) ? 1 : (((mB - mR) > chroma * 0.45) ? 3 : 2)
+                else
+                    hueId := ((mR - mG) > chroma * 0.45) ? 5 : (((mG - mR) > chroma * 0.45) ? 3 : 4)
+            } else if (isUnif && maxC >= 165.0 && sat < 0.25) {
+                hueId := 7
+            }
+            colsData.Push({ u: isUnif, r: mR, g: mG, b: mB, h: hueId })
+            totalCols += 1
+        }
+        x += xStep
+    }
+
+    if (totalCols >= 12) {
+        runs := []
+        cur := ""
+        for _, c in colsData {
+            if (!c.u || c.h < 0) {
+                if (IsObject(cur))
+                    runs.Push(cur), cur := ""
+                continue
+            }
+            if (IsObject(cur) && (Abs(c.r - cur.r) + Abs(c.g - cur.g) + Abs(c.b - cur.b) < 42.0)) {
+                cur.cols += 1
+            } else {
+                if (IsObject(cur))
+                    runs.Push(cur)
+                cur := { cols: 1, r: c.r, g: c.g, b: c.b, h: c.h }
+            }
+        }
+        if (IsObject(cur))
+            runs.Push(cur)
+
+        minBarCols := Max(2, Floor(totalCols * 0.05))
+        maxBarCols := Ceil(totalCols * 0.28)
+        barCols := 0
+        distinctHues := Map()
+        neutralsUsed := 0
+        prevStripe := ""
+        sharpEdges := 0
+        for _, rn in runs {
+            if (rn.cols < minBarCols || rn.cols > maxBarCols) {
+                prevStripe := ""
+                continue
+            }
+            if (rn.h = 7) {
+                if (neutralsUsed >= 1) {
+                    prevStripe := ""
+                    continue
+                }
+                neutralsUsed += 1
+            } else {
+                distinctHues[rn.h] := true
+            }
+            barCols += rn.cols
+            if (IsObject(prevStripe)) {
+                delta := Abs(rn.r - prevStripe.r) + Abs(rn.g - prevStripe.g) + Abs(rn.b - prevStripe.b)
+                if (delta >= 115.0 && (rn.h <= 5 || prevStripe.h <= 5))
+                    sharpEdges += 1
+            }
+            prevStripe := rn
+        }
+        unifRatio := Float(uniformCols) / Float(totalCols)
+        barCoverage := Float(barCols) / Float(totalCols)
+        if (unifRatio >= 0.72 && barCoverage >= 0.68 && distinctHues.Count >= 4 && sharpEdges >= 4)
+            return { detected: true, reason: "color_bars_detected", score: barCoverage }
+    }
+
+    ; 2) Severe Sync-Loss (Magenta/Green banding) or Chromatic Frame Tearing / Noise
+    step := Max(1, Min(w, h) // 45)
+    pxCount := 0, mgCount := 0, hsCount := 0
+    hPairs := 0, hSharp := 0, vPairs := 0, vSharp := 0
+    y := 0
+    while (y < h) {
+        rowPtr := scan0 + (y * stride)
+        x := 0
+        while (x < w) {
+            px := NumGet(rowPtr + (x * 4), 0, "UInt")
+            b := px & 0xFF, g := (px >> 8) & 0xFF, r := (px >> 16) & 0xFF
+            pxCount += 1
+            if ((r >= 195 && b >= 195 && g <= 60) || (g >= 195 && r <= 60 && b <= 60))
+                mgCount += 1
+            mx := Max(r, g, b), mn := Min(r, g, b)
+            if (mx >= 85 && ((mx - mn) / Float(mx)) >= 0.55)
+                hsCount += 1
+            if (x >= step) {
+                lPx := NumGet(rowPtr + ((x - step) * 4), 0, "UInt")
+                lB := lPx & 0xFF, lG := (lPx >> 8) & 0xFF, lR := (lPx >> 16) & 0xFF
+                hPairs += 1
+                if ((Abs(r - lR) + Abs(g - lG) + Abs(b - lB)) >= 150)
+                    hSharp += 1
+            }
+            if (y >= step) {
+                uPx := NumGet(scan0 + ((y - step) * stride) + (x * 4), 0, "UInt")
+                uB := uPx & 0xFF, uG := (uPx >> 8) & 0xFF, uR := (uPx >> 16) & 0xFF
+                vPairs += 1
+                if ((Abs(r - uR) + Abs(g - uG) + Abs(b - uB)) >= 150)
+                    vSharp += 1
+            }
+            x += step
+        }
+        y += step
+    }
+    if (pxCount > 0) {
+        mgRatio := Float(mgCount) / Float(pxCount)
+        vRatio := (vPairs > 0) ? (Float(vSharp) / Float(vPairs)) : 0.0
+        hRatio := (hPairs > 0) ? (Float(hSharp) / Float(hPairs)) : 0.0
+        hsRatio := Float(hsCount) / Float(pxCount)
+        if ((mgRatio >= 0.62 && vRatio >= 0.22) || (mgRatio >= 0.78 && (vSharp >= 2 || hSharp >= 2)))
+            return { detected: true, reason: "signal_corrupted", score: mgRatio }
+        if (hRatio >= 0.72 && vRatio >= 0.72 && hsRatio >= 0.50)
+            return { detected: true, reason: "signal_corrupted", score: (hRatio + vRatio) / 2.0 }
+    }
+    return { detected: false, reason: "", score: 0.0 }
 }
 
 ComputeLumaMad(bufA, bufB) {
@@ -350,7 +511,10 @@ DecodeBase64PngToLuma(b64DataUri, maxW := 160, maxH := 90) {
         stride := NumGet(bd, 8, "Int")
         scan0 := NumGet(bd, 16, "Ptr")
         step := Max(1, Max(w // maxW, h // maxH) * 2)
-        return _ComputeLumaSamplesFromBgraPtr(scan0, stride, w, h, step)
+        res := _ComputeLumaSamplesFromBgraPtr(scan0, stride, w, h, step)
+        if (IsObject(res))
+            res.corruption := AnalyzeBgraFrameCorruption(scan0, stride, w, h)
+        return res
     } finally {
         if (locked && pBitmap)
             try DllCall("gdiplus\GdipBitmapUnlockBits", "Ptr", pBitmap, "Ptr", bd)
@@ -471,6 +635,7 @@ _ClearFreezeStateToOk(cfg, state, fst, notify := true) {
     state.sceneFreezeReason := ""
     state.sceneFreezeSinceMs := 0
     fst.flatStreak := 0
+    fst.corruptStreak := 0
     fst.failStreak := 0
     fst.camFreezeSince := 0
     fst.slidesFreezeSince := 0
@@ -492,8 +657,10 @@ _SetSceneFreezeAlertState(cfg, state, fst, alertState, sourceName, reason, nowTi
         state.sceneFreezeSinceMs := nowTick
         if (IsSet(DiagnosticLogger))
             try DiagnosticLogger.RecordBreadcrumb("FreezeMonitor", alertState, sourceName " reason=" reason)
-        if (IsSet(SessionTimeline) && (cfg is Config))
-            try SessionTimeline.Record("Alert", (alertState = "disconnected" ? "Signal lost: " : "Feed frozen: ") sourceName " (" reason ")", state)
+        if (IsSet(SessionTimeline) && (cfg is Config)) {
+            tlPrefix := (alertState = "disconnected") ? "Signal lost: " : ((alertState = "corrupted") ? "Feed corrupted: " : "Feed frozen: ")
+            try SessionTimeline.Record("Alert", tlPrefix sourceName " (" reason ")", state)
+        }
         _BroadcastSceneFreezeChange(cfg, state)
     }
     if (!IsSet(g_IsTestMode) || !g_IsTestMode) {
@@ -538,6 +705,7 @@ EvaluateSceneFreezeSample(cfg, state, sample, nowTick := "") {
         fst.prevLocalLuma := ""
         fst.lastFrameChangeTick := t
         fst.flatStreak := 0
+        fst.corruptStreak := 0
         fst.failStreak := 0
         fst.camFreezeSince := 0
         fst.slidesFreezeSince := 0
@@ -581,6 +749,7 @@ EvaluateSceneFreezeSample(cfg, state, sample, nowTick := "") {
     fst.lastObsVariance := variance
     if (variance < 4.0) {
         fst.flatStreak += 1
+        fst.corruptStreak := 0
         fst.camFreezeSince := 0
         fst.slidesFreezeSince := 0
         fst.prevObsLuma := obsLuma.samples
@@ -589,6 +758,24 @@ EvaluateSceneFreezeSample(cfg, state, sample, nowTick := "") {
         return state.sceneFreezeState
     }
     fst.flatStreak := 0
+
+    ; Tier 1.5 (All Capture/Video Sources incl. HDMI Slides): Signal corruption / color bars
+    corruptObj := (IsObject(sample) && sample.HasOwnProp("corruption") && IsObject(sample.corruption))
+        ? sample.corruption
+        : (obsLuma.HasOwnProp("corruption") && IsObject(obsLuma.corruption) ? obsLuma.corruption : "")
+    if (IsObject(corruptObj) && corruptObj.HasOwnProp("detected") && corruptObj.detected) {
+        fst.corruptStreak += 1
+        fst.camFreezeSince := 0
+        fst.slidesFreezeSince := 0
+        fst.prevObsLuma := obsLuma.samples
+        cReason := (corruptObj.HasOwnProp("reason") && corruptObj.reason != "") ? String(corruptObj.reason) : "signal_corrupted"
+        if (fst.corruptStreak >= 2)
+            _SetSceneFreezeAlertState(cfg, state, fst, "corrupted", srcName, cReason, t)
+        return state.sceneFreezeState
+    }
+    fst.corruptStreak := 0
+    if (state.sceneFreezeState = "corrupted")
+        _ClearFreezeStateToOk(cfg, state, fst, true)
 
     obsMad := IsObject(fst.prevObsLuma) ? ComputeLumaMad(fst.prevObsLuma, obsLuma.samples) : -1.0
     fst.prevObsLuma := obsLuma.samples
@@ -673,8 +860,9 @@ ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
     if (!IsObject(fst))
         return false
     isLost := (alertState = "disconnected")
-    titleText := isLost ? "SIGNAL LOST" : "FEED FROZEN"
-    accHex := isLost ? "EF4444" : "F59E0B"
+    isCorrupt := (alertState = "corrupted")
+    titleText := isLost ? "SIGNAL LOST" : (isCorrupt ? "FEED CORRUPTED" : "FEED FROZEN")
+    accHex := isLost ? "EF4444" : (isCorrupt ? "E11D48" : "F59E0B")
     reasonLabel := _FormatFreezeReasonLabel(reason)
     bodyText := (sourceName != "" ? sourceName : "Active Scene") " — " reasonLabel
 
@@ -708,7 +896,7 @@ ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
             IsSet(ExecuteHostResetActiveScene) ? ExecuteHostResetActiveScene(cfg, state) : false,
             HideSceneFreezeBanner(state)
         ))
-        if (!isLost && sourceName != "") {
+        if (!isLost && !isCorrupt && sourceName != "") {
             btnStaticOk := fGui.Add("Button", "x+8 yp w178 h26", "Mark as Slides (Static OK)")
             btnStaticOk.OnEvent("Click", (*) => (
                 AddFreezeStaticAllowedSource(cfg, sourceName),
@@ -750,6 +938,8 @@ _FormatFreezeReasonLabel(reason) {
         case "media_error": return "Media playback stopped / error"
         case "screenshot_unavailable": return "No video frames from source"
         case "flat_signal": return "Solid black / uniform no-signal frame"
+        case "color_bars_detected": return "Video signal corrupted — color bars / rainbow screen detected"
+        case "signal_corrupted": return "Video signal corrupted — sync-loss / capture artifact detected"
         case "camera_frozen": return "Camera frame stuck (identical pixels)"
         case "local_capture_frozen": return "Display changed locally while OBS stayed frozen"
         case "slide_advance_frozen": return "Slide advanced while OBS capture stayed frozen"
@@ -798,6 +988,7 @@ StopSceneFreezeMonitor(state, cfg := "") {
         fst.prevObsLuma := ""
         fst.prevLocalLuma := ""
         fst.flatStreak := 0
+        fst.corruptStreak := 0
         fst.failStreak := 0
         fst.camFreezeSince := 0
         fst.slidesFreezeSince := 0

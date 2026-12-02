@@ -64,7 +64,7 @@ class GestureMappingTest {
         assertEquals(BubbleGestureAction.TOGGLE_MUTE, migrated.longPressAction)
         assertEquals(BubbleGestureAction.NONE, migrated.veryLongPressAction)
         assertEquals(SceneGestureAction.NONE, migrated.sceneSingleTapAction)
-        assertEquals(SceneGestureAction.NONE, migrated.sceneDoubleTapAction)
+        assertEquals(SceneGestureAction.OPEN_SCENE_MENU, migrated.sceneDoubleTapAction)
         assertEquals(SceneGestureAction.TRANSITION_SCENE, migrated.sceneLongPressAction)
         assertEquals(SceneGestureAction.RESET_ACTIVE_SCENE, migrated.sceneVeryLongPressAction)
         assertEquals(RecordGestureAction.NONE, migrated.recSingleTapAction)

@@ -2216,6 +2216,8 @@ SafetyWatchdogTick(cfg, state) {
     } else {
         EvaluateDeadMicWatchdog(cfg, state, 0.0, false, nowTick)
     }
+    if (IsSet(CheckHostRelayKeepaliveWatchdog))
+        CheckHostRelayKeepaliveWatchdog(cfg, state, nowTick)
     return true
 }
 
@@ -2227,6 +2229,7 @@ UpdateSafetyWatchdogTimer(cfg, state) {
         || (!cfg.HasOwnProp("AutoRecordOnStreamDrop") || cfg.AutoRecordOnStreamDrop)
         || (!cfg.HasOwnProp("EnableLowDiskWatchdog") || cfg.EnableLowDiskWatchdog)
         || (!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
+        || (IsSet(ShouldEnableHostInternetRelay) && ShouldEnableHostInternetRelay(cfg))
     )
     if (enabled) {
         SetTimer(state.safetyWatchdogFn, 1000)

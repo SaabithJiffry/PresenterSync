@@ -255,6 +255,83 @@ AssertTrue(!WinExist("ahk_id " oldHwnd), "Precondition: Destroyed freeze banner 
 AssertTrue(ShowSceneFreezeBanner(cfgWinCap, stBanner, "frozen", "CamA", "camera_frozen") && IsObject(fstB.activeGui) && fstB.activeGui.Hwnd != oldHwnd, "#6: ShowSceneFreezeBanner rebuilds if HWND was destroyed externally")
 HideSceneFreezeBanner(stBanner)
 
+; 13. NEW-#3: SMPTE/EBU vertical color bars ("Rainbow Screen") & signal corruption detection + zero slide false positives
+MakeBgraGridBuffer(w, h, colorFn) {
+    buf := Buffer(w * h * 4, 0)
+    Loop h {
+        y := A_Index - 1
+        Loop w {
+            x := A_Index - 1
+            col := colorFn.Call(x, y, w, h)
+            px := ((col.r & 0xFF) << 16) | ((col.g & 0xFF) << 8) | (col.b & 0xFF) | 0xFF000000
+            NumPut("UInt", px, buf, ((y * w) + x) * 4)
+        }
+    }
+    return buf
+}
+
+MakeSampleLumaWithCorruption(seed, corrObj) {
+    l := MakeSampleLuma(seed)
+    l.corruption := corrObj
+    return l
+}
+
+smpteCols := [
+    {r: 235, g: 235, b: 235}, ; White
+    {r: 235, g: 235, b: 16},  ; Yellow
+    {r: 16,  g: 235, b: 235}, ; Cyan
+    {r: 16,  g: 235, b: 16},  ; Green
+    {r: 235, g: 16,  b: 235}, ; Magenta
+    {r: 235, g: 16,  b: 16},  ; Red
+    {r: 16,  g: 16,  b: 235}  ; Blue
+]
+smpteBuf := MakeBgraGridBuffer(160, 90, (x, y, w, h) => smpteCols[Min(7, Max(1, Floor((x * 7) / w) + 1))])
+smpteRes := AnalyzeBgraFrameCorruption(smpteBuf.Ptr, 160 * 4, 160, 90)
+AssertTrue(smpteRes.detected && smpteRes.reason = "color_bars_detected", "NEW-#3: Canonical 7-bar SMPTE rainbow screen triggers color_bars_detected")
+
+; Colorful PowerPoint slide (white background, header band, short chart bars + text lines) must NOT trigger color_bars_detected
+slideChartColors := [
+    {r: 220, g: 40, b: 40}, {r: 40, g: 160, b: 40}, {r: 40, g: 90, b: 220}, {r: 230, g: 160, b: 20}, {r: 160, g: 50, b: 200}
+]
+slideColorFn(x, y, w, h) {
+    global slideChartColors
+    if (y < 14)
+        return {r: 20, g: 45, b: 90} ; header band
+    if (x >= 16 && x < 144 && y >= 50 && y < 78) {
+        idx := Floor(((x - 16) * 5) / 128) + 1
+        return slideChartColors[Min(5, Max(1, idx))]
+    }
+    if (y >= 24 && y < 30 && Mod(x, 6) < 4)
+        return {r: 30, g: 30, b: 35} ; subtitle text pixels
+    return {r: 248, g: 250, b: 252} ; clean light slide background
+}
+slideBuf := MakeBgraGridBuffer(160, 90, slideColorFn)
+slideRes := AnalyzeBgraFrameCorruption(slideBuf.Ptr, 160 * 4, 160, 90)
+AssertTrue(!slideRes.detected, "NEW-#3: Colorful PowerPoint chart/slide produces zero false positives")
+
+; Magenta/green sync-loss horizontal tearing frame
+syncLossBuf := MakeBgraGridBuffer(160, 90, (x, y, w, h) => (Mod(y // 2, 2) = 0) ? {r: 245, g: 10, b: 245} : {r: 10, g: 245, b: 10})
+syncLossRes := AnalyzeBgraFrameCorruption(syncLossBuf.Ptr, 160 * 4, 160, 90)
+AssertTrue(syncLossRes.detected && syncLossRes.reason = "signal_corrupted", "NEW-#3: Magenta/green sync-loss banding triggers signal_corrupted")
+
+; Debounce + Priority on HDMI static-allowed slide source + recovery auto-clear + all-HUDs-closed alert
+cfgCorrupt := { FreezeMonitorEnabled: true, FreezeMonitorMode: "Slides", FreezeCameraThresholdSec: 5, FreezeSlidesThresholdMs: 2500, FreezeStaticAllowedSources: "HDMI Slide Capture", StandbySceneName: "BRB", EnableWS: true, HostUuid: "h1" }
+stCorrupt := MakeMockState()
+stCorrupt.ShowIndicator := false
+stCorrupt.ShowExtraHuds := false
+lumaBars := MakeSampleLumaWithCorruption(55, smpteRes)
+AssertTrue(EvaluateSceneFreezeSample(cfgCorrupt, stCorrupt, { sourceName: "HDMI Slide Capture", sourceKind: "slides", obsOk: true, obsLuma: lumaBars }, 1000) = "ok", "NEW-#3: 1st color-bar poll debounces cleanly")
+AssertTrue(EvaluateSceneFreezeSample(cfgCorrupt, stCorrupt, { sourceName: "HDMI Slide Capture", sourceKind: "slides", obsOk: true, obsLuma: lumaBars }, 2750) = "corrupted" && stCorrupt.sceneFreezeReason = "color_bars_detected", "NEW-#3: 2nd consecutive color-bar poll fires corrupted even on static-allowed HDMI slide source")
+AssertTrue(ShowSceneFreezeBanner(cfgCorrupt, stCorrupt, "corrupted", "HDMI Slide Capture", "color_bars_detected"), "NEW-#3: FEED CORRUPTED banner renders with all HUDs closed")
+HideSceneFreezeBanner(stCorrupt)
+
+; Recovery to valid slide frame immediately clears corrupted -> ok
+lumaValid := MakeSampleLumaWithCorruption(91, slideRes)
+AssertTrue(EvaluateSceneFreezeSample(cfgCorrupt, stCorrupt, { sourceName: "HDMI Slide Capture", sourceKind: "slides", obsOk: true, obsLuma: lumaValid }, 4500) = "ok" && stCorrupt.sceneFreezeSource = "", "NEW-#3: Valid frame recovery immediately clears corrupted state to ok")
+
+; Web Remote includes FEED CORRUPTED banner/badge label
+AssertTrue(InStr(webHtml, "FEED CORRUPTED"), "NEW-#3: Web Remote UI handles sceneFreezeState corrupted banner and badge")
+
 Gdip.Shutdown()
 FileAppend("SUMMARY: PASS=" pass " FAIL=" fail "`n", "*")
 ExitApp(fail > 0 ? 1 : 0)

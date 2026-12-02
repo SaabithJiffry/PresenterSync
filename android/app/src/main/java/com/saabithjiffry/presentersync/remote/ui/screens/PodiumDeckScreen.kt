@@ -198,7 +198,7 @@ fun PodiumDeckScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (conn.sceneFreezeState == "frozen" || conn.sceneFreezeState == "disconnected") {
+            if (conn.sceneFreezeState == "frozen" || conn.sceneFreezeState == "disconnected" || conn.sceneFreezeState == "corrupted") {
                 PodiumFreezeAlertBanner(
                     conn = conn,
                     canControl = canControl,
@@ -308,7 +308,12 @@ private fun PodiumFreezeAlertBanner(
     onResetSource: () -> Unit
 ) {
     val isLost = conn.sceneFreezeState == "disconnected"
-    val accent = if (isLost) Color(0xFFEF4444) else PodiumAmberAlert
+    val isCorrupt = conn.sceneFreezeState == "corrupted"
+    val accent = when {
+        isLost -> Color(0xFFEF4444)
+        isCorrupt -> Color(0xFFF43F5E)
+        else -> PodiumAmberAlert
+    }
     val srcLabel = conn.sceneFreezeSource.ifBlank { conn.activeScene.ifBlank { "Active Source" } }
     val reasonLabel = conn.sceneFreezeReason.replace('_', ' ').ifBlank { "Check video capture input" }
     Surface(
@@ -326,7 +331,7 @@ private fun PodiumFreezeAlertBanner(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = if (isLost) "SIGNAL LOST" else "FEED FROZEN",
+                    text = if (isLost) "SIGNAL LOST" else if (isCorrupt) "FEED CORRUPTED" else "FEED FROZEN",
                     color = accent,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -448,16 +453,21 @@ private fun PodiumTopBar(
                         )
                     }
                 }
-                if (conn.sceneFreezeState == "frozen" || conn.sceneFreezeState == "disconnected") {
+                if (conn.sceneFreezeState == "frozen" || conn.sceneFreezeState == "disconnected" || conn.sceneFreezeState == "corrupted") {
                     val isLost = conn.sceneFreezeState == "disconnected"
-                    val badgeCol = if (isLost) Color(0xFFEF4444) else PodiumAmberAlert
+                    val isCorrupt = conn.sceneFreezeState == "corrupted"
+                    val badgeCol = when {
+                        isLost -> Color(0xFFEF4444)
+                        isCorrupt -> Color(0xFFF43F5E)
+                        else -> PodiumAmberAlert
+                    }
                     Surface(
                         shape = RoundedCornerShape(4.dp),
                         color = badgeCol.copy(alpha = 0.22f),
                         border = BorderStroke(1.dp, badgeCol.copy(alpha = 0.75f))
                     ) {
                         Text(
-                            text = if (isLost) "SIGNAL LOST" else "FEED FROZEN",
+                            text = if (isLost) "SIGNAL LOST" else if (isCorrupt) "FEED CORRUPTED" else "FEED FROZEN",
                             color = badgeCol,
                             fontSize = 9.5.sp,
                             fontWeight = FontWeight.Bold,

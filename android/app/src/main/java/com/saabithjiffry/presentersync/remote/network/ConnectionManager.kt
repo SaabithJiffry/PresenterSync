@@ -70,6 +70,7 @@ data class ConnectionUiState(
     val connStatus: ConnStatus = ConnStatus.SEARCHING,
     val activeHost: String = "",
     val usingRelayFallback: Boolean = false,
+    val usingRelay: Boolean = false,
     val usingBridge: Boolean = false,
     val usingDirectObsFallback: Boolean = false,
     val studioModeActive: Boolean = false,
@@ -133,14 +134,14 @@ data class ConnectionUiState(
         get() = when {
             !connected -> ChannelType.NONE
             usingBridge -> ChannelType.HOST_BRIDGE
-            usingRelayFallback -> ChannelType.WAN_RELAY
+            usingRelay || usingRelayFallback -> ChannelType.WAN_RELAY
             else -> ChannelType.DIRECT_OBS
         }
 
     val transportName: String
         get() = when {
             usingBridge -> "Host Bridge"
-            usingRelayFallback -> "WAN Relay"
+            usingRelay || usingRelayFallback -> "WAN Relay"
             usingDirectObsFallback -> "Direct OBS Fallback"
             else -> "OBS WebSocket"
         }
@@ -373,7 +374,6 @@ class ConnectionManager(
         if (st.usingRelayFallback) {
             val activeGen = generation.get()
             scope.launch { checkAndPromoteLanIfHealthy(activeGen) }
-            return
         }
         val nowMs = clockMs()
         if (!st.connected) {
@@ -482,6 +482,7 @@ class ConnectionManager(
             activeHost = activeHost,
             usingBridge = channel == ChannelType.HOST_BRIDGE,
             usingDirectObsFallback = channel == ChannelType.DIRECT_OBS && isFallback,
+            usingRelay = channel == ChannelType.WAN_RELAY,
             usingRelayFallback = channel == ChannelType.WAN_RELAY && isFallback
         )
     }
@@ -498,6 +499,7 @@ class ConnectionManager(
             connStatus = ConnStatus.SEARCHING,
             activeHost = "",
             usingRelayFallback = false,
+            usingRelay = false,
             usingBridge = false,
             usingDirectObsFallback = false,
             studioModeActive = if (stopService) false else cur.studioModeActive,
@@ -551,6 +553,7 @@ class ConnectionManager(
             connStatus = ConnStatus.AUTH_FAILED,
             activeHost = "",
             usingRelayFallback = false,
+            usingRelay = false,
             usingBridge = false,
             usingDirectObsFallback = false
         )
@@ -606,8 +609,7 @@ class ConnectionManager(
             return dispatchPingWithWatchdog(expectedGen, "OBS WebSocket heartbeat") { obs.sendHeartbeat() }
         }
         relayClient?.let { relay ->
-            relay.sendSyncRequest()
-            return true
+            return dispatchPingWithWatchdog(expectedGen, "WAN Relay sync_req") { relay.sendSyncRequest() }
         }
 
         reconnectNow()
@@ -1285,7 +1287,15 @@ class ConnectionManager(
                     }
                     firstSyncWatchdogJob?.cancel()
                     firstSyncWatchdogJob = scope.launch {
-                        delay(6000L)
+                        delay(1500L)
+                        if (gen == generation.get() && !receivedFirstSync.get() && _uiState.value.channelType == ChannelType.WAN_RELAY) {
+                            relayClient?.sendSyncRequest()
+                        }
+                        delay(2000L)
+                        if (gen == generation.get() && !receivedFirstSync.get() && _uiState.value.channelType == ChannelType.WAN_RELAY) {
+                            relayClient?.sendSyncRequest()
+                        }
+                        delay(3000L)
                         if (gen == generation.get() && !receivedFirstSync.get() && _uiState.value.channelType == ChannelType.WAN_RELAY) {
                             val warnMsg = if (cfg.obsPassword.isBlank()) {
                                 "Relay connected — no host sync after 6s. Enter Host OBS Password if enabled, or verify Host WAN Relay."
@@ -1299,10 +1309,13 @@ class ConnectionManager(
                 }
 
                 override fun onFrameReceived() {
-                    receivedFirstSync.set(true)
                     if (gen == generation.get()) {
                         markRxActivity()
                     }
+                }
+
+                override fun onHostStateSynced() {
+                    receivedFirstSync.set(true)
                 }
 
                 override fun onRelayAuthFailed() {
@@ -1332,6 +1345,10 @@ class ConnectionManager(
                             recState = telemetry.recState,
                             recSeconds = telemetry.recSeconds,
                             recSourceTag = telemetry.recSourceTag,
+                            streamState = telemetry.streamState,
+                            vcamActive = telemetry.vcamActive,
+                            studioModeActive = telemetry.studioModeActive,
+                            previewSceneName = telemetry.previewSceneName,
                             unreadChatCount = telemetry.unreadChatCount,
                             streamDropWarn = telemetry.streamDropWarn,
                             voiceWhileMuted = telemetry.voiceWhileMuted,
@@ -2155,7 +2172,7 @@ class ConnectionManager(
         val sent = dispatchMuteCommand(
             bridgeSend = { it.sendToggleMute(source) },
             obsSend = { it.sendToggleInputMute() },
-            relaySend = { it.sendToggleMute() }
+            relaySend = { it.sendSetMute(targetMuted) }
         )
         if (sent) {
             applyNewMuteState(targetMuted, isOptimistic = true)

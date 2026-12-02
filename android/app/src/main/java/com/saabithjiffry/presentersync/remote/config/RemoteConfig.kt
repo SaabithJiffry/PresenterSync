@@ -192,7 +192,7 @@ data class RemoteConfig(
     val sceneResetDelayMs: Int = 150,
     val gestureConfigVersion: Int = CURRENT_GESTURE_CONFIG_VERSION,
     val sceneSingleTapAction: SceneGestureAction = SceneGestureAction.NONE,
-    val sceneDoubleTapAction: SceneGestureAction = SceneGestureAction.NONE,
+    val sceneDoubleTapAction: SceneGestureAction = SceneGestureAction.OPEN_SCENE_MENU,
     val sceneLongPressAction: SceneGestureAction = SceneGestureAction.TRANSITION_SCENE,
     val sceneVeryLongPressAction: SceneGestureAction = SceneGestureAction.RESET_ACTIVE_SCENE,
     val recSingleTapAction: RecordGestureAction = RecordGestureAction.NONE,
@@ -362,7 +362,7 @@ class RemoteConfigStore private constructor(
             longPress = BubbleGestureAction.TOGGLE_MUTE
             veryLongPress = BubbleGestureAction.NONE
             scSingle = SceneGestureAction.NONE
-            scDouble = SceneGestureAction.NONE
+            scDouble = SceneGestureAction.OPEN_SCENE_MENU
             scLong = SceneGestureAction.TRANSITION_SCENE
             scVeryLong = SceneGestureAction.RESET_ACTIVE_SCENE
             recSingle = RecordGestureAction.NONE
@@ -398,8 +398,17 @@ class RemoteConfigStore private constructor(
                 ?: BubbleGestureAction.NONE
             scSingle = prefs.getString("sceneSingleTapAction", null)?.let { SceneGestureAction.fromRaw(it) }
                 ?: SceneGestureAction.NONE
-            scDouble = prefs.getString("sceneDoubleTapAction", null)?.let { SceneGestureAction.fromRaw(it) }
-                ?: SceneGestureAction.NONE
+            val rawScDouble = prefs.getString("sceneDoubleTapAction", null)?.let { SceneGestureAction.fromRaw(it) }
+                ?: SceneGestureAction.OPEN_SCENE_MENU
+            if (!prefs.getBoolean("sceneDoubleTapDefaultV103Migrated", false)) {
+                scDouble = if (rawScDouble == SceneGestureAction.NONE) SceneGestureAction.OPEN_SCENE_MENU else rawScDouble
+                prefs.edit()
+                    .putString("sceneDoubleTapAction", scDouble.rawValue)
+                    .putBoolean("sceneDoubleTapDefaultV103Migrated", true)
+                    .apply()
+            } else {
+                scDouble = rawScDouble
+            }
             scLong = prefs.getString("sceneLongPressAction", null)?.let { SceneGestureAction.fromRaw(it) }
                 ?: SceneGestureAction.TRANSITION_SCENE
             scVeryLong = prefs.getString("sceneVeryLongPressAction", null)?.let { SceneGestureAction.fromRaw(it) }
@@ -627,6 +636,10 @@ class RemoteConfigStore private constructor(
             doubleTapAction = BubbleGestureAction.OPEN_QUICK_MENU,
             longPressAction = BubbleGestureAction.TOGGLE_MUTE,
             veryLongPressAction = BubbleGestureAction.NONE,
+            sceneSingleTapAction = SceneGestureAction.NONE,
+            sceneDoubleTapAction = SceneGestureAction.OPEN_SCENE_MENU,
+            sceneLongPressAction = SceneGestureAction.TRANSITION_SCENE,
+            sceneVeryLongPressAction = SceneGestureAction.RESET_ACTIVE_SCENE,
             longPressDurationMs = 600,
             veryLongPressDurationMs = 1400,
             enableMagneticSnap = true,

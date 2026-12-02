@@ -65,6 +65,11 @@ class FloatingMicOverlayManager(
     private var groupedSceneView: ScenePillCanvasView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var currentGeom: FloatingHudStackGeometry? = null
+    private var lastAppliedShowScene: Boolean? = null
+    private var lastAppliedMicW: Int = -1
+    private var lastAppliedMicH: Int = -1
+    private var lastAppliedSceneW: Int = -1
+    private var lastAppliedSceneH: Int = -1
     private var quickMenuView: View? = null
     private var quickMenuParams: WindowManager.LayoutParams? = null
     private var sceneQuickMenuView: View? = null
@@ -159,7 +164,7 @@ class FloatingMicOverlayManager(
             val bounds = ScreenBoundsCalculator.getSafeBoundsPx(context, windowManager)
             pillView?.updateRenderState(currentConfig, currentConn, currentAlpha, maxContainerWidthPx = bounds.width)
             if (isGroupedSceneVisible()) {
-                groupedSceneView?.updateRenderState(currentConfig, currentConn, currentAlpha, bounds.width)
+                groupedSceneView?.updateRenderState(currentConfig, currentConn, currentConfig.opacityLevel, bounds.width)
             }
             val interval = if (currentConfig.aggressivePulse) {
                 AppConstants.PULSE_INTERVAL_AGGRESSIVE_MS
@@ -307,7 +312,8 @@ class FloatingMicOverlayManager(
     private fun renderStackViews(cfg: RemoteConfig, conn: ConnectionUiState, alpha: Int, safeW: Int) {
         pillView?.updateRenderState(cfg, conn, alpha, maxContainerWidthPx = safeW)
         if (isGroupedSceneVisible()) {
-            groupedSceneView?.updateRenderState(cfg, conn, alpha, safeW)
+            val sceneAlpha = if (isAutoDodged || isIdleDimmed) alpha else cfg.opacityLevel
+            groupedSceneView?.updateRenderState(cfg, conn, sceneAlpha, safeW)
         }
     }
 
@@ -404,6 +410,11 @@ class FloatingMicOverlayManager(
         pillView = null
         layoutParams = null
         currentGeom = null
+        lastAppliedShowScene = null
+        lastAppliedMicW = -1
+        lastAppliedMicH = -1
+        lastAppliedSceneW = -1
+        lastAppliedSceneH = -1
         attached = false
     }
 
@@ -430,9 +441,7 @@ class FloatingMicOverlayManager(
         val micH = micView.computeTargetHeightPx(bounds.width)
 
         val showGroupedScene = currentConfig.groupSceneWithMicHud && currentConfig.showSceneIndicator
-        if (showGroupedScene) {
-            sceneView.updateRenderState(currentConfig, currentConn, currentAlpha, bounds.width)
-        }
+        sceneView.updateRenderState(currentConfig, currentConn, currentConfig.opacityLevel, bounds.width)
         val sceneW = sceneView.computeTargetWidthPx(bounds.width)
         val sceneH = sceneView.computeTargetHeightPx(bounds.width)
         val gapPx = (FloatingHudStackLayout.DEFAULT_GAP_DP * density).roundToInt()
@@ -515,6 +524,11 @@ class FloatingMicOverlayManager(
             groupedSceneView = sceneView
             layoutParams = params
             currentGeom = geom
+            lastAppliedShowScene = showGroupedScene
+            lastAppliedMicW = micW
+            lastAppliedMicH = micH
+            lastAppliedSceneW = sceneW
+            lastAppliedSceneH = sceneH
             attached = true
             resetIdleDimTimer(wakeNow = false)
         } catch (_: Exception) {
@@ -626,9 +640,7 @@ class FloatingMicOverlayManager(
         val micH = micView.computeTargetHeightPx(bounds.width)
 
         val showGroupedScene = currentConfig.groupSceneWithMicHud && currentConfig.showSceneIndicator
-        if (showGroupedScene) {
-            sceneView.updateRenderState(currentConfig, currentConn, currentAlpha, bounds.width)
-        }
+        sceneView.updateRenderState(currentConfig, currentConn, currentConfig.opacityLevel, bounds.width)
         val sceneW = sceneView.computeTargetWidthPx(bounds.width)
         val sceneH = sceneView.computeTargetHeightPx(bounds.width)
         val gapPx = (FloatingHudStackLayout.DEFAULT_GAP_DP * density).roundToInt()
@@ -661,9 +673,14 @@ class FloatingMicOverlayManager(
         )
 
         var changed = false
-        if (currentGeom?.sceneAboveMic != geom.sceneAboveMic || currentGeom?.gapPx != geom.gapPx ||
-            currentGeom?.totalWidthPx != geom.totalWidthPx || currentGeom?.totalHeightPx != geom.totalHeightPx
-        ) {
+        val arrangementChanged = lastAppliedShowScene != showGroupedScene ||
+            currentGeom?.sceneAboveMic != geom.sceneAboveMic ||
+            currentGeom?.gapPx != geom.gapPx ||
+            lastAppliedMicW != micW || lastAppliedMicH != micH ||
+            lastAppliedSceneW != sceneW || lastAppliedSceneH != sceneH ||
+            currentGeom?.totalWidthPx != geom.totalWidthPx ||
+            currentGeom?.totalHeightPx != geom.totalHeightPx
+        if (arrangementChanged) {
             stack.applyArrangement(
                 showScene = showGroupedScene,
                 sceneAboveMic = geom.sceneAboveMic,
@@ -673,6 +690,11 @@ class FloatingMicOverlayManager(
                 sceneW = sceneW,
                 sceneH = sceneH
             )
+            lastAppliedShowScene = showGroupedScene
+            lastAppliedMicW = micW
+            lastAppliedMicH = micH
+            lastAppliedSceneW = sceneW
+            lastAppliedSceneH = sceneH
             changed = true
         }
         currentGeom = geom
@@ -713,7 +735,7 @@ class FloatingMicOverlayManager(
         val sceneW = sceneView?.computeTargetWidthPx(bounds.width) ?: micW
         val sceneH = sceneView?.computeTargetHeightPx(bounds.width) ?: 0
         val gapPx = (FloatingHudStackLayout.DEFAULT_GAP_DP * density).roundToInt()
-        val geom = FloatingHudStackLayout.computeLayout(
+        val computedGeom = FloatingHudStackLayout.computeLayout(
             micW = micW,
             micH = micH,
             sceneW = sceneW,
@@ -724,9 +746,8 @@ class FloatingMicOverlayManager(
             anchorX = rawX,
             anchorY = rawY
         )
-        if (currentGeom?.sceneAboveMic != geom.sceneAboveMic) {
-            stack.applyArrangement(showScene, geom.sceneAboveMic, geom.gapPx, micW, micH, sceneW, sceneH)
-        }
+        // Lock child order during drag so removeAllViews() cannot fire mid-touch and cancel sceneView gestures.
+        val geom = currentGeom?.let { prev -> computedGeom.copy(sceneAboveMic = prev.sceneAboveMic) } ?: computedGeom
         currentGeom = geom
         params.width = geom.totalWidthPx
         params.height = geom.totalHeightPx
@@ -767,6 +788,7 @@ class FloatingMicOverlayManager(
                 savedYRatio = ry
             )
         }
+        updateDimensionsAndPosition()
     }
 
     private var activeTouchController: FloatingPillTouchController? = null
@@ -968,9 +990,11 @@ class FloatingMicOverlayManager(
         val lockCancelSlopPx = (56f * density).coerceAtLeast(slopPx * 2.5f)
         var downRawX = 0f
         var downRawY = 0f
+        var downAtMs = 0L
         var startParamX = 0
         var startParamY = 0
         var movedPastSlop = false
+        var lastSceneStage = BubbleHoldStage.IDLE
 
         val scheduler = object : GestureScheduler {
             override fun schedule(delayMs: Long, task: () -> Unit): Any {
@@ -987,6 +1011,7 @@ class FloatingMicOverlayManager(
         fun stopSceneHoldTick() {
             sceneHoldTickRunnable?.let { handler.removeCallbacks(it) }
             sceneHoldTickRunnable = null
+            lastSceneStage = BubbleHoldStage.IDLE
             sceneView.setHoldVisualState(BubbleHoldStage.IDLE, 0f)
         }
 
@@ -1003,17 +1028,21 @@ class FloatingMicOverlayManager(
         fun startSceneHoldTick() {
             stopSceneHoldTick()
             val cfgNow = currentConfig.toSceneGestureConfig()
-            val holdStartedMs = SystemClock.uptimeMillis()
+            if (!cfgNow.enabled || (cfgNow.longPressAction == SceneGestureAction.NONE && cfgNow.veryLongPressAction == SceneGestureAction.NONE)) {
+                return
+            }
             val ticker = object : Runnable {
                 override fun run() {
-                    if (!isTouchActive || isDragging) {
+                    if (!isTouchActive || isDragging || !sceneRecognizer.isHoldActive) {
                         stopSceneHoldTick()
                         return
                     }
-                    val stagePair = computeGenericHoldVisualState(cfgNow, SystemClock.uptimeMillis() - holdStartedMs)
-                    sceneView.setHoldVisualState(stagePair.first, stagePair.second)
-                    if (stagePair.first != BubbleHoldStage.REACHED_VERY_LONG) {
-                        handler.postDelayed(this, 40L)
+                    val (nextStage, keepRunning) = syncSceneHoldVisualAndHaptics(sceneView, sceneRecognizer, lastSceneStage)
+                    lastSceneStage = nextStage
+                    if (keepRunning) {
+                        handler.postDelayed(this, 32L)
+                    } else {
+                        sceneHoldTickRunnable = null
                     }
                 }
             }
@@ -1034,9 +1063,11 @@ class FloatingMicOverlayManager(
                     resetIdleDimTimer(wakeNow = true)
                     downRawX = event.rawX
                     downRawY = event.rawY
+                    downAtMs = SystemClock.uptimeMillis()
                     startParamX = params.x
                     startParamY = params.y
                     movedPastSlop = false
+                    lastSceneStage = BubbleHoldStage.IDLE
                     sceneRecognizer.onDown(currentConfig.toSceneGestureConfig())
                     startSceneHoldTick()
                     true
@@ -1052,7 +1083,8 @@ class FloatingMicOverlayManager(
                         }
                         return@setOnTouchListener true
                     }
-                    if (!movedPastSlop && (abs(dx) > slopPx || abs(dy) > slopPx)) {
+                    val activeSlop = resolveHoldTolerantDragSlopPx(slopPx, density, downAtMs, SystemClock.uptimeMillis())
+                    if (!movedPastSlop && (abs(dx) > activeSlop || abs(dy) > activeSlop)) {
                         movedPastSlop = true
                         isDragging = true
                         stopSceneHoldTick()

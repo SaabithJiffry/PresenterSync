@@ -23,6 +23,10 @@ data class RelayPacket(
 data class RelayTelemetryState(
     val isMuted: Boolean? = null,
     val isStandby: Boolean = false,
+    val studioModeActive: Boolean = false,
+    val previewSceneName: String = "",
+    val streamState: Int = 0,
+    val vcamActive: Boolean = false,
     val recState: Int = 0,
     val recSeconds: Int = 0,
     val recSourceTag: String = "",
@@ -428,6 +432,7 @@ object RelayCrypto {
             val hasTelemetry = obj.has("recSeconds") || obj.has("streamDropWarn") ||
                 obj.has("voiceWhileMuted") || obj.has("scenes") || obj.has("activeScene") ||
                 obj.has("isStandby") || obj.has("recState") ||
+                obj.has("studioModeActive") || obj.has("streamState") ||
                 obj.has("osMicMutedDrift") || obj.has("slideIndex") || obj.has("sceneFreezeState") ||
                 obj.has("micNoSignalState") || obj.has("appVersion")
             val telemetry = if (hasTelemetry) {
@@ -442,6 +447,10 @@ object RelayCrypto {
                 RelayTelemetryState(
                     isMuted = if (obj.has("isMuted")) obj.optBoolean("isMuted", false) else null,
                     isStandby = obj.optBoolean("isStandby", false),
+                    studioModeActive = obj.optBoolean("studioModeActive", false),
+                    previewSceneName = obj.optString("previewSceneName", ""),
+                    streamState = obj.optInt("streamState", 0),
+                    vcamActive = obj.optBoolean("vcamActive", false),
                     recState = obj.optInt("recState", 0),
                     recSeconds = obj.optInt("recSeconds", 0).coerceAtLeast(0),
                     recSourceTag = obj.optString("recSourceTag", "").trim(),

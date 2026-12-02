@@ -71,7 +71,7 @@ data class GenericGestureConfig<A>(
     val noneAction: A,
     val longPressDurationMs: Long = 600L,
     val veryLongPressDurationMs: Long = 1400L,
-    val doubleTapTimeoutMs: Long = 250L,
+    val doubleTapTimeoutMs: Long = 320L,
     val fastSingleTapBypass: Boolean = false
 ) {
     fun clampedLongMs(): Long = longPressDurationMs.coerceIn(300L, 2000L)
@@ -221,6 +221,40 @@ class FourStageGestureRecognizer<A>(
         awaitingSecondTap = false
         inSecondTap = false
         onHoldStageChanged(BubbleHoldStage.IDLE, 0f)
+    }
+
+    val isHoldActive: Boolean
+        get() = isDown && !movedPastSlop && config.enabled
+
+    fun currentVisualHoldState(nowMs: Long = clockMs()): Pair<BubbleHoldStage, Float> {
+        if (!isDown || movedPastSlop || !config.enabled) {
+            return BubbleHoldStage.IDLE to 0f
+        }
+        val hasLong = config.longPressAction != config.noneAction
+        val hasVeryLong = config.veryLongPressAction != config.noneAction
+        if (!hasLong && !hasVeryLong) {
+            return BubbleHoldStage.IDLE to 0f
+        }
+        val elapsed = (nowMs - downAtMs).coerceAtLeast(0L)
+        val longMs = config.clampedLongMs()
+        val veryLongMs = config.clampedVeryLongMs()
+        return when {
+            terminalHoldTriggered && hasVeryLong -> BubbleHoldStage.REACHED_VERY_LONG to 1f
+            terminalHoldTriggered -> BubbleHoldStage.REACHED_LONG to 1f
+            hasVeryLong && elapsed >= longMs -> {
+                val frac = ((elapsed - longMs).toFloat() / (veryLongMs - longMs).coerceAtLeast(1L)).coerceIn(0f, 1f)
+                if (frac <= 0.05f) BubbleHoldStage.REACHED_LONG to 1f
+                else BubbleHoldStage.PROGRESS_VERY_LONG to frac
+            }
+            elapsed < longMs -> {
+                val targetMs = if (hasLong) longMs else veryLongMs
+                val frac = (elapsed.toFloat() / targetMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                if (elapsed < 110L) BubbleHoldStage.IDLE to 0f
+                else if (hasLong) BubbleHoldStage.PROGRESS_LONG to frac
+                else BubbleHoldStage.PROGRESS_VERY_LONG to frac
+            }
+            else -> BubbleHoldStage.REACHED_LONG to 1f
+        }
     }
 
     private fun cancelHoldTimers() {

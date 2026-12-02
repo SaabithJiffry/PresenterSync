@@ -113,6 +113,8 @@ class ScenePillCanvasView(context: Context) : View(context) {
         maxContainerWidthPx: Int = this.maxContainerWidthPx
     ) {
         val textBefore = ScenePillMetricsCalculator.formatSceneDisplayText(connState)
+        val layoutChanged = config.indicatorScale != cfg.indicatorScale ||
+            this.maxContainerWidthPx != maxContainerWidthPx
         config = cfg
         connState = conn
         currentAlpha = alpha.coerceIn(0, 255)
@@ -120,6 +122,9 @@ class ScenePillCanvasView(context: Context) : View(context) {
         val textAfter = ScenePillMetricsCalculator.formatSceneDisplayText(conn)
         if (textBefore != textAfter) {
             marqueeStartMs = SystemClock.uptimeMillis()
+        }
+        if (layoutChanged) {
+            requestLayout()
         }
         invalidate()
     }

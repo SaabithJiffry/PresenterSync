@@ -314,6 +314,20 @@ internal fun StatusAndActionsCard(
                                 color = if (conn.lowDiskWarnLevel >= 2) Color(0xFFDC2626) else Color(0xFFD97706)
                             )
                         }
+                        if (conn.sceneFreezeState == "frozen" || conn.sceneFreezeState == "disconnected" || conn.sceneFreezeState == "corrupted") {
+                            val frzLabel = when (conn.sceneFreezeState) {
+                                "disconnected" -> "SIGNAL LOST"
+                                "corrupted" -> "FEED CORRUPTED"
+                                else -> "FEED FROZEN"
+                            }
+                            val frzSrc = conn.sceneFreezeSource.ifBlank { conn.activeScene }
+                            Text(
+                                text = "$frzLabel - $frzSrc (${conn.sceneFreezeReason.replace('_', ' ')})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (conn.sceneFreezeState == "frozen") Color(0xFFD97706) else Color(0xFFDC2626)
+                            )
+                        }
                         if (!conn.isMuted && (conn.micNoSignalState == "no_signal" || conn.deadMicWarn)) {
                             Text(
                                 text = "Mic is unmuted but no audio signal detected - check mic connection or transmitter power",
