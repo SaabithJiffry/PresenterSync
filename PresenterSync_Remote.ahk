@@ -1417,7 +1417,14 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
             CancelRemoteBridgeHandshakeWatchdog(state)
             reasonLow := StrLower(ev.reason)
             isExplicitRevoke := (InStr(reasonLow, "unpaired") || InStr(reasonLow, "revoked"))
-            if (!isExplicitRevoke && cfg.SessionToken != "" && cfg.SessionPairingCode != "") {
+            if (isExplicitRevoke) {
+                cfg.SessionToken := ""
+                cfg.ObsPassword := ""
+                cfg.DirectObsFallbackAllowed := false
+                try cfg.Write("Connection", "SessionToken", "")
+                try cfg.Write("Connection", "ObsPassword", "")
+                try cfg.WriteBool("Connection", "DirectObsFallbackAllowed", false)
+            } else if (cfg.SessionToken != "" && cfg.SessionPairingCode != "") {
                 cfg.SessionToken := ""
                 try cfg.Write("Connection", "SessionToken", "")
                 if (IsSet(DiagnosticLogger))
@@ -2262,6 +2269,10 @@ SendRemoteBridgeDeckCommand(cfg, state, actionType) {
             try EmitRemotePresentationPulse(cfg, state, true)
         return res.handled
     }
+    if (IsRemoteReadOnlyRole(cfg, state)) {
+        ShowCaptureSafeMicroToast("Read-only Tally-Only role cannot control host/OBS.", 2200)
+        return false
+    }
     if (actLow = "transition_scene") {
         now := A_TickCount
         if (lastTransTick != 0 && (now - lastTransTick < 35))
@@ -2302,6 +2313,10 @@ SendRemoteBridgeDeckCommand(cfg, state, actionType) {
 }
 
 SendRemoteSwitchScene(cfg, state, sceneName) {
+    if (IsRemoteReadOnlyRole(cfg, state)) {
+        ShowCaptureSafeMicroToast("Read-only Tally-Only role cannot switch scenes.", 2200)
+        return false
+    }
     clean := Trim(String(sceneName))
     if (clean = "")
         return false
@@ -2563,11 +2578,14 @@ RemoteSceneMarqueeTick(cfg, state) {
 
 ShowRemoteSceneSwitcherMenu(cfg, state, showNow := true) {
     scMenu := Menu()
+    isRo := IsRemoteReadOnlyRole(cfg, state)
     curSc := (IsObject(state) && state.HasOwnProp("activeScene")) ? state.activeScene : ""
     if (IsObject(state) && state.HasOwnProp("scenes") && IsObject(state.scenes) && state.scenes.Length > 0) {
         for scItem in state.scenes {
             dispSc := StrReplace(scItem, "&", "&&")
             _AddRemoteCheckedMenuItem(scMenu, dispSc, ((s, *) => SendRemoteSwitchScene(cfg, state, s)).Bind(scItem), curSc == scItem)
+            if (isRo)
+                try scMenu.Disable(dispSc)
         }
     } else {
         scMenu.Add("No OBS scenes loaded yet", (*) => 0)
@@ -2576,6 +2594,10 @@ ShowRemoteSceneSwitcherMenu(cfg, state, showNow := true) {
     scMenu.Add()
     scMenu.Add("Transition (Preview <-> Program)", (*) => SendRemoteTransitionScene(cfg, state))
     scMenu.Add("Reset Active Program Scene", (*) => SendRemoteResetActiveScene(cfg, state))
+    if (isRo) {
+        try scMenu.Disable("Transition (Preview <-> Program)")
+        try scMenu.Disable("Reset Active Program Scene")
+    }
     scMenu.Add("Hide Active Scene Indicator", ToggleRemoteSceneIndicator.Bind(cfg, state))
     if (IsObject(state))
         state._activeRemoteScenePopupMenu := scMenu
@@ -2653,6 +2675,10 @@ EvaluateRemoteVersionMismatchPrompt(cfg, state, hostVer) {
 }
 
 SendRemoteTimerCommand(cfg, state, action, durationSec := 0) {
+    if (IsRemoteReadOnlyRole(cfg, state)) {
+        ShowCaptureSafeMicroToast("Read-only Tally-Only role cannot control timer.", 2200)
+        return false
+    }
     if (IsRemoteUsingInternetChannel(cfg, state))
         return _SendRemoteRelayAction(cfg, state, action, String(Integer(durationSec)))
     if (IsRemoteUsingBridgeChannel(cfg, state))
@@ -2664,6 +2690,10 @@ SendRemoteTimerCommand(cfg, state, action, durationSec := 0) {
 }
 
 SendRemoteStageNudge(cfg, state, message) {
+    if (IsRemoteReadOnlyRole(cfg, state)) {
+        ShowCaptureSafeMicroToast("Read-only Tally-Only role cannot send stage nudges.", 2200)
+        return false
+    }
     clean := Trim(String(message))
     if (clean = "")
         return false
@@ -2722,6 +2752,10 @@ OnRemoteClickerMute(cfg, state, thisHotkeyOrFromHud := "", *) {
     fromHudClick := (thisHotkeyOrFromHud == true)
     if (!fromHudClick && StrLower(Trim(String(cfg.HwMuteHotkey))) = "b" && IsRemoteTypingFocusActive()) {
         try Send("{Blind}b")
+        return
+    }
+    if (IsRemoteReadOnlyRole(cfg, state)) {
+        ShowCaptureSafeMicroToast("Read-only Tally-Only role cannot mute/unmute.", 2200)
         return
     }
     static lastTick := 0

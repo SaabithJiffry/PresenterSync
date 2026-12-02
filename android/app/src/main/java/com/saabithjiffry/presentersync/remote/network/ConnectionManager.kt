@@ -742,19 +742,19 @@ class ConnectionManager(
         }
     }
 
-    private enum class LanCandidateOutcome { NEXT_CANDIDATE, SWITCH_TO_WAN, STOP_LOOP }
+    internal enum class LanCandidateOutcome { NEXT_CANDIDATE, SWITCH_TO_WAN, STOP_LOOP }
 
-    private data class LanCandidateStep(
+    internal data class LanCandidateStep(
         val outcome: LanCandidateOutcome,
         val updatedConfig: RemoteConfig
     )
 
-    private suspend fun attemptLanCandidate(
-        gen: Int,
+    internal suspend fun attemptLanCandidate(
+        gen: Int = generation.get(),
         initialCfg: RemoteConfig,
         cand: CandidateEndpoint,
-        lanCycleStartMs: Long,
-        hasWanFallback: Boolean
+        lanCycleStartMs: Long = System.currentTimeMillis(),
+        hasWanFallback: Boolean = false
     ): LanCandidateStep {
         var effectiveCfg = initialCfg
         val remBudgetMs = FailoverPolicy.perCandidateBudgetRemainingMs(
@@ -781,7 +781,21 @@ class ConnectionManager(
             }
             when (bridgeAttempt.outcome) {
                 SessionOutcome.CANCELLED -> return LanCandidateStep(LanCandidateOutcome.STOP_LOOP, effectiveCfg)
-                SessionOutcome.AUTH_FAILED -> bridgeAuthRejected = true
+                SessionOutcome.AUTH_FAILED -> {
+                    if (isExplicitBridgeRevocation(bridgeAttempt.authErrorReason)) {
+                        configStore.update { prev ->
+                            prev.copy(
+                                sessionToken = "",
+                                obsPassword = "",
+                                directObsFallbackAllowed = false
+                            )
+                        }
+                        _uiState.value = _uiState.value.copy(directObsAllowed = false)
+                        transitionToAuthFailed("Host revoked/unpaired this device. Re-pair with Primary.")
+                        return LanCandidateStep(LanCandidateOutcome.STOP_LOOP, configStore.current)
+                    }
+                    bridgeAuthRejected = true
+                }
                 SessionOutcome.DISCONNECTED -> {
                     DiagnosticLogger.recordBreadcrumb(
                         "Failover",
@@ -1939,7 +1953,7 @@ class ConnectionManager(
         )
 
     fun sendAddBookmark(label: String, source: String = "quick_menu"): Boolean =
-        bridgeClient?.sendAddBookmark(label, source) ?: false
+        sendBridgeDeckAction { it.sendAddBookmark(label, source) }
 
     fun sendSessionReset(revokeGuests: Boolean = true, source: String = "director"): Boolean =
         sendDirectorAction(
@@ -2231,12 +2245,24 @@ class ConnectionManager(
         onProgress: (String) -> Unit = {}
     ): String {
         configStore.update { prev ->
+            val hostUuidChanged = payload.hostUuid.isNotBlank() &&
+                prev.pairedHostUuid.isNotBlank() &&
+                !prev.pairedHostUuid.equals(payload.hostUuid, ignoreCase = true)
+            val hostsChanged = payload.hostsCsv.isNotBlank() &&
+                prev.hostAddress.isNotBlank() &&
+                !prev.hostAddress.equals(payload.hostsCsv, ignoreCase = true) &&
+                (payload.hostUuid.isBlank() || prev.pairedHostUuid.isBlank())
+            val relayCodeChanged = payload.internetPairingCode.isNotBlank() &&
+                prev.internetPairingCode.isNotBlank() &&
+                !prev.internetPairingCode.equals(payload.internetPairingCode, ignoreCase = true)
+            val isNewHostTarget = hostUuidChanged || hostsChanged || relayCodeChanged
             prev.copy(
                 networkMode = payload.networkMode,
                 hostAddress = payload.hostsCsv.ifBlank { prev.hostAddress },
                 hostPort = payload.obsPort,
                 bridgePort = payload.bridgePort,
-                obsPassword = payload.obsPassword.ifEmpty { prev.obsPassword },
+                sessionToken = if (isNewHostTarget) "" else prev.sessionToken,
+                obsPassword = if (payload.obsPassword.isNotEmpty()) payload.obsPassword else if (isNewHostTarget) "" else prev.obsPassword,
                 targetMicName = payload.targetMicName.ifBlank { prev.targetMicName },
                 sessionPairingCode = payload.sessionCode.ifBlank { prev.sessionPairingCode },
                 internetPairingCode = payload.internetPairingCode.ifBlank { prev.internetPairingCode },

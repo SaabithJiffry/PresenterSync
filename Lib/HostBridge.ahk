@@ -264,6 +264,7 @@ class HostCompanionBridge {
     clients := Map()
     pairedDevices := Map()
     validTokens := Map()
+    revokedDeviceIds := Map()
     rateLimits := Map()
     tcpMsgFn := ""
     udpMsgFn := ""
@@ -561,8 +562,9 @@ class HostCompanionBridge {
         if (IsObject(this.cfg) && this.cfg.HasMethod("Write"))
             try this.cfg.Write("Settings", "SessionPairingCode", newCode)
         this.rateLimits := Map()
+        this.revokedDeviceIds := Map()
         if (revokePaired)
-            this.RevokeAllDevices()
+            this.RevokeAllDevices(false)
         return newCode
     }
 
@@ -682,6 +684,8 @@ class HostCompanionBridge {
         dev := this.pairedDevices[devId]
         devName := (dev.HasOwnProp("deviceName") && dev.deviceName != "") ? dev.deviceName : devId
         plat := (dev.HasOwnProp("platform") && dev.platform != "") ? dev.platform : "Remote"
+        if (!initiatedByClient && IsObject(this.cfg) && this.cfg.HasOwnProp("SessionPairingCode") && this.cfg.SessionPairingCode != "")
+            this.revokedDeviceIds[devId] := NormalizePairingCode(this.cfg.SessionPairingCode)
         if (dev.HasOwnProp("token") && dev.token != "" && this.validTokens.Has(dev.token))
             this.validTokens.Delete(dev.token)
         staleTokens := []
@@ -716,7 +720,13 @@ class HostCompanionBridge {
         return true
     }
 
-    RevokeAllDevices() {
+    RevokeAllDevices(recordRevoke := true) {
+        normCode := (recordRevoke && IsObject(this.cfg) && this.cfg.HasOwnProp("SessionPairingCode") && this.cfg.SessionPairingCode != "")
+            ? NormalizePairingCode(this.cfg.SessionPairingCode) : ""
+        if (normCode != "") {
+            for devId, _ in this.pairedDevices
+                this.revokedDeviceIds[devId] := normCode
+        }
         targets := []
         for _, cli in this.clients {
             if (cli.kind = "ws" && cli.authenticated)
@@ -775,17 +785,18 @@ class HostCompanionBridge {
         if (norm = "Director")
             return true
         cmd := StrLower(Trim(String(msgType)))
-        if (cmd = "ping" || cmd = "sync_req" || cmd = "disconnect" || cmd = "unpair" || cmd = "reconcile_fallback_state" || cmd = "nudge_ack")
+        if (cmd = "ping" || cmd = "sync_req" || cmd = "disconnect" || cmd = "unpair" || cmd = "nudge_ack")
             return true
         if (norm = "Tally-Only")
             return false
         ; Presenter allows mute, ppt, timer, stage_nudge, and live scene control (#1/#3) — blocks record, standby, panic, handoff, session_reset
+        ; reconcile_fallback_state additionally requires allowDirectObsFallback=true (enforced at dispatch)
         return (cmd = "toggle_mute" || cmd = "set_mute"
             || cmd = "ppt_next" || cmd = "ppt_prev" || cmd = "slide_start"
             || cmd = "timer_start" || cmd = "timer_pause" || cmd = "timer_reset"
             || cmd = "stage_nudge" || cmd = "add_bookmark"
             || cmd = "switch_scene" || cmd = "transition_scene" || cmd = "reset_active_scene"
-            || cmd = "presentation_pulse")
+            || cmd = "presentation_pulse" || cmd = "reconcile_fallback_state")
     }
 
     _SyncClientPolicyFromDevice(devId) {
@@ -887,8 +898,13 @@ class HostCompanionBridge {
             if (tier != "Pinned Room")
                 toRemove.Push(devId)
         }
-        for _, devId in toRemove
+        normCode := (IsObject(this.cfg) && this.cfg.HasOwnProp("SessionPairingCode") && this.cfg.SessionPairingCode != "")
+            ? NormalizePairingCode(this.cfg.SessionPairingCode) : ""
+        for _, devId in toRemove {
+            if (normCode != "")
+                this.revokedDeviceIds[devId] := normCode
             this.DisconnectDevice(devId, true)
+        }
         return toRemove.Length
     }
 
@@ -1905,23 +1921,38 @@ class HostCompanionBridge {
             this._SendHttpResponse(c, "401 Unauthorized", '{"ok":false,"error":"Invalid pairing code"}')
             return
         }
+        if (devId != "" && this.revokedDeviceIds.Has(devId) && this.revokedDeviceIds[devId] == hostCode) {
+            this._RecordPairingFailure(c.ip)
+            this._SendHttpResponse(c, "403 Forbidden", '{"ok":false,"error":"Device was revoked by host"}')
+            return
+        }
+        if (devId != "" && this.pairedDevices.Has(devId)) {
+            existingRole := this.pairedDevices[devId].HasOwnProp("role") ? HostCompanionBridge.NormalizeRole(this.pairedDevices[devId].role) : "Presenter"
+            if (existingRole = "Director") {
+                this._RecordPairingFailure(c.ip)
+                this._SendHttpResponse(c, "403 Forbidden", '{"ok":false,"error":"Director deviceId cannot be claimed via pairing code"}')
+                return
+            }
+        }
 
         this._ResetPairingFailures(c.ip)
-        if (this.pairedDevices.Has(devId)) {
+        isNewDevice := !this.pairedDevices.Has(devId)
+        if (!isNewDevice) {
             oldTok := this.pairedDevices[devId].token
             if (oldTok != "" && this.validTokens.Has(oldTok))
                 this.validTokens.Delete(oldTok)
             if (this.pairedDevices[devId].HasOwnProp("customName") && this.pairedDevices[devId].customName && this.pairedDevices[devId].deviceName != "")
                 devName := this.pairedDevices[devId].deviceName
         }
-        isNewDevice := !this.pairedDevices.Has(devId)
         platLow := StrLower(Trim(plat))
         isNativePlat := (platLow = "android" || platLow = "windows" || platLow = "remote" || platLow = "desktop")
         hadCustom := !isNewDevice && this.pairedDevices[devId].HasOwnProp("customName") && this.pairedDevices[devId].customName
         prevRole := (!isNewDevice && this.pairedDevices[devId].HasOwnProp("role")) ? HostCompanionBridge.NormalizeRole(this.pairedDevices[devId].role) : "Presenter"
         prevTrust := (!isNewDevice && this.pairedDevices[devId].HasOwnProp("trustTier")) ? HostCompanionBridge.NormalizeTrustTier(this.pairedDevices[devId].trustTier) : "Ephemeral Guest"
-        defaultNewAllowFb := (isNewDevice && isNativePlat && (prevRole = "Presenter" || prevRole = "Director"))
+        defaultNewAllowFb := (isNativePlat && (prevRole = "Presenter" || prevRole = "Director"))
         prevAllowFb := (!isNewDevice && this.pairedDevices[devId].HasOwnProp("allowDirectObsFallback")) ? !!this.pairedDevices[devId].allowDirectObsFallback : defaultNewAllowFb
+        if (prevRole = "Tally-Only")
+            prevAllowFb := false
         prevPaused := (!isNewDevice && this.pairedDevices[devId].HasOwnProp("paused")) ? !!this.pairedDevices[devId].paused : false
         prevExp := (!isNewDevice && this.pairedDevices[devId].HasOwnProp("expiresAt")) ? Integer(this.pairedDevices[devId].expiresAt) : 0
         sessionToken := this._IssueSessionToken(devId)
@@ -2070,8 +2101,12 @@ class HostCompanionBridge {
             pVer := c.appVersion
             SetTimer((*) => ShowPrimaryVersionMismatchBanner(this.cfg, this.state, pId, pName, pVer), -1)
         }
-        if (IsObject(msgObj) && msgObj.Has("clientFallbackState") && (msgObj["clientFallbackState"] is Map))
-            this._ReconcileClientFallbackState(c, msgObj["clientFallbackState"])
+        if (IsObject(msgObj) && msgObj.Has("clientFallbackState") && (msgObj["clientFallbackState"] is Map)) {
+            cRole := c.HasOwnProp("role") ? HostCompanionBridge.NormalizeRole(c.role) : "Presenter"
+            canReconcile := (cRole = "Director" || (c.HasOwnProp("allowDirectObsFallback") && !!c.allowDirectObsFallback)) && (!c.HasOwnProp("inputPaused") || !c.inputPaused)
+            if (canReconcile)
+                this._ReconcileClientFallbackState(c, msgObj["clientFallbackState"])
+        }
         this._QueueWsFrame(c, 0x1, this._BuildMuteStateJson())
         if (IsSet(SessionTimeline))
             SessionTimeline.Record("Remote", "Remote Joined: " (c.deviceName != "" ? c.deviceName : c.deviceId), this.state, c.platform)
@@ -2085,13 +2120,31 @@ class HostCompanionBridge {
         matched := false
         matchedByToken := false
         matchedDevId := ""
+        normHostCode := (IsObject(this.cfg) && this.cfg.HasOwnProp("SessionPairingCode") && this.cfg.SessionPairingCode != "")
+            ? NormalizePairingCode(this.cfg.SessionPairingCode) : ""
         if (token != "" && this.validTokens.Has(token)) {
+            matchedDevId := this.validTokens[token]
+            ; F-01: Strictly bind token to its issued deviceId (reject any deviceId spoofing attempt)
+            if (devId != "" && devId != matchedDevId) {
+                this._RecordPairingFailure(c.ip)
+                return false
+            }
             matched := true
             matchedByToken := true
-            matchedDevId := this.validTokens[token]
             this._ResetPairingFailures(c.ip)
-        } else if (code != "" && IsObject(this.cfg) && this.cfg.HasOwnProp("SessionPairingCode") && this.cfg.SessionPairingCode != "") {
-            if (NormalizePairingCode(code) == NormalizePairingCode(this.cfg.SessionPairingCode)) {
+        } else if (code != "" && normHostCode != "") {
+            if (NormalizePairingCode(code) == normHostCode) {
+                if (devId != "" && this.revokedDeviceIds.Has(devId) && this.revokedDeviceIds[devId] == normHostCode) {
+                    this._RecordPairingFailure(c.ip)
+                    return false
+                }
+                if (devId != "" && this.pairedDevices.Has(devId)) {
+                    existingRole := this.pairedDevices[devId].HasOwnProp("role") ? HostCompanionBridge.NormalizeRole(this.pairedDevices[devId].role) : "Presenter"
+                    if (existingRole = "Director") {
+                        this._RecordPairingFailure(c.ip)
+                        return false
+                    }
+                }
                 matched := true
                 this._ResetPairingFailures(c.ip)
             } else {
@@ -2103,16 +2156,19 @@ class HostCompanionBridge {
         if (!matched)
             return false
 
-        finalDevId := (devId != "") ? devId : (matchedDevId != "" ? matchedDevId : ("ws-" c.ip "-" c.sock))
+        finalDevId := matchedByToken ? matchedDevId : ((devId != "") ? devId : ("ws-" c.ip "-" c.sock))
         hadCustom := this.pairedDevices.Has(finalDevId) && this.pairedDevices[finalDevId].HasOwnProp("customName") && this.pairedDevices[finalDevId].customName
         finalName := (hadCustom && this.pairedDevices[finalDevId].deviceName != "") ? this.pairedDevices[finalDevId].deviceName : ((devName != "") ? devName : (this.pairedDevices.Has(finalDevId) ? this.pairedDevices[finalDevId].deviceName : "Smart Board"))
         finalPlat := (plat != "") ? plat : (this.pairedDevices.Has(finalDevId) ? this.pairedDevices[finalDevId].platform : "Remote")
 
         if (matchedByToken) {
             tokToKeep := token
-        } else if (this.pairedDevices.Has(finalDevId) && this.pairedDevices[finalDevId].HasOwnProp("token") && this.pairedDevices[finalDevId].token != "") {
-            tokToKeep := this.pairedDevices[finalDevId].token
         } else {
+            if (this.pairedDevices.Has(finalDevId) && this.pairedDevices[finalDevId].HasOwnProp("token") && this.pairedDevices[finalDevId].token != "") {
+                oldTok := this.pairedDevices[finalDevId].token
+                if (this.validTokens.Has(oldTok))
+                    this.validTokens.Delete(oldTok)
+            }
             tokToKeep := this._IssueSessionToken(finalDevId)
         }
 
@@ -2125,12 +2181,18 @@ class HostCompanionBridge {
         this._EvictStaleDeviceSockets(c, finalDevId)
 
         prevDev := this.pairedDevices.Has(finalDevId) ? this.pairedDevices[finalDevId] : ""
-        pairedAtVal := (IsObject(prevDev) && prevDev.pairedAt != "") ? prevDev.pairedAt : FormatTime(, "HH:mm:ss")
-        prevRole := (IsObject(prevDev) && prevDev.HasOwnProp("role")) ? HostCompanionBridge.NormalizeRole(prevDev.role) : "Presenter"
-        prevTrust := (IsObject(prevDev) && prevDev.HasOwnProp("trustTier")) ? HostCompanionBridge.NormalizeTrustTier(prevDev.trustTier) : "Ephemeral Guest"
-        prevAllowFb := (IsObject(prevDev) && prevDev.HasOwnProp("allowDirectObsFallback")) ? !!prevDev.allowDirectObsFallback : false
-        prevPaused := (IsObject(prevDev) && prevDev.HasOwnProp("paused")) ? !!prevDev.paused : false
-        prevExp := (IsObject(prevDev) && prevDev.HasOwnProp("expiresAt")) ? Integer(prevDev.expiresAt) : 0
+        isNewDevice := !IsObject(prevDev)
+        platLow := StrLower(Trim(finalPlat))
+        isNativePlat := (platLow = "android" || platLow = "windows" || platLow = "remote" || platLow = "desktop")
+        pairedAtVal := (!isNewDevice && prevDev.pairedAt != "") ? prevDev.pairedAt : FormatTime(, "HH:mm:ss")
+        prevRole := (!isNewDevice && prevDev.HasOwnProp("role")) ? HostCompanionBridge.NormalizeRole(prevDev.role) : "Presenter"
+        prevTrust := (!isNewDevice && prevDev.HasOwnProp("trustTier")) ? HostCompanionBridge.NormalizeTrustTier(prevDev.trustTier) : "Ephemeral Guest"
+        defaultNewAllowFb := (isNewDevice && isNativePlat && (prevRole = "Presenter" || prevRole = "Director"))
+        prevAllowFb := (!isNewDevice && prevDev.HasOwnProp("allowDirectObsFallback")) ? !!prevDev.allowDirectObsFallback : defaultNewAllowFb
+        if (prevRole = "Tally-Only")
+            prevAllowFb := false
+        prevPaused := (!isNewDevice && prevDev.HasOwnProp("paused")) ? !!prevDev.paused : false
+        prevExp := (!isNewDevice && prevDev.HasOwnProp("expiresAt")) ? Integer(prevDev.expiresAt) : 0
         unchanged := IsObject(prevDev)
             && prevDev.deviceName == finalName
             && prevDev.platform == finalPlat
@@ -2353,14 +2415,6 @@ class HostCompanionBridge {
             this._QueueWsFrame(c, 0x1, this._BuildMuteStateJson())
             return
         }
-        if (msgType = "reconcile_fallback_state") {
-            fbObj := (msgObj.Has("clientFallbackState") && (msgObj["clientFallbackState"] is Map)) ? msgObj["clientFallbackState"] : msgObj
-            if (this._ReconcileClientFallbackState(c, fbObj))
-                this.BroadcastMuteState(this.cfg, this.state)
-            else
-                this._QueueWsFrame(c, 0x1, this._BuildMuteStateJson())
-            return
-        }
         if (msgType = "disconnect") {
             this.DisconnectDevice(c.deviceId, false)
             return
@@ -2385,6 +2439,19 @@ class HostCompanionBridge {
         }
         if (!HostCompanionBridge.HasPermissionForCmd(cRole, msgType)) {
             this._QueueCmdResult(c, msgType, false, cmdId, "forbidden", "Role '" cRole "' lacks permission for " msgType)
+            return
+        }
+        if (msgType = "reconcile_fallback_state") {
+            canReconcile := (cRole = "Director" || (c.HasOwnProp("allowDirectObsFallback") && !!c.allowDirectObsFallback))
+            if (!canReconcile) {
+                this._QueueCmdResult(c, msgType, false, cmdId, "forbidden", "Direct OBS fallback reconciliation not permitted for this device")
+                return
+            }
+            fbObj := (msgObj.Has("clientFallbackState") && (msgObj["clientFallbackState"] is Map)) ? msgObj["clientFallbackState"] : msgObj
+            if (this._ReconcileClientFallbackState(c, fbObj))
+                this.BroadcastMuteState(this.cfg, this.state)
+            else
+                this._QueueWsFrame(c, 0x1, this._BuildMuteStateJson())
             return
         }
         if (expSeq > 0 && expSeq < this.stateSeq) {

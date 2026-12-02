@@ -307,6 +307,74 @@ try {
     AssertTrue(hb.state.sceneResetInProgress && obsLog.Length >= 1 && InStr(obsLog[1], '"requestType":"GetSceneItemList"') > 0, "P1-C: HandleHostRelayMessage dispatches reset_active_scene")
     hb.state.sceneResetInProgress := false
 
+    ; F-01 (adjusted): Token-deviceId binding, Director impersonation block, revocation block, and legitimate native Presenter QR re-pair preservation
+    hb.cfg.SessionPairingCode := "K7M-9P2"
+    hb.cfg.ObsPassword := "ObsSecF01!"
+    hb.cfg.EnableWS := true
+    hb.pairedDevices := Map()
+    hb.validTokens := Map()
+    hb.revokedDeviceIds := Map()
+    hb.rateLimits := Map()
+    hb.clients := Map()
+
+    ; Setup Director & Presenter records
+    hb.pairedDevices["dir-real"] := { deviceId: "dir-real", deviceName: "Director", platform: "Android", ip: "127.0.0.1", transport: "Bridge WS", token: "tok-dir-real", pairedAt: "10:00:00", lastSeenTick: A_TickCount, connected: false, customName: false, role: "Director", trustTier: "Pinned Room", allowDirectObsFallback: true, paused: false, expiresAt: 0 }
+    hb.validTokens["tok-dir-real"] := "dir-real"
+    hb.pairedDevices["pres-low"] := { deviceId: "pres-low", deviceName: "Pres", platform: "Web", ip: "127.0.0.1", transport: "Bridge WS", token: "tok-pres-low", pairedAt: "10:00:00", lastSeenTick: A_TickCount, connected: false, customName: false, role: "Presenter", trustTier: "Ephemeral Guest", allowDirectObsFallback: false, paused: false, expiresAt: 0 }
+    hb.validTokens["tok-pres-low"] := "pres-low"
+
+    spoofCli := { sock: 11, key: "k-spoof", kind: "ws", ip: "127.0.0.2", authenticated: false, recvBuf: Buffer(64), recvLen: 0, sendBuf: "" }
+    okSpoofTok := hb._TryAuthenticateWsClient(spoofCli, "tok-pres-low", "", "dir-real", "Evil", "Web")
+    AssertTrue(!okSpoofTok && !spoofCli.authenticated, "F-01: Token auth rejects mismatched devId attempting Director hijack")
+
+    codeDirCli := { sock: 12, key: "k-codedir", kind: "ws", ip: "127.0.0.3", authenticated: false, recvBuf: Buffer(64), recvLen: 0, sendBuf: "" }
+    okCodeDir := hb._TryAuthenticateWsClient(codeDirCli, "", "K7M-9P2", "dir-real", "FakeDir", "Web")
+    AssertTrue(!okCodeDir && !codeDirCli.authenticated, "F-01: Code auth without token rejects collision with existing Director deviceId")
+
+    ; Legitimate non-revoked native Presenter HTTP /pair + re-pair preserves M7D-I Direct OBS provisioning
+    httpRespLog := []
+    hbOrigSendHttp := hb.HasOwnProp("_SendHttpResponse")
+    nativeCli := { sock: 13, key: "k-nat", kind: "ws", ip: "127.0.0.4", authenticated: false, recvBuf: Buffer(64), recvLen: 0, sendBuf: "" }
+    okNatWs := hb._TryAuthenticateWsClient(nativeCli, "", "K7M-9P2", "and-native-1", "PixelTab", "Android")
+    AssertTrue(okNatWs && nativeCli.allowDirectObsFallback && nativeCli.role == "Presenter", "F-01: Legitimate native Android Presenter gets M7D-I allowDirectObsFallback")
+    firstNatTok := nativeCli.sessionToken
+    ; Native Presenter re-pairs cleanly via pairing code (e.g., QR re-scan after token loss) -> rotates token, preserves allowDirectObsFallback
+    nativeCli2 := { sock: 14, key: "k-nat2", kind: "ws", ip: "127.0.0.4", authenticated: false, recvBuf: Buffer(64), recvLen: 0, sendBuf: "" }
+    okNatRepair := hb._TryAuthenticateWsClient(nativeCli2, "", "K7M-9P2", "and-native-1", "PixelTab", "Android")
+    AssertTrue(okNatRepair && nativeCli2.allowDirectObsFallback && nativeCli2.sessionToken != firstNatTok && !hb.validTokens.Has(firstNatTok), "F-01: Non-revoked native Presenter QR re-pair rotates token and keeps M7D-I intact")
+
+    ; Explicit revocation blocks same-code re-pair until pairing code rotates
+    hb.UnpairDevice("and-native-1", false)
+    revCli := { sock: 15, key: "k-rev", kind: "ws", ip: "127.0.0.5", authenticated: false, recvBuf: Buffer(64), recvLen: 0, sendBuf: "" }
+    AssertTrue(!hb._TryAuthenticateWsClient(revCli, "", "K7M-9P2", "and-native-1", "PixelTab", "Android"), "F-01: Explicitly revoked device cannot silently re-pair on same pairing code")
+    newCode := hb.RotateSessionCode(false)
+    revCliNew := { sock: 16, key: "k-rev2", kind: "ws", ip: "127.0.0.5", authenticated: false, recvBuf: Buffer(64), recvLen: 0, sendBuf: "" }
+    AssertTrue(hb._TryAuthenticateWsClient(revCliNew, "", newCode, "and-native-1", "PixelTab", "Android"), "F-01: Revoked device can re-pair once operator rotates SessionPairingCode")
+
+    ; Tally-Only cannot escalate via code re-pair
+    hb.pairedDevices["tally-sticky"] := { deviceId: "tally-sticky", deviceName: "TallyBoard", platform: "Android", ip: "127.0.0.6", transport: "Bridge WS", token: "tok-tally-1", pairedAt: "10:00:00", lastSeenTick: A_TickCount, connected: false, customName: false, role: "Tally-Only", trustTier: "Ephemeral Guest", allowDirectObsFallback: false, paused: true, expiresAt: 0 }
+    tallyReCli := { sock: 17, key: "k-tal", kind: "ws", ip: "127.0.0.6", authenticated: false, recvBuf: Buffer(64), recvLen: 0, sendBuf: "" }
+    AssertTrue(hb._TryAuthenticateWsClient(tallyReCli, "", newCode, "tally-sticky", "TallyBoard", "Android") && tallyReCli.role == "Tally-Only" && tallyReCli.inputPaused && !tallyReCli.allowDirectObsFallback, "F-01: Code re-pair preserves Tally-Only, paused, and allowDirectObsFallback=false restrictions")
+
+    ; F-03: reconcile_fallback_state strictly gated behind Tally-Only, inputPaused, allowDirectObsFallback, and expiresAt
+    AssertTrue(!HostCompanionBridge.HasPermissionForCmd("Tally-Only", "reconcile_fallback_state"), "F-03: Tally-Only lacks permission for reconcile_fallback_state")
+    hb.state.isStandby := false
+    sentFrames := []
+    tallySockCli := { sock: 18, key: "k-ts", kind: "ws", ip: "127.0.0.1", authenticated: true, deviceId: "tally-1", deviceName: "T", platform: "Web", role: "Tally-Only", allowDirectObsFallback: false, inputPaused: false, expiresAt: 0, lastRxTick: A_TickCount, cmdCache: Map() }
+    hb._HandleWsTextMessage(tallySockCli, '{"type":"reconcile_fallback_state","cmdId":"r1","clientFallbackState":{"fromDirectObsFallback":true,"isStandby":true}}')
+    AssertTrue(!hb.state.isStandby && sentFrames.Length >= 1 && InStr(sentFrames[1], '"forbidden"') > 0, "F-03: Tally-Only reconcile_fallback_state blocked with forbidden NACK")
+
+    sentFrames := []
+    presNoFbCli := { sock: 19, key: "k-pnf", kind: "ws", ip: "127.0.0.1", authenticated: true, deviceId: "p-nf", deviceName: "P", platform: "Web", role: "Presenter", allowDirectObsFallback: false, inputPaused: false, expiresAt: 0, lastRxTick: A_TickCount, cmdCache: Map() }
+    hb._HandleWsTextMessage(presNoFbCli, '{"type":"reconcile_fallback_state","cmdId":"r2","clientFallbackState":{"fromDirectObsFallback":true,"isStandby":true}}')
+    AssertTrue(!hb.state.isStandby && sentFrames.Length >= 1 && InStr(sentFrames[1], '"forbidden"') > 0, "F-03: Presenter without allowDirectObsFallback cannot reconcile fallback state")
+
+    sentFrames := []
+    dirFbCli := { sock: 20, key: "k-df", kind: "ws", ip: "127.0.0.1", authenticated: true, deviceId: "d-ok", deviceName: "D", platform: "Android", role: "Director", allowDirectObsFallback: true, inputPaused: false, expiresAt: 0, lastRxTick: A_TickCount, cmdCache: Map() }
+    hb._HandleWsTextMessage(dirFbCli, '{"type":"reconcile_fallback_state","cmdId":"r3","clientFallbackState":{"fromDirectObsFallback":true,"isStandby":true,"previousScene":"Main","standbyScene":"BRB"}}')
+    AssertTrue(hb.state.isStandby, "F-03: Unpaused Director with Direct OBS fallback can reconcile fallback state")
+    hb.state.isStandby := false
+
 } catch as err {
     g_Failed++
     g_FailMessages.Push("UNCAUGHT EXCEPTION: " err.Message " (" err.File ":" err.Line ")")

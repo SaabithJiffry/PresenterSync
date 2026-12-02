@@ -3,7 +3,14 @@ package com.saabithjiffry.presentersync.remote.network
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
+import com.saabithjiffry.presentersync.remote.config.NetworkMode
+import com.saabithjiffry.presentersync.remote.config.ParsedConnectionPayload
 import com.saabithjiffry.presentersync.remote.config.RemoteConfigStore
+import kotlinx.coroutines.runBlocking
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -85,6 +92,86 @@ class DirectObsFallbackTest {
                 ConnectionUiState(activeScene = "Main", previewScene = "", previousProgramScene = "", scenes = listOf("Main"))
             )
         )
+    }
+
+    @Test
+    fun explicitBridgeRevocationWipesSecretsAndBlocksDirectObsFailover() = runBlocking {
+        val bridgeServer = MockWebServer()
+        val obsServer = MockWebServer()
+        bridgeServer.start()
+        obsServer.start()
+        try {
+            bridgeServer.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                override fun onMessage(webSocket: WebSocket, text: String) {
+                    if (text.contains("\"type\":\"auth\"")) {
+                        webSocket.send("""{"type":"auth_error","error":"Device unpaired by host"}""")
+                    }
+                }
+            }))
+
+            configStore.update {
+                it.copy(
+                    hostAddress = "127.0.0.1",
+                    bridgePort = bridgeServer.port,
+                    hostPort = obsServer.port,
+                    sessionToken = "stale-tok-123",
+                    sessionPairingCode = "K7M-9P2",
+                    obsPassword = "SecretObsPassword!",
+                    directObsFallbackAllowed = true
+                )
+            }
+
+            val step = manager.attemptLanCandidate(
+                initialCfg = configStore.current,
+                cand = CandidateEndpoint(
+                    host = "127.0.0.1",
+                    port = obsServer.port,
+                    scheme = "ws",
+                    path = "",
+                    url = "ws://127.0.0.1:${obsServer.port}",
+                    raw = "ws://127.0.0.1:${obsServer.port}"
+                )
+            )
+
+            assertEquals(ConnectionManager.LanCandidateOutcome.STOP_LOOP, step.outcome)
+            assertEquals(0, obsServer.requestCount)
+            assertEquals("", configStore.current.sessionToken)
+            assertEquals("", configStore.current.obsPassword)
+            assertFalse(configStore.current.directObsFallbackAllowed)
+            assertFalse(manager.uiState.value.directObsAllowed)
+        } finally {
+            runCatching { bridgeServer.shutdown() }
+            runCatching { obsServer.shutdown() }
+        }
+    }
+
+    @Test
+    fun applyDeepLinkPayloadClearsStaleCrossHostSecrets() = runBlocking {
+        configStore.update {
+            it.copy(
+                networkMode = NetworkMode.INTERNET,
+                hostAddress = "192.168.1.10",
+                pairedHostUuid = "host-uuid-a",
+                internetPairingCode = "PS-HOST-A",
+                sessionToken = "tok-host-a",
+                obsPassword = "pw-host-a"
+            )
+        }
+        manager.applyDeepLinkPayload(
+            ParsedConnectionPayload(
+                networkMode = NetworkMode.INTERNET,
+                hostsCsv = "192.168.2.20",
+                obsPort = 4455,
+                bridgePort = 4456,
+                obsPassword = "",
+                targetMicName = "Mic/Aux",
+                sessionCode = "",
+                internetPairingCode = "PS-HOST-B",
+                hostUuid = "host-uuid-b"
+            )
+        )
+        assertEquals("", configStore.current.sessionToken)
+        assertEquals("", configStore.current.obsPassword)
     }
 
     private class InMemoryPrefsContext : ContextWrapper(null) {

@@ -28,6 +28,17 @@ class BridgeRelayClientTest {
         assertNull(BridgeRelayClient.parseTargetUri("presentersync://pair?v=2&h=192.168.1.1"))
         assertNull(BridgeRelayClient.parseTargetUri("presentersync-bridge://handoff?v=1&ips=192.168.1.25&p=70000&n=0123456789abcdef"))
         assertNull(BridgeRelayClient.parseTargetUri("presentersync-bridge://handoff?v=1&ips=192.168.1.25&p=51234&n=short"))
+
+        // F-11: Strict parsed numeric IPv4 private/loopback validation + malformed percent-encoding guard
+        val rfc1918 = BridgeRelayClient.parseTargetUri(
+            "presentersync-bridge://handoff?v=1&ips=172.16.0.5,172.31.255.10,127.0.0.1&p=51234&n=0123456789abcdef"
+        )
+        assertNotNull(rfc1918)
+        assertEquals(listOf("172.16.0.5", "172.31.255.10", "127.0.0.1"), rfc1918!!.ips)
+
+        assertNull(BridgeRelayClient.parseTargetUri("presentersync-bridge://handoff?v=1&ips=172.15.0.1,172.32.0.1,8.8.8.8&p=51234&n=0123456789abcdef"))
+        assertNull(BridgeRelayClient.parseTargetUri("presentersync-bridge://handoff?v=1&ips=192.168.1.1.evil.com,010.0.0.1&p=51234&n=0123456789abcdef"))
+        assertNull(BridgeRelayClient.parseTargetUri("presentersync-bridge://handoff?v=1&ips=192.168.1.25&p=51234&n=0123456789abcdef&name=%ZZ"))
     }
 
     @Test

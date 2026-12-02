@@ -535,6 +535,7 @@ fun ConnectionSettingsForm(
     if (targetToConfirm != null) {
         AlertDialog(
             onDismissRequest = { if (!bridgeRelaySending) pendingBridgeTarget = null },
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             title = { Text("Pair Windows Remote?") },
             text = {
                 Text(
@@ -595,6 +596,7 @@ fun ConnectionSettingsForm(
     if (fbMsg != null) {
         AlertDialog(
             onDismissRequest = { bridgeRelayFallback = null },
+            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             title = { Text("Windows Remote Unreachable") },
             text = { Text(fbMsg) },
             confirmButton = {

@@ -38,22 +38,45 @@ class BridgeRelayClient(
             .writeTimeout(2500, TimeUnit.MILLISECONDS)
             .build()
 
+        /** Validates strict dotted-quad IPv4 literals restricted to private RFC1918 / loopback ranges. */
+        internal fun isPrivateOrLoopbackIpv4(host: String): Boolean {
+            val parts = host.trim().split('.')
+            if (parts.size != 4) return false
+            val octets = IntArray(4)
+            for (i in 0..3) {
+                val seg = parts[i]
+                if (seg.isEmpty() || seg.length > 3 || !seg.all { it in '0'..'9' }) return false
+                if (seg.length > 1 && seg[0] == '0') return false
+                val v = seg.toIntOrNull() ?: return false
+                if (v !in 0..255) return false
+                octets[i] = v
+            }
+            val o0 = octets[0]
+            val o1 = octets[1]
+            return o0 == 10 ||
+                (o0 == 172 && o1 in 16..31) ||
+                (o0 == 192 && o1 == 168) ||
+                o0 == 127
+        }
+
         fun parseTargetUri(rawUri: String): BridgeHandoffTarget? {
             val trimmed = rawUri.trim()
             if (trimmed.isEmpty()) return null
             val uri = runCatching { URI(trimmed) }.getOrNull() ?: return null
             if (!uri.scheme.equals("presentersync-bridge", ignoreCase = true)) return null
             if (!uri.host.equals("handoff", ignoreCase = true)) return null
-            val params = buildMap<String, String> {
-                val rawQ = uri.rawQuery ?: ""
-                for (pair in rawQ.split('&')) {
-                    if (pair.isEmpty()) continue
-                    val eq = pair.indexOf('=')
-                    val k = URLDecoder.decode(if (eq >= 0) pair.substring(0, eq) else pair, StandardCharsets.UTF_8.name())
-                    val v = if (eq >= 0) URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8.name()) else ""
-                    if (k.isNotEmpty()) put(k, v)
+            val params = runCatching {
+                buildMap<String, String> {
+                    val rawQ = uri.rawQuery ?: ""
+                    for (pair in rawQ.split('&')) {
+                        if (pair.isEmpty()) continue
+                        val eq = pair.indexOf('=')
+                        val k = URLDecoder.decode(if (eq >= 0) pair.substring(0, eq) else pair, StandardCharsets.UTF_8.name())
+                        val v = if (eq >= 0) URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8.name()) else ""
+                        if (k.isNotEmpty()) put(k, v)
+                    }
                 }
-            }
+            }.getOrNull() ?: return null
             val port = params["p"]?.trim()?.toIntOrNull()?.takeIf { it in 1..65535 }
                 ?: return null
             val nonce = params["n"]?.trim().orEmpty()
@@ -61,7 +84,7 @@ class BridgeRelayClient(
             val ips = params["ips"].orEmpty()
                 .split(',', ';')
                 .map { it.trim() }
-                .filter { it.isNotEmpty() }
+                .filter { isPrivateOrLoopbackIpv4(it) }
                 .distinct()
             if (ips.isEmpty()) return null
             val remoteName = params["name"]?.trim().orEmpty().ifBlank { "Windows Remote" }
