@@ -68,8 +68,12 @@ bridge.pairedDevices["web-e2e-01"] := {{
     allowDirectObsFallback: false,
     paused: false,
     expiresAt: 0,
-    token: ""
+    pairedAt: "2026-01-01 00:00:00",
+    ip: "127.0.0.1",
+    transport: "ws",
+    token: "e2edirectortoken0123456789abcdef0123456789"
 }}
+bridge.validTokens["e2edirectortoken0123456789abcdef0123456789"] := "web-e2e-01"
 info := '{{"ok":true,"tcpPort":' bridge.boundTcpPort ',"sessionCode":"' cfg.SessionPairingCode '"}}'
 FileAppend(info, "{ready_path}", "UTF-8")
 Persistent(true)
@@ -113,11 +117,20 @@ def main() -> int:
             p_status, p_json = ec.http_json(
                 "POST",
                 f"{base_url}/pair",
-                {"code": code, "deviceId": "web-e2e-01", "deviceName": "WebE2E", "platform": "Web"},
+                {"code": code, "deviceId": "web-e2e-01-pair", "deviceName": "WebE2EPair", "platform": "Web"},
             )
             assert p_status == 200 and p_json.get("ok") is True and p_json.get("sessionToken")
-            tok = p_json["sessionToken"]
-            print("[PASS] POST /pair issued sessionToken")
+            print("[PASS] POST /pair issued sessionToken to a fresh Presenter deviceId")
+
+            # Pairing code must never claim an existing Director deviceId (approved security spec)
+            d_status, d_json = ec.http_json(
+                "POST",
+                f"{base_url}/pair",
+                {"code": code, "deviceId": "web-e2e-01", "deviceName": "WebE2E", "platform": "Web"},
+            )
+            assert d_status == 403 and d_json.get("ok") is False, f"Director claim not rejected: {d_status} {d_json}"
+            print("[PASS] POST /pair rejects claiming an existing Director deviceId")
+            tok = "e2edirectortoken0123456789abcdef0123456789"
 
             # 3. WS /ws Web Remote flow
             ws, buf = ec.ws_connect("127.0.0.1", port, "/ws")
