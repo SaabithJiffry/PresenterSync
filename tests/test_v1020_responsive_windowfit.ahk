@@ -285,6 +285,9 @@ AssertTrue(fit150.clamped && fit150.w == 900 && fit150.h == 655, "1366x768 @ 150
 minDip150 := WindowFit.ComputeMinDipSize(720, 570, 1366, 1.5, 0.90)
 AssertTrue(minDip150.w == 720 && minDip150.h == 260, "ComputeMinDipSize preserves 720 DIP width floor on 1366@150% while allowing vertical scroll shrink")
 
+unclampedDip := WindowFit.ComputeUnclampedDesignDip(380, 720, [{x: 16, y: 12, w: 360, h: 20}, {x: 16, y: 790, w: 360, h: 24}], 20, 16)
+AssertTrue(unclampedDip.w >= 396 && unclampedDip.h >= 830, "ComputeUnclampedDesignDip preserves true bottom extent (" Round(unclampedDip.h) ") when window is clamped to 720 DIP")
+
 ; ============================================================================
 ; 2. Deterministic Safe Inference & Collision Guard Unit Tests
 ; ============================================================================
@@ -311,6 +314,39 @@ AssertTrue(!spB1.hasFX && !spB1.hasFW && !spB2.hasFX && !spB2.hasFW, "Auto FX/FW
 AssertTrue(spBlk.W == 0, "Same-row collision guard clears W:1 when gap < 8 DIP or right sibling stationary")
 AssertTrue(spInner.B == 0, "Controls inside GroupBox never auto-infer B:1")
 CloseTestDialog(gInf)
+
+; Pass-2 Same-Column B>0 Guard + Clamped-Screen Tall Dialog Simulation (1024x720 -> 1440x900 / 1920x1080)
+gTall := Gui("+AlwaysOnTop", "Clamped Screen Footer Guard Test")
+gTall.MarginX := 20, gTall.MarginY := 16
+gTall.Add("Text", "xm y16 w360 h20", "Top Header")
+edTallMic := gTall.Add("Edit", "xm y640 w360 h24", "Mic/Aux")
+lblTallLower := gTall.Add("Text", "xm y676 w360 h20", "Mid-form Label Above Explicit Static Text")
+txtTallStatus := gTall.Add("Text", "xm y706 w360 h20 Center", "Status: Explicit W:1 B:0")
+btnTallFoot := gTall.Add("Button", "xm y738 w360 h32", "Save & Reconnect")
+WindowFit.RegisterAnchor(gTall, edTallMic, {W: 1})
+WindowFit.RegisterAnchor(gTall, txtTallStatus, {W: 1})
+WindowFit.RegisterAnchor(gTall, btnTallFoot, {W: 1, B: 1})
+WindowFit.Show(gTall, "w400 h700 Center")
+tallSt := WindowFit._states[gTall.Hwnd]
+spMidLbl := GetSpecObj(gTall.Hwnd, lblTallLower.Hwnd)
+AssertTrue(tallSt.designH >= 780 && spMidLbl.B == 0, "Clamped Show captures unclamped designH (" Round(tallSt.designH) ") and leaves mid-form Text B=0")
+; Verify Pass-2 clears inferred B:1 directly even when designH is artificially truncated to 710
+WindowFit._pendingAnchors[gTall.Hwnd] := Map(txtTallStatus.Hwnd, {W: 1}, btnTallFoot.Hwnd, {W: 1, B: 1}, edTallMic.Hwnd, {W: 1})
+truncItems := WindowFit._BuildResponsiveItems(gTall, 400, 710, WindowFit._GetDpiScale(gTall.Hwnd))
+truncLblB := -1
+for it in truncItems {
+    if (it.hwnd == lblTallLower.Hwnd)
+        truncLblB := it.spec.B
+}
+AssertTrue(truncLblB == 0, "Pass-2 same-column bottom-anchor guard clears B:1 above B:0 sibling even if designH is truncated")
+for tallVp in [{n: "1024x720", w: 1024, h: 720}, {n: "1440x900", w: 1440, h: 900}, {n: "1920x1080", w: 1920, h: 1080}] {
+    DllCall("user32\SetWindowPos", "ptr", gTall.Hwnd, "ptr", 0, "int", 0, "int", 0, "int", tallVp.w, "int", tallVp.h, "uint", 0x0016)
+    Sleep(15)
+    WindowFit.ApplyResponsiveLayout(gTall.Hwnd)
+    WindowFit._Refresh(gTall.Hwnd)
+    AuditCurrentViewport(gTall.Hwnd, "ClampedTall [" tallVp.n "]", false)
+}
+CloseTestDialog(gTall)
 
 ; ============================================================================
 ; 3. Live GUI resize + Tab2 recalculation + Finding B floor + Scrolled-Resize Drift + Cleanup

@@ -162,6 +162,23 @@ class WindowFit {
         return {x: nx, y: ny, w: nw, h: nh}
     }
 
+    ; Pure helper: derive unclamped design size in DIP from current client DIP and child control DIP rects.
+    static ComputeUnclampedDesignDip(clientW_dip, clientH_dip, childRectsDip, marginX := 8, marginY := 8) {
+        maxW := Max(1.0, Float(clientW_dip))
+        maxH := Max(1.0, Float(clientH_dip))
+        if (IsObject(childRectsDip)) {
+            for rc in childRectsDip {
+                if (!IsObject(rc))
+                    continue
+                if ((rc.x + rc.w + marginX) > maxW)
+                    maxW := rc.x + rc.w + marginX
+                if ((rc.y + rc.h + marginY) > maxH)
+                    maxH := rc.y + rc.h + marginY
+            }
+        }
+        return {w: maxW, h: maxH}
+    }
+
     ; Pure helper (unit-testable): clamp outer physical size to a fraction of physical work area.
     static ClampOuterSize(outerW, outerH, workW, workH, fraction := 0.90) {
         maxW := Max(320, Floor(workW * fraction))
@@ -275,8 +292,31 @@ class WindowFit {
         }
 
         dpiScale := WindowFit._GetDpiScale(hwnd)
-        designW := IsObject(stPrev) ? stPrev.designW : Max(1.0, cr.w / dpiScale)
-        designH := IsObject(stPrev) ? stPrev.designH : Max(1.0, cr.h / dpiScale)
+        if (IsObject(stPrev)) {
+            designW := stPrev.designW
+            designH := stPrev.designH
+        } else {
+            rawRectsDip := []
+            try {
+                for ctrl in g {
+                    if (!ctrl.Hwnd)
+                        continue
+                    parentHwnd := 0
+                    try parentHwnd := DllCall("GetParent", "ptr", ctrl.Hwnd, "ptr")
+                    if (parentHwnd && parentHwnd != hwnd)
+                        continue
+                    cRcPx := WindowFit._GetChildClientRectPx(hwnd, ctrl.Hwnd)
+                    if (cRcPx.w <= 0 || cRcPx.h <= 0)
+                        continue
+                    rawRectsDip.Push({x: cRcPx.x / dpiScale, y: cRcPx.y / dpiScale, w: cRcPx.w / dpiScale, h: cRcPx.h / dpiScale})
+                }
+            }
+            marginX := (IsObject(g) && g.MarginX > 0) ? g.MarginX : 8
+            marginY := (IsObject(g) && g.MarginY > 0) ? g.MarginY : 8
+            unclamped := WindowFit.ComputeUnclampedDesignDip(cr.w / dpiScale, cr.h / dpiScale, rawRectsDip, marginX, marginY)
+            designW := unclamped.w
+            designH := unclamped.h
+        }
 
         wa := WindowFit.GetActiveWorkArea(hwnd, preferWinMon)
         workW := wa.r - wa.l
@@ -509,6 +549,22 @@ class WindowFit {
                     if (sib.base.x < ax2 - 2.0 && (sib.base.x + sib.base.w) > ax1 + 2.0) {
                         if (sib.base.y >= ayBot - 4.0 && sib.spec.B < 1.0) {
                             entry.spec.H := 0.0
+                            break
+                        }
+                    }
+                }
+            }
+            ; Same-column bottom-anchor guard: if inferred B > 0, never let it slide onto a lower sibling with smaller B
+            if (entry.spec.B > 0.0) {
+                ax1 := entry.base.x
+                ax2 := entry.base.x + entry.base.w
+                ayBot := entry.base.y + entry.base.h
+                for sib in items {
+                    if (sib.hwnd == entry.hwnd || _AreRelatedContainer(entry, sib))
+                        continue
+                    if (sib.base.x < ax2 - 2.0 && (sib.base.x + sib.base.w) > ax1 + 2.0) {
+                        if (sib.base.y >= ayBot - 4.0 && sib.spec.B < entry.spec.B) {
+                            entry.spec.B := 0.0
                             break
                         }
                     }
