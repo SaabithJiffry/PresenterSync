@@ -758,14 +758,23 @@ AuditRemoteDialog(name, dlgObj, minW := 260, minH := 120) {{
         return
     }}
     dlgObj.GetClientPos(,, &cw, &ch)
+    si := Buffer(28, 0)
+    NumPut("UInt", 28, si, 0)
+    NumPut("UInt", 0x07, si, 4)
+    siOk := DllCall("user32\GetScrollInfo", "Ptr", dlgObj.Hwnd, "Int", 1, "Ptr", si.Ptr, "Int")
+    nMax := siOk ? NumGet(si, 12, "Int") : 0
+    nPage := siOk ? NumGet(si, 16, "UInt") : 0
+    dpi := 0
+    try dpi := DllCall("user32\GetDpiForWindow", "Ptr", dlgObj.Hwnd, "UInt")
+    dpiScale := (dpi >= 96) ? (dpi / 96.0) : (A_ScreenDPI / 96.0)
+    isVScroll := (siOk && nMax > 0 && nPage > 0 && (nMax + 1) > nPage)
+    effH := isVScroll ? Max(ch, Round((nMax + 1) / dpiScale)) : ch
     insideOk := true
     maxBot := 0
     for ctrl in dlgObj {{
         ctrl.GetPos(&x, &y, &w, &h)
-        if (x < 0 || y < 0 || (x + w) > (cw + 2) || (y + h) > (ch + 2)) {{
+        if (x < 0 || y < 0 || (x + w) > (cw + 2) || (y + h) > (effH + 2))
             insideOk := false
-            break
-        }}
         if (y + h > maxBot)
             maxBot := y + h
     }}
@@ -812,8 +821,8 @@ AuditRemoteDialog(name, dlgObj, minW := 260, minH := 120) {{
     }}
     WinClose("ahk_id " dlgObj.Hwnd)
     Assert(name " layout, tabs & control bounds valid",
-        cw >= minW && ch >= minH && insideOk && (ch - maxBot) >= 8 && tabRowOk && overlapOk,
-        Format("Client={{}}x{{}}, maxBot={{}}, tabRowOk={{}}, overlapOk={{}}", cw, ch, maxBot, tabRowOk, overlapOk))
+        cw >= minW && ch >= minH && insideOk && (effH - maxBot) >= 8 && tabRowOk && overlapOk,
+        Format("Client={{}}x{{}}, effH={{}}, vScroll={{}}, maxBot={{}}, tabRowOk={{}}, overlapOk={{}}", cw, ch, effH, isVScroll, maxBot, tabRowOk, overlapOk))
 }}
 
 AuditRemoteDialog("Remote OBS Connection UI", ShowRemoteConnectionUI(dualRemCfg, dualRemState, false), 360, 380)
