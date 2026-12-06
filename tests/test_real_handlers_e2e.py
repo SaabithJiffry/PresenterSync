@@ -299,6 +299,9 @@ def build_ahk_harness(auth_port, noauth_port, result_path, work_dir):
         extract_ahk_block(remote_src, "NotifyRemoteActivity("),
         extract_ahk_block(remote_src, "ConnectToRemoteOBS("),
         extract_ahk_block(remote_src, "SendRemoteRelaySyncRequest("),
+        extract_ahk_block(remote_src, "ClearPendingRemoteWanBootstrap("),
+        extract_ahk_block(remote_src, "SendRemoteRelayPairBootstrap("),
+        extract_ahk_block(remote_src, "ScheduleRemoteWanBootstrapFallback("),
         extract_ahk_block(remote_src, "_SendRemoteRelayAction("),
         extract_ahk_block(remote_src, "OnRemoteBridgeHandshakeTimeout("),
         extract_ahk_block(remote_src, "StartRemoteBridgeHandshakeWatchdog("),
@@ -908,6 +911,12 @@ ExitApp(FailCount > 0 ? 1 : 0)
 
 
 def main():
+    for _stream in (sys.stdout, sys.stderr):
+        if hasattr(_stream, "reconfigure"):
+            try:
+                _stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     if not AHK_EXE.exists():
         print(f"ERROR: AutoHotkey64.exe not found at {AHK_EXE}", file=sys.stderr)
         sys.exit(2)
@@ -929,7 +938,7 @@ def main():
                     timeout=14,
                 )
             except subprocess.TimeoutExpired as exc:
-                output = result_path.read_text(encoding="utf-8") if result_path.exists() else ""
+                output = result_path.read_text(encoding="utf-8-sig") if result_path.exists() else ""
                 print("TIMEOUT! Partial log:\n" + output)
                 if exc.stdout:
                     print("STDOUT:", exc.stdout)
@@ -937,7 +946,7 @@ def main():
                     print("STDERR:", exc.stderr, file=sys.stderr)
                 sys.exit(1)
 
-            output = result_path.read_text(encoding="utf-8") if result_path.exists() else ""
+            output = result_path.read_text(encoding="utf-8-sig") if result_path.exists() else ""
             print(output.strip())
             if proc.stdout.strip():
                 print("AHK STDOUT:", proc.stdout.strip())
