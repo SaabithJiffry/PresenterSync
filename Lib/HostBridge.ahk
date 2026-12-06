@@ -842,6 +842,66 @@ class HostCompanionBridge {
         return sent
     }
 
+    AuthorizeWanBootstrap(devId, devName, plat, normSessCode, cfgOverride := "") {
+        useCfg := IsObject(cfgOverride) ? cfgOverride : this.cfg
+        cleanId := Trim(String(devId))
+        if (cleanId = "")
+            return { ok: false, reason: "invalid_request", role: "Presenter", allowDirectObsFallback: false }
+
+        if (this.revokedDeviceIds.Has(cleanId) && this.revokedDeviceIds[cleanId] == normSessCode)
+            return { ok: false, reason: "revoked", role: "Presenter", allowDirectObsFallback: false }
+
+        wsAllowed := (IsObject(useCfg) && (!useCfg.HasOwnProp("EnableWS") || useCfg.EnableWS))
+        cleanPlat := Trim(String(plat))
+        if (cleanPlat = "")
+            cleanPlat := "Android"
+        platLow := StrLower(cleanPlat)
+        isNativePlat := (platLow = "android" || platLow = "windows" || platLow = "remote" || platLow = "desktop")
+
+        if (this.pairedDevices.Has(cleanId)) {
+            existing := this.pairedDevices[cleanId]
+            prevRole := existing.HasOwnProp("role") ? HostCompanionBridge.NormalizeRole(existing.role) : "Presenter"
+            if (prevRole = "Director")
+                return { ok: false, reason: "director_protected", role: "Director", allowDirectObsFallback: false }
+            prevPaused := (existing.HasOwnProp("paused") && !!existing.paused)
+            prevExp := (existing.HasOwnProp("expiresAt") && IsInteger(existing.expiresAt)) ? Integer(existing.expiresAt) : 0
+            isExpired := (prevExp > 0 && GetCurrentUnixEpochSec() > prevExp)
+            prevAllowFb := existing.HasOwnProp("allowDirectObsFallback") ? !!existing.allowDirectObsFallback : (isNativePlat && prevRole = "Presenter")
+            allowFb := wsAllowed && (prevRole != "Tally-Only") && !prevPaused && !isExpired && prevAllowFb
+            existing.lastSeenTick := A_TickCount
+            return { ok: true, reason: "", role: prevRole, allowDirectObsFallback: allowFb }
+        }
+
+        allowFb := wsAllowed && isNativePlat
+        if (this.HasMethod("_IssueSessionToken")) {
+            cleanName := Trim(String(devName))
+            if (cleanName = "")
+                cleanName := (platLow = "windows") ? "Windows Remote" : "Android Remote"
+            tok := this._IssueSessionToken(cleanId)
+            this.validTokens[tok] := cleanId
+            this.pairedDevices[cleanId] := {
+                deviceId: cleanId,
+                deviceName: cleanName,
+                platform: cleanPlat,
+                ip: "WAN",
+                transport: "WAN Relay",
+                token: tok,
+                pairedAt: FormatTime(, "HH:mm:ss"),
+                lastSeenTick: A_TickCount,
+                connected: false,
+                customName: false,
+                role: "Presenter",
+                trustTier: "Ephemeral Guest",
+                allowDirectObsFallback: allowFb,
+                paused: false,
+                expiresAt: 0
+            }
+            if (IsObject(useCfg) && useCfg.HasMethod("Write"))
+                try this.SavePairedDevices()
+        }
+        return { ok: true, reason: "", role: "Presenter", allowDirectObsFallback: allowFb }
+    }
+
     SetDeviceRole(devId, role) {
         if (!this.pairedDevices.Has(devId))
             return false

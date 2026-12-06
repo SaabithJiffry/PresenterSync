@@ -33,6 +33,8 @@ interface RelaySessionCallbacks {
     ) {}
     fun onRelayTelemetryState(telemetry: RelayTelemetryState) {}
     fun onRelayWarning(code: String, message: String) {}
+    fun onRelayObsFallbackProvisioned(port: Int, targetMic: String, password: String, directObsAllowed: Boolean) {}
+    fun onRelayBootstrapDenied(reason: String) {}
     fun onStageNudgeReceived(message: String, sender: String, accentHex: String) {}
     fun onCloseRemoteSignal()
     fun onRelayDisconnected(reason: String)
@@ -46,17 +48,27 @@ class RelayClient(
     private val httpBaseUrl: String = AppConstants.NTFY_BASE_URL,
     private val wsBaseUrl: String? = null,
     private val enableEncryption: Boolean = true,
-    private val allowLegacyPlaintext: Boolean = false
+    private val allowLegacyPlaintext: Boolean = false,
+    private val sessionPairingCode: String = "",
+    private val deviceId: String = "",
+    private val deviceName: String = "Android Remote"
 ) {
     private val topic = RelayCrypto.getInternetRelayTopic(pairingCode)
-    private val authToken = RelayCrypto.getInternetRelayAuthToken(pairingCode, password)
+    private val bootstrapSecret = RelayCrypto.getBootstrapSecret(sessionPairingCode)
+    @Volatile
+    private var activePassword: String = password
+    @Volatile
+    private var activeAuthToken: String = RelayCrypto.getInternetRelayAuthToken(pairingCode, password)
     private val normalizedHttpBase = RelayCrypto.normalizeRelayBaseUrl(httpBaseUrl)
     private val closed = AtomicBoolean(false)
     private val peerLegacy = AtomicBoolean(false)
     private val outSeq = AtomicLong(0L)
+    private val bootstrapOutSeq = AtomicLong(0L)
     private val sessionId = RelayCrypto.generateSessionId()
     private val replayGuard = RelayReplayGuard()
+    private val bootstrapReplayGuard = RelayReplayGuard()
     private val lastSyncReqMs = AtomicLong(0L)
+    private val lastBootstrapReqMs = AtomicLong(0L)
     private val consecutivePublishFailures = AtomicInteger(0)
     private var webSocket: WebSocket? = null
     private val wsHttpClient: OkHttpClient by lazy {
@@ -93,7 +105,10 @@ class RelayClient(
             override fun onOpen(webSocket: WebSocket, response: Response) {
                 if (closed.get()) return
                 callbacks.onRelayConnected()
-                sendSyncRequest()
+                if (activePassword.isBlank() && bootstrapSecret.isNotEmpty() && enableEncryption) {
+                    sendPairBootstrap(force = false)
+                }
+                sendSyncRequest(force = false)
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -124,56 +139,96 @@ class RelayClient(
         val env = RelayCrypto.parseRelayEnvelope(
             rawMsg = rawMsg,
             pairingCode = pairingCode,
-            password = password,
+            password = activePassword,
             replayGuard = replayGuard,
             allowLegacy = allowLegacyPlaintext
         )
         if (env != null) {
-            if (!env.ok) {
-                if (env.clockSkewRejected) {
-                    callbacks.onRelayWarning(
-                        "clock_skew",
-                        "WAN Relay rejected packet (>5 min clock skew). Check device clock."
-                    )
+            if (env.ok) {
+                if (env.src != "host") return
+                if (env.cmd == "auth_error" || env.auth != activeAuthToken) {
+                    close()
+                    callbacks.onRelayAuthFailed()
+                    return
                 }
-                return
-            }
-            if (env.src != "host") return
-            if (env.cmd == "auth_error" || env.auth != authToken) {
-                close()
-                callbacks.onRelayAuthFailed()
-                return
-            }
-            peerLegacy.set(allowLegacyPlaintext && !env.encrypted)
-            when (env.cmd) {
-                "state", "state_snapshot" -> {
-                    val muted = env.telemetry?.isMuted
-                        ?: (env.data == "1" || env.data.equals("true", ignoreCase = true))
-                    callbacks.onHostStateSynced()
-                    callbacks.onRelayMuteState(muted)
-                    env.telemetry?.let { dispatchRelayTelemetry(it.copy(isMuted = muted)) }
-                }
-                "dir_state" -> {
-                    val tel = env.telemetry ?: RelayCrypto.parseDirStatePayload(env.data)
-                    if (tel != null) {
+                peerLegacy.set(allowLegacyPlaintext && !env.encrypted)
+                when (env.cmd) {
+                    "state", "state_snapshot" -> {
+                        val muted = env.telemetry?.isMuted
+                            ?: (env.data == "1" || env.data.equals("true", ignoreCase = true))
                         callbacks.onHostStateSynced()
-                        if (tel.isMuted != null) {
-                            callbacks.onRelayMuteState(tel.isMuted)
+                        callbacks.onRelayMuteState(muted)
+                        env.telemetry?.let { dispatchRelayTelemetry(it.copy(isMuted = muted)) }
+                    }
+                    "dir_state" -> {
+                        val tel = env.telemetry ?: RelayCrypto.parseDirStatePayload(env.data)
+                        if (tel != null) {
+                            callbacks.onHostStateSynced()
+                            if (tel.isMuted != null) {
+                                callbacks.onRelayMuteState(tel.isMuted)
+                            }
+                            dispatchRelayTelemetry(tel)
                         }
-                        dispatchRelayTelemetry(tel)
+                    }
+                    "nudge" -> {
+                        val idx = env.data.indexOf(';')
+                        val sender = if (idx > 0) env.data.substring(0, idx).ifBlank { "Host" } else "Host"
+                        val msg = if (idx >= 0) env.data.substring(idx + 1).trim() else env.data.trim()
+                        if (msg.isNotEmpty()) {
+                            callbacks.onStageNudgeReceived(msg, sender, "F59E0B")
+                        }
+                    }
+                    "close_remote" -> {
+                        callbacks.onCloseRemoteSignal()
                     }
                 }
-                "nudge" -> {
-                    val idx = env.data.indexOf(';')
-                    val sender = if (idx > 0) env.data.substring(0, idx).ifBlank { "Host" } else "Host"
-                    val msg = if (idx >= 0) env.data.substring(idx + 1).trim() else env.data.trim()
-                    if (msg.isNotEmpty()) {
-                        callbacks.onStageNudgeReceived(msg, sender, "F59E0B")
+                return
+            }
+        }
+
+        if (bootstrapSecret.isNotEmpty() && enableEncryption && rawMsg.contains("${RelayCrypto.GCM_V2_ENVELOPE_PREFIX}|")) {
+            val bootEnv = RelayCrypto.parseRelayEnvelope(
+                rawMsg = rawMsg,
+                pairingCode = pairingCode,
+                password = bootstrapSecret,
+                replayGuard = bootstrapReplayGuard,
+                allowLegacy = false
+            )
+            if (bootEnv != null) {
+                if (bootEnv.ok && bootEnv.encrypted && bootEnv.src == "host") {
+                    val expectedBootAuth = RelayCrypto.getInternetRelayAuthToken(pairingCode, bootstrapSecret)
+                    if (bootEnv.auth == expectedBootAuth) {
+                        when (bootEnv.cmd) {
+                            "pair_bootstrap_ok" -> {
+                                val fb = bootEnv.obsFallback
+                                if (fb != null) {
+                                    if (fb.directObsAllowed && fb.password.isNotEmpty() && fb.password != activePassword) {
+                                        activePassword = fb.password
+                                        activeAuthToken = RelayCrypto.getInternetRelayAuthToken(pairingCode, activePassword)
+                                        replayGuard.reset()
+                                        sendSyncRequest(force = true)
+                                    }
+                                    callbacks.onRelayObsFallbackProvisioned(fb.port, fb.targetMic, fb.password, fb.directObsAllowed)
+                                }
+                                return
+                            }
+                            "pair_bootstrap_denied" -> {
+                                callbacks.onRelayBootstrapDenied(bootEnv.bootstrapReason)
+                                return
+                            }
+                        }
                     }
                 }
-                "close_remote" -> {
-                    callbacks.onCloseRemoteSignal()
-                }
+                return
+            }
+        }
+
+        if (env != null && !env.ok) {
+            if (env.clockSkewRejected) {
+                callbacks.onRelayWarning(
+                    "clock_skew",
+                    "WAN Relay rejected packet (>5 min clock skew). Check device clock."
+                )
             }
             return
         }
@@ -182,10 +237,37 @@ class RelayClient(
         try {
             val obj = JSONObject(rawMsg)
             if (obj.optString("event") == "open") {
+                if (activePassword.isBlank() && bootstrapSecret.isNotEmpty() && enableEncryption) {
+                    sendPairBootstrap(force = false)
+                }
                 sendSyncRequest(force = false)
             }
         } catch (_: Exception) {
         }
+    }
+
+    fun sendPairBootstrap(force: Boolean = true): Boolean {
+        if (topic.isEmpty() || closed.get() || !enableEncryption || bootstrapSecret.isEmpty()) return false
+        val now = System.currentTimeMillis()
+        if (!force) {
+            val prev = lastBootstrapReqMs.get()
+            if (prev > 0L && (now - prev) in 0L until 400L) {
+                return true
+            }
+        }
+        lastBootstrapReqMs.set(now)
+        val pktStr = RelayCrypto.formatPairBootstrapPacket(
+            pairingCode = pairingCode,
+            sessionCode = sessionPairingCode,
+            deviceId = deviceId,
+            deviceName = deviceName,
+            platform = "Android",
+            seq = bootstrapOutSeq.incrementAndGet(),
+            ts = System.currentTimeMillis() / 1000L,
+            sid = sessionId
+        )
+        if (pktStr.isEmpty()) return false
+        return enqueuePublish(pktStr)
     }
 
     fun sendSyncRequest(force: Boolean = true): Boolean {
@@ -251,14 +333,18 @@ class RelayClient(
                 cmd = cmd,
                 data = data,
                 pairingCode = pairingCode,
-                password = password,
+                password = activePassword,
                 seq = outSeq.incrementAndGet(),
                 ts = System.currentTimeMillis() / 1000L,
                 sid = sessionId
             )
         } else {
-            RelayCrypto.formatRelayPacket("remote", cmd, data, authToken)
+            RelayCrypto.formatRelayPacket("remote", cmd, data, activeAuthToken)
         }
+        return enqueuePublish(pktStr)
+    }
+
+    private fun enqueuePublish(pktStr: String): Boolean {
         val url = resolvePublishUrl()
         val req = Request.Builder()
             .url(url)

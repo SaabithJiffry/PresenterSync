@@ -249,6 +249,164 @@ class RelaySyncHandshakeTest {
         assertTrue("Expected distinct sid across reconnect/reinstall sessions (seen=$seenSids)", seenSids.distinct().size >= 2)
     }
 
+    @Test
+    fun wanRelayBootstrapProvisionsObsPasswordAndUnlocksEncryptedStateSync() {
+        val code = "PAIRBOOT"
+        val sessionCode = "K7M-9P2"
+        val obsPw = "ObsWanSecret99"
+        val topic = RelayCrypto.getInternetRelayTopic(code)
+        val bootSecret = RelayCrypto.getBootstrapSecret(sessionCode)
+        val bootAuth = RelayCrypto.getInternetRelayAuthToken(code, bootSecret)
+        val mainAuth = RelayCrypto.getInternetRelayAuthToken(code, obsPw)
+
+        val fakeContext = InMemoryPrefsContext()
+        val store = RemoteConfigStore(fakeContext)
+        store.update {
+            it.copy(
+                networkMode = NetworkMode.INTERNET,
+                internetPairingCode = code,
+                sessionPairingCode = sessionCode,
+                obsPassword = "",
+                directObsFallbackAllowed = false,
+                relayBaseUrl = "http://${server.hostName}:${server.port}",
+                isMuted = true
+            )
+        }
+        val expectedDevId = SessionPairingClient.getOrCreateDeviceId(fakeContext)
+        com.saabithjiffry.presentersync.remote.util.DiagnosticLogger.clearBreadcrumbs()
+        val manager = ConnectionManager(context = fakeContext, configStore = store, clockMs = { 10_000L })
+        manager.reconnectBaseDelayMs = 40L
+
+        val wsRef = AtomicReference<WebSocket>()
+        val synced = CountDownLatch(1)
+        val debugEvents = CopyOnWriteArrayList<String>()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                debugEvents.add("HTTP:${request.method}:$path")
+                if (path == "/$topic/ws") {
+                    return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: Response) {
+                            debugEvents.add("WS_OPEN")
+                            wsRef.set(webSocket)
+                            webSocket.send("""{"event":"open"}""")
+                        }
+                    })
+                }
+                if (path == "/$topic" && request.method == "POST") {
+                    val body = request.body.readUtf8()
+                    val bootPkt = RelayCrypto.parseRelayEnvelope(body, code, bootSecret, allowLegacy = false)
+                    debugEvents.add("BOOT:${bootPkt?.ok}:${bootPkt?.cmd}:${bootPkt?.error}")
+                    if (bootPkt != null && bootPkt.ok && bootPkt.encrypted && bootPkt.auth == bootAuth && bootPkt.cmd == "pair_bootstrap") {
+                        assertEquals("K7M9P2", org.json.JSONObject(RelayCrypto.decryptRelayPayload(body, code, bootSecret)!!).optString("code"))
+                        assertEquals(expectedDevId, org.json.JSONObject(RelayCrypto.decryptRelayPayload(body, code, bootSecret)!!).optString("deviceId"))
+                        val okPlain = """{"v":2,"src":"host","cmd":"pair_bootstrap_ok","data":"1","seq":1,"ts":${System.currentTimeMillis() / 1000L},"sid":"host-b1","auth":"$bootAuth","role":"Presenter","allowDirectObsFallback":true,"obsFallback":{"port":4466,"targetMic":"StageMic","password":"$obsPw","directObsAllowed":true}}"""
+                        val reply = RelayCrypto.encryptRelayPayload(okPlain, code, bootSecret, envelopeVersion = 2)
+                        wsRef.get()?.send("""{"event":"message","message":"$reply"}""")
+                        return MockResponse().setResponseCode(200).setBody("""{"id":"ok"}""")
+                    }
+                    val mainPkt = RelayCrypto.parseRelayEnvelope(body, code, obsPw, allowLegacy = false)
+                    debugEvents.add("MAIN:${mainPkt?.ok}:${mainPkt?.cmd}:${mainPkt?.error}")
+                    if (mainPkt != null && mainPkt.ok && mainPkt.auth == mainAuth && mainPkt.cmd == "sync_req") {
+                        val snap = RelayCrypto.formatEncryptedRelayPacket(
+                            src = "host",
+                            cmd = "state",
+                            data = "0",
+                            pairingCode = code,
+                            password = obsPw,
+                            seq = 2L,
+                            sid = "host-b1"
+                        )
+                        wsRef.get()?.send("""{"event":"message","message":"$snap"}""")
+                    }
+                    return MockResponse().setResponseCode(200).setBody("""{"id":"ok"}""")
+                }
+                return MockResponse().setResponseCode(404)
+            }
+        }
+
+        manager.start()
+        val deadline = System.currentTimeMillis() + 6000L
+        while (System.currentTimeMillis() < deadline) {
+            val curCfg = store.current
+            val st = manager.uiState.value
+            if (curCfg.obsPassword == obsPw && st.connected && !st.isMuted) {
+                synced.countDown()
+                break
+            }
+            Thread.sleep(25L)
+        }
+        assertTrue("Cross-network WAN Relay bootstrap provisions obsPassword and completes encrypted state sync (ui=${manager.uiState.value}, cfgPw=${store.current.obsPassword}, crumbs=${com.saabithjiffry.presentersync.remote.util.DiagnosticLogger.getBreadcrumbsSnapshot()}, ev=$debugEvents)", synced.await(1, TimeUnit.SECONDS))
+        assertEquals(obsPw, store.current.obsPassword)
+        assertEquals(4466, store.current.hostPort)
+        assertEquals("StageMic", store.current.targetMicName)
+        assertTrue(store.current.directObsFallbackAllowed)
+        assertFalse(manager.uiState.value.isMuted)
+        manager.stop()
+    }
+
+    @Test
+    fun wanRelayBootstrapDeniedRevokedWipesStoredSecrets() {
+        val code = "PAIRREV"
+        val sessionCode = "REV123"
+        val topic = RelayCrypto.getInternetRelayTopic(code)
+        val bootSecret = RelayCrypto.getBootstrapSecret(sessionCode)
+        val bootAuth = RelayCrypto.getInternetRelayAuthToken(code, bootSecret)
+
+        val fakeContext = InMemoryPrefsContext()
+        val store = RemoteConfigStore(fakeContext)
+        store.update {
+            it.copy(
+                networkMode = NetworkMode.INTERNET,
+                internetPairingCode = code,
+                sessionPairingCode = sessionCode,
+                sessionToken = "stale-tok-123",
+                obsPassword = "OldSecretPassword",
+                directObsFallbackAllowed = true,
+                relayBaseUrl = "http://${server.hostName}:${server.port}"
+            )
+        }
+        com.saabithjiffry.presentersync.remote.util.DiagnosticLogger.clearBreadcrumbs()
+        val manager = ConnectionManager(context = fakeContext, configStore = store, clockMs = { 10_000L })
+        val authFailedLatch = CountDownLatch(1)
+        val revEvents = CopyOnWriteArrayList<String>()
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                revEvents.add("HTTP:${request.method}:$path")
+                if (path == "/$topic/ws") {
+                    return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: Response) {
+                            revEvents.add("WS_OPEN")
+                            val denyPlain = """{"v":2,"src":"host","cmd":"pair_bootstrap_denied","data":"0","seq":1,"ts":${System.currentTimeMillis() / 1000L},"sid":"host-rev","auth":"$bootAuth","reason":"revoked","allowDirectObsFallback":false}"""
+                            val denyPkt = RelayCrypto.encryptRelayPayload(denyPlain, code, bootSecret, envelopeVersion = 2)
+                            webSocket.send("""{"event":"open"}""")
+                            webSocket.send("""{"event":"message","message":"$denyPkt"}""")
+                        }
+                    })
+                }
+                return MockResponse().setResponseCode(200).setBody("""{"id":"ok"}""")
+            }
+        }
+
+        manager.start()
+        val deadline = System.currentTimeMillis() + 5000L
+        while (System.currentTimeMillis() < deadline) {
+            if (manager.uiState.value.connStatus == ConnStatus.AUTH_FAILED && store.current.obsPassword.isEmpty()) {
+                authFailedLatch.countDown()
+                break
+            }
+            Thread.sleep(25L)
+        }
+        assertTrue("Revoked WAN Relay bootstrap reply must wipe secrets and set AUTH_FAILED (ui=${manager.uiState.value}, cfgPw=${store.current.obsPassword}, crumbs=${com.saabithjiffry.presentersync.remote.util.DiagnosticLogger.getBreadcrumbsSnapshot()}, ev=$revEvents)", authFailedLatch.await(1, TimeUnit.SECONDS))
+        assertEquals("", store.current.obsPassword)
+        assertEquals("", store.current.sessionToken)
+        assertFalse(store.current.directObsFallbackAllowed)
+        manager.stop()
+    }
+
     private class InMemoryPrefsContext : ContextWrapper(null) {
         private val prefs = InMemorySharedPreferences()
         override fun getApplicationContext(): Context = this

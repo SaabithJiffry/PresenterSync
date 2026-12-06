@@ -1268,6 +1268,8 @@ class ConnectionManager(
         val receivedFirstSync = java.util.concurrent.atomic.AtomicBoolean(false)
         val prefix = if (isFallback) "Relay Bridge" else "Internet"
         val display = "$prefix (${cfg.internetPairingCode})"
+        val devId = SessionPairingClient.getOrCreateDeviceId(context)
+        val devName = android.os.Build.MODEL.orEmpty().trim().ifEmpty { "Smart Board" }
         val client = RelayClient(
             httpClient = httpClient,
             pairingCode = cfg.internetPairingCode,
@@ -1275,6 +1277,9 @@ class ConnectionManager(
             httpBaseUrl = cfg.relayBaseUrl,
             enableEncryption = cfg.enableRelayEncryption,
             allowLegacyPlaintext = cfg.allowLegacyPlaintextRelay,
+            sessionPairingCode = cfg.sessionPairingCode,
+            deviceId = devId,
+            deviceName = devName,
             callbacks = object : RelaySessionCallbacks {
                 override fun onRelayConnected() {
                     handshakeTimeoutJob?.cancel()
@@ -1289,6 +1294,9 @@ class ConnectionManager(
                     firstSyncWatchdogJob = scope.launch {
                         delay(1500L)
                         if (gen == generation.get() && !receivedFirstSync.get() && _uiState.value.channelType == ChannelType.WAN_RELAY) {
+                            if (cfg.sessionPairingCode.isNotBlank()) {
+                                relayClient?.sendPairBootstrap(force = true)
+                            }
                             relayClient?.sendSyncRequest()
                         }
                         delay(2000L)
@@ -1297,7 +1305,7 @@ class ConnectionManager(
                         }
                         delay(3000L)
                         if (gen == generation.get() && !receivedFirstSync.get() && _uiState.value.channelType == ChannelType.WAN_RELAY) {
-                            val warnMsg = if (cfg.obsPassword.isBlank()) {
+                            val warnMsg = if (configStore.current.obsPassword.isBlank()) {
                                 "Relay connected — no host sync after 6s. Enter Host OBS Password if enabled, or verify Host WAN Relay."
                             } else {
                                 "Relay connected — no host sync after 6s. Verify Host OBS Password and WAN Relay mode match."
@@ -1381,6 +1389,34 @@ class ConnectionManager(
                     if (gen != generation.get()) return
                     DiagnosticLogger.recordBreadcrumb("Relay", code, message)
                     _events.tryEmit(RemoteEvent.ToastMessage(message))
+                }
+
+                override fun onRelayObsFallbackProvisioned(
+                    port: Int,
+                    targetMic: String,
+                    password: String,
+                    directObsAllowed: Boolean
+                ) {
+                    if (gen != generation.get()) return
+                    applyObsFallbackConfigUpdate(port, targetMic, password, directObsAllowed)
+                }
+
+                override fun onRelayBootstrapDenied(reason: String) {
+                    if (gen != generation.get()) return
+                    if (reason.equals("revoked", ignoreCase = true)) {
+                        handshakeTimeoutJob?.cancel()
+                        firstSyncWatchdogJob?.cancel()
+                        configStore.update { prev ->
+                            prev.copy(
+                                sessionToken = "",
+                                obsPassword = "",
+                                directObsFallbackAllowed = false
+                            )
+                        }
+                        _uiState.value = _uiState.value.copy(directObsAllowed = false)
+                        transitionToAuthFailed("Host revoked/unpaired this device. Re-pair with Primary.")
+                        done.complete(SessionOutcome.AUTH_FAILED)
+                    }
                 }
 
                 override fun onStageNudgeReceived(message: String, sender: String, accentHex: String) {
@@ -2343,7 +2379,8 @@ class ConnectionManager(
             )
         }
         val effectivePw = payload.obsPassword.ifEmpty { configStore.current.obsPassword }
-        val needsPwPrompt = payload.requiresRelayPassword && effectivePw.isBlank() && payload.internetPairingCode.isNotBlank()
+        val canAutoWanBootstrap = payload.sessionCode.isNotBlank() && payload.internetPairingCode.isNotBlank()
+        val needsPwPrompt = payload.requiresRelayPassword && effectivePw.isBlank() && payload.internetPairingCode.isNotBlank() && !canAutoWanBootstrap
         if (payload.networkMode == NetworkMode.LAN && payload.sessionCode.isNotBlank()) {
             val res = pairByCode(
                 codeInput = payload.sessionCode,

@@ -1008,6 +1008,23 @@ SendRemoteRelaySyncRequest(cfg, state) {
     return PublishInternetRelayPacket(topic, BuildOutboundRelayPacket(cfg, state, "remote", "sync_req", "0"), GetEffectiveRelayBaseUrl(cfg), mockWs)
 }
 
+SendRemoteRelayPairBootstrap(cfg, state) {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    if (cfg.HasOwnProp("EnableRelayEncryption") && !cfg.EnableRelayEncryption)
+        return false
+    pairCode := Trim(String(cfg.InternetPairingCode))
+    sessCode := cfg.HasOwnProp("SessionPairingCode") ? Trim(String(cfg.SessionPairingCode)) : ""
+    if (pairCode = "" || sessCode = "")
+        return false
+    pktStr := FormatRelayPairBootstrapPacket(pairCode, sessCode, cfg.DeviceId, GetRemoteDisplayDeviceName(cfg), "Windows", state)
+    if (pktStr = "")
+        return false
+    topic := GetInternetRelayTopic(pairCode)
+    mockWs := (state.HasOwnProp("relayMockWs") && IsObject(state.relayMockWs)) ? state.relayMockWs : ""
+    return PublishInternetRelayPacket(topic, pktStr, GetEffectiveRelayBaseUrl(cfg), mockWs)
+}
+
 ConnectToRemoteOBS(cfg, state) {
     if (state.obsConnected) {
         SetTimer state.reconnectTimerFn, 0
@@ -1077,6 +1094,8 @@ ConnectToRemoteOBS(cfg, state) {
             }
             RefreshRemoteMicHudAlpha(cfg, state)
             SyncRemoteBreathTimer(cfg, state)
+            if (cfg.ObsPassword = "" && cfg.HasOwnProp("SessionPairingCode") && Trim(cfg.SessionPairingCode) != "")
+                SendRemoteRelayPairBootstrap(cfg, state)
             SendRemoteRelaySyncRequest(cfg, state)
             state.NotifyTrayStatus()
         } catch {
@@ -1519,6 +1538,53 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
         state.relayReplayGuard := RelayReplayGuard()
     allowLegacy := (IsObject(cfg) && cfg.HasOwnProp("AllowLegacyPlaintextRelay") && cfg.AllowLegacyPlaintextRelay) ? true : false
     pkt := ParseRelayEnvelope(msg, cfg.InternetPairingCode, cfg.ObsPassword, state.relayReplayGuard, allowLegacy)
+
+    if ((!IsObject(pkt) || !pkt.ok) && cfg.HasOwnProp("SessionPairingCode") && Trim(cfg.SessionPairingCode) != "" && InStr(msg, "PSGCM2|")) {
+        bootSecret := GetRelayBootstrapSecret(cfg.SessionPairingCode)
+        if (bootSecret != "") {
+            if (!state.HasOwnProp("relayBootstrapReplayGuard") || !IsObject(state.relayBootstrapReplayGuard))
+                state.relayBootstrapReplayGuard := RelayReplayGuard()
+            bootPkt := ParseRelayEnvelope(msg, cfg.InternetPairingCode, bootSecret, state.relayBootstrapReplayGuard, false)
+            if (IsObject(bootPkt) && bootPkt.ok && bootPkt.encrypted && bootPkt.src = "host") {
+                expectedBootTok := GetInternetRelayAuthToken(cfg.InternetPairingCode, bootSecret)
+                if (bootPkt.auth == expectedBootTok) {
+                    if (bootPkt.cmd = "pair_bootstrap_ok") {
+                        allowFb := bootPkt.HasOwnProp("obsFallbackDirectAllowed") ? !!bootPkt.obsFallbackDirectAllowed : !!bootPkt.allowDirectObsFallback
+                        cfg.DirectObsFallbackAllowed := allowFb
+                        nextPw := (allowFb && bootPkt.HasOwnProp("obsFallbackPassword")) ? String(bootPkt.obsFallbackPassword) : ""
+                        pwChanged := (nextPw !== cfg.ObsPassword)
+                        cfg.ObsPassword := nextPw
+                        if (bootPkt.HasOwnProp("obsFallbackPort") && bootPkt.obsFallbackPort >= 1 && bootPkt.obsFallbackPort <= 65535)
+                            cfg.HostPort := String(Integer(bootPkt.obsFallbackPort))
+                        if (bootPkt.HasOwnProp("obsFallbackTargetMic") && Trim(bootPkt.obsFallbackTargetMic) != "")
+                            cfg.TargetMicName := Trim(bootPkt.obsFallbackTargetMic)
+                        if (bootPkt.HasOwnProp("hostUuid") && bootPkt.hostUuid != "")
+                            cfg.PairedHostUuid := bootPkt.hostUuid
+                        SaveRemoteConnectionSettingsToIni(cfg)
+                        if (IsSet(DiagnosticLogger))
+                            try DiagnosticLogger.RecordBreadcrumb("Relay", "WanBootstrapSynced", "allowFb=" (allowFb ? 1 : 0))
+                        if (pwChanged || !state.obsConnected) {
+                            if (IsObject(state.relayReplayGuard))
+                                try state.relayReplayGuard.Reset()
+                            SendRemoteRelaySyncRequest(cfg, state)
+                        }
+                        return
+                    } else if (bootPkt.cmd = "pair_bootstrap_denied") {
+                        if (bootPkt.bootstrapReason = "revoked") {
+                            cfg.ObsPassword := ""
+                            cfg.SessionToken := ""
+                            cfg.DirectObsFallbackAllowed := false
+                            SaveRemoteConnectionSettingsToIni(cfg)
+                            HandleRemoteAuthFailure(cfg, state, ws, "revoked",
+                                "This Remote was revoked by Host. Unpair or generate a new code.")
+                        }
+                        return
+                    }
+                }
+            }
+        }
+    }
+
     if IsObject(pkt) {
         if (!pkt.ok) {
             if (IsSet(DiagnosticLogger))
@@ -1580,8 +1646,11 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
         return
     }
     if (IsRemoteUsingInternetChannel(cfg, state)) {
-        if RegExMatch(msg, '"event"\s*:\s*"open"')
+        if RegExMatch(msg, '"event"\s*:\s*"open"') {
+            if (cfg.ObsPassword = "" && cfg.HasOwnProp("SessionPairingCode") && Trim(cfg.SessionPairingCode) != "")
+                SendRemoteRelayPairBootstrap(cfg, state)
             SendRemoteRelaySyncRequest(cfg, state)
+        }
         return
     }
 
@@ -4428,7 +4497,8 @@ _ImportQrFromWizard(dlg, closeFn, cfg, state) {
         cfg.ObsPassword := parsed.obsPass
     cfg.FirstRun := false
 
-    needsPw := wantInternet && parsed.HasOwnProp("requiresRelayPassword") && parsed.requiresRelayPassword && cfg.ObsPassword = ""
+    canWanAutoBootstrap := (parsed.code != "" && cfg.EnableRelayEncryption)
+    needsPw := wantInternet && parsed.HasOwnProp("requiresRelayPassword") && parsed.requiresRelayPassword && cfg.ObsPassword = "" && !canWanAutoBootstrap
     if (!wantInternet && parsed.code != "") {
         autoPair := PairRemoteWithHostBridge(cfg.HostAddress, cfg.BridgePort, parsed.code, cfg.DeviceId, GetRemoteDisplayDeviceName(cfg))
         if (autoPair.ok) {
@@ -4451,7 +4521,7 @@ _ImportQrFromWizard(dlg, closeFn, cfg, state) {
     SaveRemoteConnectionSettingsToIni(cfg)
     if IsObject(closeFn)
         closeFn()
-    if (!needsPw && wantInternet && cfg.InternetPairingCode != "" && cfg.ObsPassword != "") {
+    if (!needsPw && wantInternet && cfg.InternetPairingCode != "" && (cfg.ObsPassword != "" || canWanAutoBootstrap)) {
         ResetAndReconnectRemoteSession(cfg, state)
         TrayTip("Cross-network WAN QR imported and connecting...", "QR Imported", 1)
         return
@@ -4959,12 +5029,13 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
         wantInternet := (parsed.HasOwnProp("mode") && parsed.mode = "internet") || (parsed.host = "" && parsed.wanCode != "")
         ddlNetMode.Choose(wantInternet ? 2 : 1)
         UpdateModeFields()
-        needsPw := (wantInternet && parsed.HasOwnProp("requiresRelayPassword") && parsed.requiresRelayPassword && editPw.Value = "")
+        canWanAutoBootstrap := (Trim(editSession.Value) != "" && cfg.EnableRelayEncryption)
+        needsPw := (wantInternet && parsed.HasOwnProp("requiresRelayPassword") && parsed.requiresRelayPassword && editPw.Value = "" && !canWanAutoBootstrap)
         rpwHint := needsPw ? " — Enter Host OBS Password for encrypted WAN Relay!" : ""
         statusTxt.Value := "✓ Imported " srcLabel " (" (wantInternet && parsed.wanCode != "" ? ("WAN " parsed.wanCode) : (parsed.host != "" ? parsed.host ":" parsed.bridgePort : parsed.wanCode)) ")" rpwHint
         if (needsPw) {
             try editPw.Focus()
-        } else if (autoConnectIfReady && ((wantInternet && Trim(editPair.Value) != "" && editPw.Value != "") || (!wantInternet && (Trim(editSession.Value) != "" || Trim(editHost.Value) != "")))) {
+        } else if (autoConnectIfReady && ((wantInternet && Trim(editPair.Value) != "" && (editPw.Value != "" || canWanAutoBootstrap)) || (!wantInternet && (Trim(editSession.Value) != "" || Trim(editHost.Value) != "")))) {
             SaveAndConnect()
         }
     }

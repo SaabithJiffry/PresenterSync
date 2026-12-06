@@ -54,6 +54,13 @@ data class RelayTelemetryState(
     val hostAppVersion: String = ""
 )
 
+data class RelayObsFallback(
+    val port: Int = 4455,
+    val targetMic: String = "",
+    val password: String = "",
+    val directObsAllowed: Boolean = false
+)
+
 data class ParsedRelayEnvelope(
     val ok: Boolean,
     val encrypted: Boolean,
@@ -68,7 +75,11 @@ data class ParsedRelayEnvelope(
     val seq: Long = 0L,
     val ts: Long = 0L,
     val sid: String = "",
-    val telemetry: RelayTelemetryState? = null
+    val telemetry: RelayTelemetryState? = null,
+    val obsFallback: RelayObsFallback? = null,
+    val bootstrapReason: String = "",
+    val hostUuid: String = "",
+    val role: String = ""
 )
 
 class RelayReplayGuard(
@@ -309,6 +320,49 @@ object RelayCrypto {
         return aesGcmDecryptBytes(match.groupValues[1], match.groupValues[2], key32)
     }
 
+    private val nonAlnumUpperRegex = Regex("[^A-Z0-9]")
+
+    fun normalizePairingCode(raw: String): String {
+        return nonAlnumUpperRegex.replace(raw.trim().uppercase(), "")
+    }
+
+    fun getBootstrapSecret(sessionCode: String): String {
+        val clean = normalizePairingCode(sessionCode)
+        return if (clean.isEmpty()) "" else "PSBOOTSTRAP:$clean"
+    }
+
+    fun formatPairBootstrapPacket(
+        pairingCode: String,
+        sessionCode: String,
+        deviceId: String,
+        deviceName: String,
+        platform: String = "Android",
+        seq: Long,
+        ts: Long = System.currentTimeMillis() / 1000L,
+        sid: String = "",
+        ivOverride: ByteArray? = null
+    ): String {
+        val cleanPair = pairingCode.trim().uppercase()
+        val normSess = normalizePairingCode(sessionCode)
+        val bootSecret = getBootstrapSecret(normSess)
+        if (cleanPair.isEmpty() || bootSecret.isEmpty()) return ""
+        val auth = getInternetRelayAuthToken(cleanPair, bootSecret)
+        val obj = JSONObject()
+            .put("v", 1)
+            .put("src", "remote")
+            .put("cmd", "pair_bootstrap")
+            .put("data", "1")
+            .put("seq", seq)
+            .put("ts", ts)
+            .put("sid", sid)
+            .put("auth", auth)
+            .put("code", normSess)
+            .put("deviceId", deviceId)
+            .put("deviceName", deviceName)
+            .put("platform", platform)
+        return encryptRelayPayload(obj.toString(), cleanPair, bootSecret, ivOverride, envelopeVersion = 2)
+    }
+
     fun formatEncryptedRelayPacket(
         src: String,
         cmd: String,
@@ -484,6 +538,17 @@ object RelayCrypto {
             } else {
                 null
             }
+            val fbObj = obj.optJSONObject("obsFallback")
+            val obsFb = if (fbObj != null) {
+                RelayObsFallback(
+                    port = fbObj.optInt("port", 4455),
+                    targetMic = fbObj.optString("targetMic", ""),
+                    password = fbObj.optString("password", ""),
+                    directObsAllowed = fbObj.optBoolean("directObsAllowed", obj.optBoolean("allowDirectObsFallback", false))
+                )
+            } else {
+                null
+            }
             return ParsedRelayEnvelope(
                 ok = true,
                 encrypted = true,
@@ -494,7 +559,11 @@ object RelayCrypto {
                 seq = seq,
                 ts = ts,
                 sid = sid,
-                telemetry = telemetry
+                telemetry = telemetry,
+                obsFallback = obsFb,
+                bootstrapReason = obj.optString("reason", ""),
+                hostUuid = obj.optString("hostUuid", ""),
+                role = obj.optString("role", "")
             )
         }
 
