@@ -2,11 +2,22 @@ package com.saabithjiffry.presentersync.remote.network
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.math.BigInteger
 import java.nio.charset.StandardCharsets
+import java.security.AlgorithmParameters
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
 import java.security.MessageDigest
+import java.security.PrivateKey
 import java.security.SecureRandom
+import java.security.interfaces.ECPublicKey
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
+import java.security.spec.ECPoint
+import java.security.spec.ECPublicKeySpec
 import java.util.Base64
 import javax.crypto.Cipher
+import javax.crypto.KeyAgreement
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
@@ -79,7 +90,12 @@ data class ParsedRelayEnvelope(
     val obsFallback: RelayObsFallback? = null,
     val bootstrapReason: String = "",
     val hostUuid: String = "",
-    val role: String = ""
+    val role: String = "",
+    val reqNonce: String = "",
+    val ephPub: String = "",
+    val targetDeviceId: String = "",
+    val hostEphPub: String = "",
+    val sealed: String = ""
 )
 
 class RelayReplayGuard(
@@ -331,6 +347,78 @@ object RelayCrypto {
         return if (clean.isEmpty()) "" else "PSBOOTSTRAP:$clean"
     }
 
+    fun getBootstrapReplySecret(bootSecret: String, reqNonce: String, sharedHashB64: String): String {
+        if (bootSecret.isEmpty() || reqNonce.isEmpty() || sharedHashB64.isEmpty()) return ""
+        return "PSBOOTREPLY:$bootSecret:$reqNonce:$sharedHashB64"
+    }
+
+    fun generateRandomHex(numBytes: Int = 16): String {
+        val n = numBytes.coerceAtLeast(1)
+        val bytes = ByteArray(n)
+        secureRandom.nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    data class EcdhKeyPair(
+        val privateKey: PrivateKey,
+        val publicKeyB64: String
+    )
+
+    private fun toFixed32Unsigned(value: BigInteger): ByteArray {
+        val raw = value.toByteArray()
+        val out = ByteArray(32)
+        if (raw.size <= 32) {
+            System.arraycopy(raw, 0, out, 32 - raw.size, raw.size)
+        } else {
+            System.arraycopy(raw, raw.size - 32, out, 0, 32)
+        }
+        return out
+    }
+
+    fun generateEcdhP256KeyPair(): EcdhKeyPair {
+        val kpg = KeyPairGenerator.getInstance("EC")
+        kpg.initialize(ECGenParameterSpec("secp256r1"), secureRandom)
+        val kp = kpg.generateKeyPair()
+        val ecPub = kp.public as ECPublicKey
+        val sec1 = ByteArray(65)
+        sec1[0] = 0x04
+        System.arraycopy(toFixed32Unsigned(ecPub.w.affineX), 0, sec1, 1, 32)
+        System.arraycopy(toFixed32Unsigned(ecPub.w.affineY), 0, sec1, 33, 32)
+        return EcdhKeyPair(
+            privateKey = kp.private,
+            publicKeyB64 = Base64.getEncoder().encodeToString(sec1)
+        )
+    }
+
+    fun deriveEcdhP256SharedSha256B64(privateKey: PrivateKey, peerPubB64: String): String? {
+        val clean = peerPubB64.trim()
+        if (clean.isEmpty()) return null
+        return try {
+            val sec1 = Base64.getDecoder().decode(clean)
+            if (sec1.size != 65 || sec1[0] != 0x04.toByte()) return null
+            val x = BigInteger(1, sec1.copyOfRange(1, 33))
+            val y = BigInteger(1, sec1.copyOfRange(33, 65))
+            val params = AlgorithmParameters.getInstance("EC").apply {
+                init(ECGenParameterSpec("secp256r1"))
+            }.getParameterSpec(ECParameterSpec::class.java)
+            val peerSpec = ECPublicKeySpec(ECPoint(x, y), params)
+            val peerPub = KeyFactory.getInstance("EC").generatePublic(peerSpec)
+            val ka = KeyAgreement.getInstance("ECDH")
+            ka.init(privateKey)
+            ka.doPhase(peerPub, true)
+            val secretZ = ka.generateSecret()
+            val fixedZ = if (secretZ.size == 32) {
+                secretZ
+            } else {
+                toFixed32Unsigned(BigInteger(1, secretZ))
+            }
+            val digest = MessageDigest.getInstance("SHA-256").digest(fixedZ)
+            Base64.getEncoder().encodeToString(digest)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun formatPairBootstrapPacket(
         pairingCode: String,
         sessionCode: String,
@@ -340,7 +428,9 @@ object RelayCrypto {
         seq: Long,
         ts: Long = System.currentTimeMillis() / 1000L,
         sid: String = "",
-        ivOverride: ByteArray? = null
+        ivOverride: ByteArray? = null,
+        reqNonce: String = generateRandomHex(16),
+        ephPub: String = ""
     ): String {
         val cleanPair = pairingCode.trim().uppercase()
         val normSess = normalizePairingCode(sessionCode)
@@ -360,6 +450,8 @@ object RelayCrypto {
             .put("deviceId", deviceId)
             .put("deviceName", deviceName)
             .put("platform", platform)
+            .put("reqNonce", reqNonce)
+            .put("ephPub", ephPub)
         return encryptRelayPayload(obj.toString(), cleanPair, bootSecret, ivOverride, envelopeVersion = 2)
     }
 
@@ -563,7 +655,12 @@ object RelayCrypto {
                 obsFallback = obsFb,
                 bootstrapReason = obj.optString("reason", ""),
                 hostUuid = obj.optString("hostUuid", ""),
-                role = obj.optString("role", "")
+                role = obj.optString("role", ""),
+                reqNonce = obj.optString("reqNonce", ""),
+                ephPub = obj.optString("ephPub", ""),
+                targetDeviceId = obj.optString("targetDeviceId", ""),
+                hostEphPub = obj.optString("hostEphPub", ""),
+                sealed = obj.optString("sealed", "")
             )
         }
 

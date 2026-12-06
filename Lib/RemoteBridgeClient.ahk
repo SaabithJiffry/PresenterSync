@@ -391,7 +391,8 @@ ParsePairingUri(rawUri) {
         wanCode: StrUpper(wanVal),
         mode: modeVal,
         relayBaseUrl: relayVal,
-        requiresRelayPassword: rpwVal
+        requiresRelayPassword: rpwVal,
+        hostUuid: params.Has("uuid") ? Trim(params["uuid"]) : ""
     }
 }
 

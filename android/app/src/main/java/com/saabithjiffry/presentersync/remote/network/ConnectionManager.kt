@@ -1416,6 +1416,14 @@ class ConnectionManager(
                         _uiState.value = _uiState.value.copy(directObsAllowed = false)
                         transitionToAuthFailed("Host revoked/unpaired this device. Re-pair with Primary.")
                         done.complete(SessionOutcome.AUTH_FAILED)
+                    } else if (reason.equals("director_protected", ignoreCase = true)) {
+                        handshakeTimeoutJob?.cancel()
+                        firstSyncWatchdogJob?.cancel()
+                        transitionToAuthFailed("Director ID cannot be claimed via WAN pairing code.")
+                        done.complete(SessionOutcome.AUTH_FAILED)
+                    } else if (reason.isNotBlank()) {
+                        DiagnosticLogger.recordBreadcrumb("Relay", "WanBootstrapDenied", reason)
+                        _events.tryEmit(RemoteEvent.ToastMessage("Host declined WAN Relay pairing ($reason)."))
                     }
                 }
 
@@ -2379,7 +2387,9 @@ class ConnectionManager(
             )
         }
         val effectivePw = payload.obsPassword.ifEmpty { configStore.current.obsPassword }
-        val canAutoWanBootstrap = payload.sessionCode.isNotBlank() && payload.internetPairingCode.isNotBlank()
+        val canAutoWanBootstrap = payload.sessionCode.isNotBlank() &&
+            payload.internetPairingCode.isNotBlank() &&
+            configStore.current.enableRelayEncryption
         val needsPwPrompt = payload.requiresRelayPassword && effectivePw.isBlank() && payload.internetPairingCode.isNotBlank() && !canAutoWanBootstrap
         if (payload.networkMode == NetworkMode.LAN && payload.sessionCode.isNotBlank()) {
             val res = pairByCode(

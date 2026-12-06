@@ -135,58 +135,110 @@ stBoot := {
 qrUri := BuildHostPairingUri(cfgBoot, "127.0.0.1", 4456)
 AssertTrue(!InStr(qrUri, "UltraSecretObsPassword") && InStr(qrUri, "&rpw=1"), "QR pairing URI excludes plaintext obsPassword and signals rpw=1")
 
-; Authorized native Presenter receives PSGCM2 pair_bootstrap_ok with obsFallback credentials
-class MockBootstrapBridge {
-    revoked := Map()
-    roles := Map()
-    AuthorizeWanBootstrap(devId, devName, plat, normSessCode, cfgObj) {
-        if (this.revoked.Has(devId) && this.revoked[devId] = normSessCode)
-            return { ok: false, reason: "revoked", role: "Presenter", allowDirectObsFallback: false }
-        r := this.roles.Has(devId) ? this.roles[devId] : "Presenter"
-        if (r = "Director")
-            return { ok: false, reason: "director_protected", role: "Director", allowDirectObsFallback: false }
-        allowFb := (r != "Tally-Only") && (StrLower(plat) = "android" || StrLower(plat) = "windows")
-        return { ok: true, reason: "", role: r, allowDirectObsFallback: allowFb }
-    }
+; Unwrap an ephemeral-ECDH sealed pair_bootstrap_reply envelope
+UnwrapBootstrapReply(rawMsg, pairCode, bootSecret, clientKp, expectDevId, expectNonce) {
+    outer := ParseRelayEnvelope(rawMsg, pairCode, bootSecret, RelayReplayGuard(), false)
+    if (!IsObject(outer) || !outer.ok || outer.cmd != "pair_bootstrap_reply")
+        return { outerOk: false, innerOk: false, outer: outer, inner: "" }
+    if (outer.targetDeviceId != expectDevId || outer.reqNonce != expectNonce || outer.hostEphPub = "" || outer.sealed = "")
+        return { outerOk: false, innerOk: false, outer: outer, inner: "" }
+    shared := EcdhP256DeriveSharedSha256B64(clientKp, outer.hostEphPub)
+    if (shared = "")
+        return { outerOk: true, innerOk: false, outer: outer, inner: "" }
+    replySec := GetRelayBootstrapReplySecret(bootSecret, outer.reqNonce, shared)
+    inner := ParseRelayEnvelope(outer.sealed, pairCode, replySec, "", false)
+    innerOk := IsObject(inner) && inner.ok
+    return { outerOk: true, innerOk: innerOk, outer: outer, inner: inner, replySecret: replySec }
 }
-mb := MockBootstrapBridge()
-mb.roles["tally-dev"] := "Tally-Only"
-mb.roles["dir-dev"] := "Director"
-mb.revoked["revoked-dev"] := "K7M9P2"
-stBoot._hostBridgeOverride := mb
 
-bootReq := FormatRelayPairBootstrapPacket(cfgBoot.InternetPairingCode, cfgBoot.SessionPairingCode, "android-auth-1", "PixelStage", "Android", { _relayOutSeq: 1, _relaySessionId: "boot-s1" })
+; P1-2: Fail-closed when no HostCompanionBridge is available (must NEVER mint unauthorized credentials)
+stNoBridge := {
+    isMuted: false,
+    relayConnected: true,
+    relayWs: mockHostWs,
+    relayMockWs: MockRelayWs(),
+    relayReplayGuard: RelayReplayGuard(),
+    relayBootstrapReplayGuard: RelayReplayGuard()
+}
+kpNoBridge := EcdhP256GenerateKeyPair()
+reqNoBridge := FormatRelayPairBootstrapPacket(cfgBoot.InternetPairingCode, cfgBoot.SessionPairingCode, "android-nobridge", "PixelStage", "Android", { _relayOutSeq: 1, _relaySessionId: "boot-nb" }, "", "nonce-nb-01", kpNoBridge.pubB64)
+HandleHostRelayMessage(cfgBoot, stNoBridge, mockHostWs, reqNoBridge)
+bootSecret := GetRelayBootstrapSecret(cfgBoot.SessionPairingCode)
+AssertTrue(stNoBridge.relayMockWs.sent.Length == 1, "Missing HostCompanionBridge emits fail-closed denial reply")
+noBridgeRes := (stNoBridge.relayMockWs.sent.Length >= 1) ? UnwrapBootstrapReply(stNoBridge.relayMockWs.sent[1], cfgBoot.InternetPairingCode, bootSecret, kpNoBridge, "android-nobridge", "nonce-nb-01") : { outerOk: false, innerOk: false }
+AssertTrue(noBridgeRes.outerOk && noBridgeRes.innerOk && noBridgeRes.inner.cmd = "pair_bootstrap_denied" && noBridgeRes.inner.bootstrapReason = "bridge_unavailable" && noBridgeRes.inner.obsFallbackPassword == "", "Missing HostCompanionBridge returns bridge_unavailable with zero obsPassword")
+kpNoBridge.Free()
+
+; P2-3: Exercise the real HostCompanionBridge implementation (no MockBootstrapBridge)
+hbReal := HostCompanionBridge()
+hbReal.cfg := cfgBoot
+hbReal.state := stBoot
+stBoot._hostBridgeOverride := hbReal
+hbReal.AuthorizeWanBootstrap("tally-dev", "TallyTab", "Android", "K7M9P2", cfgBoot)
+hbReal.SetDeviceRole("tally-dev", "Tally-Only")
+hbReal.AuthorizeWanBootstrap("dir-dev", "DirectorPad", "Android", "K7M9P2", cfgBoot)
+hbReal.SetDeviceRole("dir-dev", "Director")
+hbReal.AuthorizeWanBootstrap("paused-dev", "PausedTab", "Android", "K7M9P2", cfgBoot)
+hbReal.SetDevicePaused("paused-dev", true)
+hbReal.revokedDeviceIds["revoked-dev"] := "K7M9P2"
+
+; P0-1 / P1-5: Authorized native Presenter receives ECDH-sealed pair_bootstrap_reply -> pair_bootstrap_ok
+kpAuth := EcdhP256GenerateKeyPair()
+kpEavesdrop := EcdhP256GenerateKeyPair()
+bootReq := FormatRelayPairBootstrapPacket(cfgBoot.InternetPairingCode, cfgBoot.SessionPairingCode, "android-auth-1", "PixelStage", "Android", { _relayOutSeq: 1, _relaySessionId: "boot-s1" }, "", "nonce-auth-01", kpAuth.pubB64)
 AssertTrue(InStr(bootReq, "PSGCM2|") == 1 && !InStr(bootReq, "K7M9P2"), "pair_bootstrap request uses PSGCM2 encryption")
 HandleHostRelayMessage(cfgBoot, stBoot, mockHostWs, bootReq)
 AssertTrue(stBoot.relayMockWs.sent.Length >= 1 && InStr(stBoot.relayMockWs.sent[1], "PSGCM2|") == 1, "Primary responds to pair_bootstrap with PSGCM2 envelope")
-bootSecret := GetRelayBootstrapSecret(cfgBoot.SessionPairingCode)
-bootResp := ParseRelayEnvelope(stBoot.relayMockWs.sent[1], cfgBoot.InternetPairingCode, bootSecret, RelayReplayGuard(), false)
-AssertTrue(IsObject(bootResp) && bootResp.ok && bootResp.cmd = "pair_bootstrap_ok" && bootResp.obsFallbackDirectAllowed && bootResp.obsFallbackPassword == "UltraSecretObsPassword!" && bootResp.obsFallbackPort == 4466 && bootResp.obsFallbackTargetMic == "StageMic", "Authorized Presenter receives OBS password, port and mic over encrypted WAN Relay bootstrap")
+bootUnwrap := UnwrapBootstrapReply(stBoot.relayMockWs.sent[1], cfgBoot.InternetPairingCode, bootSecret, kpAuth, "android-auth-1", "nonce-auth-01")
+AssertTrue(bootUnwrap.outerOk && bootUnwrap.innerOk && bootUnwrap.inner.cmd = "pair_bootstrap_ok" && bootUnwrap.inner.obsFallbackDirectAllowed && bootUnwrap.inner.obsFallbackPassword == "UltraSecretObsPassword!" && bootUnwrap.inner.obsFallbackPort == 4466 && bootUnwrap.inner.obsFallbackTargetMic == "StageMic", "Authorized Presenter receives OBS password, port and mic over ECDH-sealed WAN Relay bootstrap")
+eavesUnwrap := UnwrapBootstrapReply(stBoot.relayMockWs.sent[1], cfgBoot.InternetPairingCode, bootSecret, kpEavesdrop, "android-auth-1", "nonce-auth-01")
+AssertTrue(eavesUnwrap.outerOk && !eavesUnwrap.innerOk, "Passive eavesdropper knowing SessionPairingCode cannot decrypt ECDH-sealed pair_bootstrap_reply")
+wrongNonceUnwrap := UnwrapBootstrapReply(stBoot.relayMockWs.sent[1], cfgBoot.InternetPairingCode, bootSecret, kpAuth, "android-auth-1", "wrong-nonce")
+AssertTrue(!wrongNonceUnwrap.outerOk, "Mismatched reqNonce is rejected on pair_bootstrap_reply")
+kpAuth.Free()
+kpEavesdrop.Free()
 
 ; Tally-Only must receive allowDirectObsFallback=false and empty obsPassword
 stBoot.relayMockWs.sent := []
-tallyReq := FormatRelayPairBootstrapPacket(cfgBoot.InternetPairingCode, cfgBoot.SessionPairingCode, "tally-dev", "TallyTab", "Android", { _relayOutSeq: 2, _relaySessionId: "boot-s2" })
+kpTally := EcdhP256GenerateKeyPair()
+tallyReq := FormatRelayPairBootstrapPacket(cfgBoot.InternetPairingCode, cfgBoot.SessionPairingCode, "tally-dev", "TallyTab", "Android", { _relayOutSeq: 2, _relaySessionId: "boot-s2" }, "", "nonce-tally-02", kpTally.pubB64)
 HandleHostRelayMessage(cfgBoot, stBoot, mockHostWs, tallyReq)
-tallyResp := ParseRelayEnvelope(stBoot.relayMockWs.sent[1], cfgBoot.InternetPairingCode, bootSecret, RelayReplayGuard(), false)
-AssertTrue(IsObject(tallyResp) && tallyResp.ok && tallyResp.cmd = "pair_bootstrap_ok" && !tallyResp.obsFallbackDirectAllowed && tallyResp.obsFallbackPassword == "", "Tally-Only never receives obsPassword over WAN Relay bootstrap")
+tallyUnwrap := UnwrapBootstrapReply(stBoot.relayMockWs.sent[1], cfgBoot.InternetPairingCode, bootSecret, kpTally, "tally-dev", "nonce-tally-02")
+AssertTrue(tallyUnwrap.outerOk && tallyUnwrap.innerOk && tallyUnwrap.inner.cmd = "pair_bootstrap_ok" && !tallyUnwrap.inner.obsFallbackDirectAllowed && tallyUnwrap.inner.obsFallbackPassword == "", "Tally-Only never receives obsPassword over WAN Relay bootstrap")
+kpTally.Free()
 
-; Revoked deviceId receives pair_bootstrap_denied (revoked) with zero obsPassword
+; Revoked deviceId receives ECDH-sealed pair_bootstrap_denied (revoked) with zero obsPassword
 stBoot.relayMockWs.sent := []
-revReq := FormatRelayPairBootstrapPacket(cfgBoot.InternetPairingCode, cfgBoot.SessionPairingCode, "revoked-dev", "OldPhone", "Android", { _relayOutSeq: 3, _relaySessionId: "boot-s3" })
+kpRev := EcdhP256GenerateKeyPair()
+revReq := FormatRelayPairBootstrapPacket(cfgBoot.InternetPairingCode, cfgBoot.SessionPairingCode, "revoked-dev", "OldPhone", "Android", { _relayOutSeq: 3, _relaySessionId: "boot-s3" }, "", "nonce-rev-03", kpRev.pubB64)
 HandleHostRelayMessage(cfgBoot, stBoot, mockHostWs, revReq)
-revResp := ParseRelayEnvelope(stBoot.relayMockWs.sent[1], cfgBoot.InternetPairingCode, bootSecret, RelayReplayGuard(), false)
-AssertTrue(IsObject(revResp) && revResp.ok && revResp.cmd = "pair_bootstrap_denied" && revResp.bootstrapReason = "revoked" && revResp.obsFallbackPassword == "", "Revoked device is denied WAN Relay bootstrap with zero obsPassword")
+revUnwrap := UnwrapBootstrapReply(stBoot.relayMockWs.sent[1], cfgBoot.InternetPairingCode, bootSecret, kpRev, "revoked-dev", "nonce-rev-03")
+AssertTrue(revUnwrap.outerOk && revUnwrap.innerOk && revUnwrap.inner.cmd = "pair_bootstrap_denied" && revUnwrap.inner.bootstrapReason = "revoked" && revUnwrap.inner.obsFallbackPassword == "", "Revoked device is denied WAN Relay bootstrap with zero obsPassword")
+kpRev.Free()
 
 ; Existing Director deviceId cannot be claimed via pair_bootstrap
 stBoot.relayMockWs.sent := []
-dirReq := FormatRelayPairBootstrapPacket(cfgBoot.InternetPairingCode, cfgBoot.SessionPairingCode, "dir-dev", "DirectorPad", "Android", { _relayOutSeq: 4, _relaySessionId: "boot-s4" })
+kpDir := EcdhP256GenerateKeyPair()
+dirReq := FormatRelayPairBootstrapPacket(cfgBoot.InternetPairingCode, cfgBoot.SessionPairingCode, "dir-dev", "DirectorPad", "Android", { _relayOutSeq: 4, _relaySessionId: "boot-s4" }, "", "nonce-dir-04", kpDir.pubB64)
 HandleHostRelayMessage(cfgBoot, stBoot, mockHostWs, dirReq)
-dirResp := ParseRelayEnvelope(stBoot.relayMockWs.sent[1], cfgBoot.InternetPairingCode, bootSecret, RelayReplayGuard(), false)
-AssertTrue(IsObject(dirResp) && dirResp.ok && dirResp.cmd = "pair_bootstrap_denied" && dirResp.bootstrapReason = "director_protected" && dirResp.obsFallbackPassword == "", "Director deviceId cannot be claimed via WAN Relay pair_bootstrap")
+dirUnwrap := UnwrapBootstrapReply(stBoot.relayMockWs.sent[1], cfgBoot.InternetPairingCode, bootSecret, kpDir, "dir-dev", "nonce-dir-04")
+AssertTrue(dirUnwrap.outerOk && dirUnwrap.innerOk && dirUnwrap.inner.cmd = "pair_bootstrap_denied" && dirUnwrap.inner.bootstrapReason = "director_protected" && dirUnwrap.inner.obsFallbackPassword == "", "Director deviceId cannot be claimed via WAN Relay pair_bootstrap")
+kpDir.Free()
+
+; Paused deviceId never receives obsFallback credentials (restricted like Tally-Only)
+stBoot.relayMockWs.sent := []
+kpPaused := EcdhP256GenerateKeyPair()
+pausedReq := FormatRelayPairBootstrapPacket(cfgBoot.InternetPairingCode, cfgBoot.SessionPairingCode, "paused-dev", "PausedTab", "Android", { _relayOutSeq: 5, _relaySessionId: "boot-s5" }, "", "nonce-paused-05", kpPaused.pubB64)
+HandleHostRelayMessage(cfgBoot, stBoot, mockHostWs, pausedReq)
+pausedUnwrap := UnwrapBootstrapReply(stBoot.relayMockWs.sent[1], cfgBoot.InternetPairingCode, bootSecret, kpPaused, "paused-dev", "nonce-paused-05")
+AssertTrue(pausedUnwrap.outerOk && pausedUnwrap.innerOk && pausedUnwrap.inner.cmd = "pair_bootstrap_ok" && !pausedUnwrap.inner.obsFallbackDirectAllowed && pausedUnwrap.inner.obsFallbackPassword == "", "Paused device never receives obsPassword over WAN Relay bootstrap")
+kpPaused.Free()
 
 ; Wrong SessionPairingCode or legacy plaintext PSRELAY| bootstrap must never receive credentials
 stBoot.relayMockWs.sent := []
-badCodeReq := FormatRelayPairBootstrapPacket(cfgBoot.InternetPairingCode, "WRNG99", "android-auth-1", "PixelStage", "Android", { _relayOutSeq: 5, _relaySessionId: "boot-s5" })
+kpBad := EcdhP256GenerateKeyPair()
+badCodeReq := FormatRelayPairBootstrapPacket(cfgBoot.InternetPairingCode, "WRNG99", "android-auth-1", "PixelStage", "Android", { _relayOutSeq: 6, _relaySessionId: "boot-s6" }, "", "nonce-bad-06", kpBad.pubB64)
+kpBad.Free()
 HandleHostRelayMessage(cfgBoot, stBoot, mockHostWs, badCodeReq)
 AssertTrue(stBoot.relayMockWs.sent.Length == 0, "Wrong session code pair_bootstrap is silently rejected")
 
@@ -199,13 +251,15 @@ for _, sMsg in stBoot.relayMockWs.sent {
 }
 AssertTrue(noLegacyCreds, "Plaintext PSRELAY pair_bootstrap never yields pair_bootstrap_ok or obsPassword")
 
-; Passwords containing quotes and braces round-trip safely through _RelayExtractJsonObject
+; Passwords containing quotes and braces round-trip safely through _RelayExtractJsonObject + ECDH seal
 stBoot.relayMockWs.sent := []
 cfgBoot.obsPassword := 'Ultra{Secret}"Pw}!'
-braceReq := FormatRelayPairBootstrapPacket(cfgBoot.InternetPairingCode, cfgBoot.SessionPairingCode, "android-auth-1", "PixelStage", "Android", { _relayOutSeq: 6, _relaySessionId: "boot-s6" })
+kpBrace := EcdhP256GenerateKeyPair()
+braceReq := FormatRelayPairBootstrapPacket(cfgBoot.InternetPairingCode, cfgBoot.SessionPairingCode, "android-auth-1", "PixelStage", "Android", { _relayOutSeq: 7, _relaySessionId: "boot-s7" }, "", "nonce-brace-07", kpBrace.pubB64)
 HandleHostRelayMessage(cfgBoot, stBoot, mockHostWs, braceReq)
-braceResp := ParseRelayEnvelope(stBoot.relayMockWs.sent[1], cfgBoot.InternetPairingCode, bootSecret, RelayReplayGuard(), false)
-AssertTrue(IsObject(braceResp) && braceResp.ok && braceResp.obsFallbackPassword == 'Ultra{Secret}"Pw}!', "obsFallback password with braces and quotes round-trips intact")
+braceUnwrap := UnwrapBootstrapReply(stBoot.relayMockWs.sent[1], cfgBoot.InternetPairingCode, bootSecret, kpBrace, "android-auth-1", "nonce-brace-07")
+AssertTrue(braceUnwrap.outerOk && braceUnwrap.innerOk && braceUnwrap.inner.obsFallbackPassword == 'Ultra{Secret}"Pw}!', "obsFallback password with braces and quotes round-trips intact")
+kpBrace.Free()
 
 FileAppend("SUMMARY: PASS=" pass " FAIL=" fail "`n", "*")
 ExitApp(fail > 0 ? 1 : 0)

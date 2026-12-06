@@ -280,6 +280,7 @@ class RelaySyncHandshakeTest {
         val wsRef = AtomicReference<WebSocket>()
         val synced = CountDownLatch(1)
         val debugEvents = CopyOnWriteArrayList<String>()
+        val eavesdropBlocked = AtomicReference(false)
 
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -301,8 +302,36 @@ class RelaySyncHandshakeTest {
                     if (bootPkt != null && bootPkt.ok && bootPkt.encrypted && bootPkt.auth == bootAuth && bootPkt.cmd == "pair_bootstrap") {
                         assertEquals("K7M9P2", org.json.JSONObject(RelayCrypto.decryptRelayPayload(body, code, bootSecret)!!).optString("code"))
                         assertEquals(expectedDevId, org.json.JSONObject(RelayCrypto.decryptRelayPayload(body, code, bootSecret)!!).optString("deviceId"))
-                        val okPlain = """{"v":2,"src":"host","cmd":"pair_bootstrap_ok","data":"1","seq":1,"ts":${System.currentTimeMillis() / 1000L},"sid":"host-b1","auth":"$bootAuth","role":"Presenter","allowDirectObsFallback":true,"obsFallback":{"port":4466,"targetMic":"StageMic","password":"$obsPw","directObsAllowed":true}}"""
-                        val reply = RelayCrypto.encryptRelayPayload(okPlain, code, bootSecret, envelopeVersion = 2)
+                        assertTrue(bootPkt.reqNonce.isNotBlank())
+                        assertTrue(bootPkt.ephPub.isNotBlank())
+                        val reply = buildSealedBootstrapReply(
+                            code = code,
+                            bootSecret = bootSecret,
+                            targetDeviceId = expectedDevId,
+                            reqNonce = bootPkt.reqNonce,
+                            peerEphPub = bootPkt.ephPub,
+                            innerCmd = "pair_bootstrap_ok",
+                            sid = "host-b1"
+                        ) { inner ->
+                            inner.put("role", "Presenter")
+                            inner.put("allowDirectObsFallback", true)
+                            inner.put(
+                                "obsFallback",
+                                org.json.JSONObject()
+                                    .put("port", 4466)
+                                    .put("targetMic", "StageMic")
+                                    .put("password", obsPw)
+                                    .put("directObsAllowed", true)
+                            )
+                        }
+                        // Verify passive eavesdropper knowing SessionPairingCode cannot decrypt sealed inner payload
+                        val outerEnv = RelayCrypto.parseRelayEnvelope(reply, code, bootSecret, allowLegacy = false)!!
+                        val eavesKp = RelayCrypto.generateEcdhP256KeyPair()
+                        val eavesShared = RelayCrypto.deriveEcdhP256SharedSha256B64(eavesKp.privateKey, outerEnv.hostEphPub)!!
+                        val eavesSec = RelayCrypto.getBootstrapReplySecret(bootSecret, outerEnv.reqNonce, eavesShared)
+                        val eavesInner = RelayCrypto.parseRelayEnvelope(outerEnv.sealed, code, eavesSec, allowLegacy = false)
+                        eavesdropBlocked.set(eavesInner == null || !eavesInner.ok)
+
                         wsRef.get()?.send("""{"event":"message","message":"$reply"}""")
                         return MockResponse().setResponseCode(200).setBody("""{"id":"ok"}""")
                     }
@@ -338,6 +367,7 @@ class RelaySyncHandshakeTest {
             Thread.sleep(25L)
         }
         assertTrue("Cross-network WAN Relay bootstrap provisions obsPassword and completes encrypted state sync (ui=${manager.uiState.value}, cfgPw=${store.current.obsPassword}, crumbs=${com.saabithjiffry.presentersync.remote.util.DiagnosticLogger.getBreadcrumbsSnapshot()}, ev=$debugEvents)", synced.await(1, TimeUnit.SECONDS))
+        assertTrue("Passive eavesdropper must fail to decrypt ECDH-sealed inner reply", eavesdropBlocked.get())
         assertEquals(obsPw, store.current.obsPassword)
         assertEquals(4466, store.current.hostPort)
         assertEquals("StageMic", store.current.targetMicName)
@@ -367,9 +397,11 @@ class RelaySyncHandshakeTest {
                 relayBaseUrl = "http://${server.hostName}:${server.port}"
             )
         }
+        val expectedDevId = SessionPairingClient.getOrCreateDeviceId(fakeContext)
         com.saabithjiffry.presentersync.remote.util.DiagnosticLogger.clearBreadcrumbs()
         val manager = ConnectionManager(context = fakeContext, configStore = store, clockMs = { 10_000L })
         val authFailedLatch = CountDownLatch(1)
+        val wsRef = AtomicReference<WebSocket>()
         val revEvents = CopyOnWriteArrayList<String>()
 
         server.dispatcher = object : Dispatcher() {
@@ -380,19 +412,55 @@ class RelaySyncHandshakeTest {
                     return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
                         override fun onOpen(webSocket: WebSocket, response: Response) {
                             revEvents.add("WS_OPEN")
-                            val denyPlain = """{"v":2,"src":"host","cmd":"pair_bootstrap_denied","data":"0","seq":1,"ts":${System.currentTimeMillis() / 1000L},"sid":"host-rev","auth":"$bootAuth","reason":"revoked","allowDirectObsFallback":false}"""
-                            val denyPkt = RelayCrypto.encryptRelayPayload(denyPlain, code, bootSecret, envelopeVersion = 2)
+                            wsRef.set(webSocket)
                             webSocket.send("""{"event":"open"}""")
-                            webSocket.send("""{"event":"message","message":"$denyPkt"}""")
+                            // Cross-device denial for a different deviceId must be ignored (no DoS wipe!)
+                            val foreignKp = RelayCrypto.generateEcdhP256KeyPair()
+                            val foreignDeny = buildSealedBootstrapReply(
+                                code = code,
+                                bootSecret = bootSecret,
+                                targetDeviceId = "other-device-999",
+                                reqNonce = "foreign-nonce",
+                                peerEphPub = foreignKp.publicKeyB64,
+                                innerCmd = "pair_bootstrap_denied",
+                                sid = "host-rev-other"
+                            ) { inner ->
+                                inner.put("reason", "revoked")
+                                inner.put("allowDirectObsFallback", false)
+                            }
+                            webSocket.send("""{"event":"message","message":"$foreignDeny"}""")
                         }
                     })
+                }
+                if (path == "/$topic" && request.method == "POST") {
+                    val body = request.body.readUtf8()
+                    val bootPkt = RelayCrypto.parseRelayEnvelope(body, code, bootSecret, allowLegacy = false)
+                    revEvents.add("POST:${bootPkt?.ok}:${bootPkt?.cmd}")
+                    if (bootPkt != null && bootPkt.ok && bootPkt.encrypted && bootPkt.auth == bootAuth && bootPkt.cmd == "pair_bootstrap") {
+                        // Healthy peer's password remained intact across foreign-device denial before targeted denial
+                        assertEquals("OldSecretPassword", store.current.obsPassword)
+                        val targetedDeny = buildSealedBootstrapReply(
+                            code = code,
+                            bootSecret = bootSecret,
+                            targetDeviceId = expectedDevId,
+                            reqNonce = bootPkt.reqNonce,
+                            peerEphPub = bootPkt.ephPub,
+                            innerCmd = "pair_bootstrap_denied",
+                            sid = "host-rev"
+                        ) { inner ->
+                            inner.put("reason", "revoked")
+                            inner.put("allowDirectObsFallback", false)
+                        }
+                        wsRef.get()?.send("""{"event":"message","message":"$targetedDeny"}""")
+                    }
+                    return MockResponse().setResponseCode(200).setBody("""{"id":"ok"}""")
                 }
                 return MockResponse().setResponseCode(200).setBody("""{"id":"ok"}""")
             }
         }
 
         manager.start()
-        val deadline = System.currentTimeMillis() + 5000L
+        val deadline = System.currentTimeMillis() + 6000L
         while (System.currentTimeMillis() < deadline) {
             if (manager.uiState.value.connStatus == ConnStatus.AUTH_FAILED && store.current.obsPassword.isEmpty()) {
                 authFailedLatch.countDown()
@@ -400,11 +468,287 @@ class RelaySyncHandshakeTest {
             }
             Thread.sleep(25L)
         }
-        assertTrue("Revoked WAN Relay bootstrap reply must wipe secrets and set AUTH_FAILED (ui=${manager.uiState.value}, cfgPw=${store.current.obsPassword}, crumbs=${com.saabithjiffry.presentersync.remote.util.DiagnosticLogger.getBreadcrumbsSnapshot()}, ev=$revEvents)", authFailedLatch.await(1, TimeUnit.SECONDS))
+        assertTrue("Targeted revoked WAN Relay bootstrap reply must wipe secrets and set AUTH_FAILED (ui=${manager.uiState.value}, cfgPw=${store.current.obsPassword}, crumbs=${com.saabithjiffry.presentersync.remote.util.DiagnosticLogger.getBreadcrumbsSnapshot()}, ev=$revEvents)", authFailedLatch.await(1, TimeUnit.SECONDS))
         assertEquals("", store.current.obsPassword)
         assertEquals("", store.current.sessionToken)
         assertFalse(store.current.directObsFallbackAllowed)
         manager.stop()
+    }
+
+    @Test
+    fun relayClientEmitsClockSkewAlertEvenWhenBootstrapSecretIsSet() {
+        val code = "PAIRSKEW"
+        val pass = "SkewSecret99"
+        val topic = RelayCrypto.getInternetRelayTopic(code)
+        val skewWarnLatch = CountDownLatch(1)
+        val warnCode = AtomicReference("")
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                if (path == "/$topic/ws") {
+                    return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: Response) {
+                            webSocket.send("""{"event":"open"}""")
+                            val stalePkt = RelayCrypto.formatEncryptedRelayPacket(
+                                src = "host",
+                                cmd = "state",
+                                data = "1",
+                                pairingCode = code,
+                                password = pass,
+                                seq = 1L,
+                                ts = (System.currentTimeMillis() / 1000L) - 600L,
+                                sid = "host-skew"
+                            )
+                            webSocket.send("""{"event":"message","message":"$stalePkt"}""")
+                        }
+                    })
+                }
+                return MockResponse().setResponseCode(200).setBody("""{"id":"ok"}""")
+            }
+        }
+
+        val client = RelayClient(
+            httpClient = httpClient,
+            pairingCode = code,
+            password = pass,
+            callbacks = object : RelaySessionCallbacks {
+                override fun onRelayConnected() {}
+                override fun onRelayAuthFailed() {}
+                override fun onRelayMuteState(muted: Boolean) {}
+                override fun onCloseRemoteSignal() {}
+                override fun onRelayDisconnected(reason: String) {}
+                override fun onRelayWarning(code: String, message: String) {
+                    warnCode.set(code)
+                    if (code == "clock_skew") skewWarnLatch.countDown()
+                }
+            },
+            httpBaseUrl = "http://${server.hostName}:${server.port}",
+            sessionPairingCode = "K7M-9P2",
+            deviceId = "dev-skew-1"
+        )
+        client.connect()
+        assertTrue("clock_skew warning must surface even when bootstrapSecret is active (got=${warnCode.get()})", skewWarnLatch.await(4, TimeUnit.SECONDS))
+        assertEquals("clock_skew", warnCode.get())
+        client.close()
+    }
+
+    @Test
+    fun relayClientClearsActivePasswordOnRbacDowngrade() {
+        val code = "PAIRRBAC"
+        val sessionCode = "K7M-9P2"
+        val obsPw = "TempObsSecret77"
+        val topic = RelayCrypto.getInternetRelayTopic(code)
+        val bootSecret = RelayCrypto.getBootstrapSecret(sessionCode)
+        val bootAuth = RelayCrypto.getInternetRelayAuthToken(code, bootSecret)
+
+        val wsRef = AtomicReference<WebSocket>()
+        val step = AtomicInteger(0)
+        val mutedEvents = CopyOnWriteArrayList<Boolean>()
+        val unlockedLatch = CountDownLatch(1)
+        val downgradedLatch = CountDownLatch(1)
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                if (path == "/$topic/ws") {
+                    return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: Response) {
+                            wsRef.set(webSocket)
+                            webSocket.send("""{"event":"open"}""")
+                        }
+                    })
+                }
+                if (path == "/$topic" && request.method == "POST") {
+                    val body = request.body.readUtf8()
+                    val bootPkt = RelayCrypto.parseRelayEnvelope(body, code, bootSecret, allowLegacy = false)
+                    if (bootPkt != null && bootPkt.ok && bootPkt.auth == bootAuth && bootPkt.cmd == "pair_bootstrap") {
+                        val cur = step.incrementAndGet()
+                        if (cur == 1) {
+                            val okReply = buildSealedBootstrapReply(
+                                code = code,
+                                bootSecret = bootSecret,
+                                targetDeviceId = "dev-rbac-1",
+                                reqNonce = bootPkt.reqNonce,
+                                peerEphPub = bootPkt.ephPub,
+                                innerCmd = "pair_bootstrap_ok",
+                                sid = "host-rbac-1"
+                            ) { inner ->
+                                inner.put("role", "Presenter")
+                                inner.put("allowDirectObsFallback", true)
+                                inner.put(
+                                    "obsFallback",
+                                    org.json.JSONObject()
+                                        .put("port", 4455)
+                                        .put("targetMic", "Mic")
+                                        .put("password", obsPw)
+                                        .put("directObsAllowed", true)
+                                )
+                            }
+                            wsRef.get()?.send("""{"event":"message","message":"$okReply"}""")
+                            val st1 = RelayCrypto.formatEncryptedRelayPacket("host", "state", "1", code, obsPw, seq = 2L, sid = "host-rbac-1")
+                            wsRef.get()?.send("""{"event":"message","message":"$st1"}""")
+                        } else {
+                            val tallyReply = buildSealedBootstrapReply(
+                                code = code,
+                                bootSecret = bootSecret,
+                                targetDeviceId = "dev-rbac-1",
+                                reqNonce = bootPkt.reqNonce,
+                                peerEphPub = bootPkt.ephPub,
+                                innerCmd = "pair_bootstrap_ok",
+                                sid = "host-rbac-2"
+                            ) { inner ->
+                                inner.put("role", "Tally-Only")
+                                inner.put("allowDirectObsFallback", false)
+                                inner.put(
+                                    "obsFallback",
+                                    org.json.JSONObject()
+                                        .put("port", 4455)
+                                        .put("targetMic", "Mic")
+                                        .put("password", "")
+                                        .put("directObsAllowed", false)
+                                )
+                            }
+                            wsRef.get()?.send("""{"event":"message","message":"$tallyReply"}""")
+                        }
+                    }
+                    return MockResponse().setResponseCode(200).setBody("""{"id":"ok"}""")
+                }
+                return MockResponse().setResponseCode(200).setBody("""{"id":"ok"}""")
+            }
+        }
+
+        val openLatch = CountDownLatch(1)
+        val client = RelayClient(
+            httpClient = httpClient,
+            pairingCode = code,
+            password = "",
+            callbacks = object : RelaySessionCallbacks {
+                override fun onRelayConnected() { openLatch.countDown() }
+                override fun onRelayAuthFailed() {}
+                override fun onRelayMuteState(muted: Boolean) {
+                    mutedEvents.add(muted)
+                }
+                override fun onRelayObsFallbackProvisioned(port: Int, targetMic: String, password: String, directObsAllowed: Boolean) {
+                    if (directObsAllowed && password == obsPw) unlockedLatch.countDown()
+                    if (!directObsAllowed && password.isEmpty()) downgradedLatch.countDown()
+                }
+                override fun onCloseRemoteSignal() {}
+                override fun onRelayDisconnected(reason: String) {}
+            },
+            httpBaseUrl = "http://${server.hostName}:${server.port}",
+            sessionPairingCode = sessionCode,
+            deviceId = "dev-rbac-1"
+        )
+        client.connect()
+        assertTrue(openLatch.await(3, TimeUnit.SECONDS))
+        // Note: RelayClient.onOpen() already automatically triggers the initial pair_bootstrap(force=false)
+        assertTrue("Initial Presenter bootstrap must provision obsPassword", unlockedLatch.await(4, TimeUnit.SECONDS))
+        val waitMuteStart = System.currentTimeMillis()
+        while (System.currentTimeMillis() - waitMuteStart < 1500L && mutedEvents.isEmpty()) Thread.sleep(20L)
+        assertEquals(listOf(true), mutedEvents.toList())
+
+        // Trigger second bootstrap after role downgrade to Tally-Only
+        assertTrue(client.sendPairBootstrap(true))
+        assertTrue("RBAC downgrade must invoke onRelayObsFallbackProvisioned with empty password", downgradedLatch.await(4, TimeUnit.SECONDS))
+        // Subsequent state encrypted under old obsPw must NOT decrypt once activePassword is cleared
+        val st2 = RelayCrypto.formatEncryptedRelayPacket("host", "state", "0", code, obsPw, seq = 3L, sid = "host-rbac-1")
+        wsRef.get()?.send("""{"event":"message","message":"$st2"}""")
+        Thread.sleep(300L)
+        assertEquals("Old obsPw state packets must NOT decrypt after activePassword cleared on downgrade", listOf(true), mutedEvents.toList())
+        client.close()
+    }
+
+    @Test
+    fun wanRelayAutoBootstrapDisabledWhenRelayEncryptionOff() {
+        val code = "PAIRPLAIN"
+        val topic = RelayCrypto.getInternetRelayTopic(code)
+        val bootReqCount = AtomicInteger(0)
+
+        val fakeContext = InMemoryPrefsContext()
+        val store = RemoteConfigStore(fakeContext)
+        store.update {
+            it.copy(
+                networkMode = NetworkMode.INTERNET,
+                internetPairingCode = code,
+                sessionPairingCode = "K7M-9P2",
+                obsPassword = "",
+                enableRelayEncryption = false,
+                allowLegacyPlaintextRelay = true,
+                relayBaseUrl = "http://${server.hostName}:${server.port}"
+            )
+        }
+        val manager = ConnectionManager(context = fakeContext, configStore = store, clockMs = { 10_000L })
+
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val path = request.path.orEmpty()
+                if (path == "/$topic/ws") {
+                    return MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+                        override fun onOpen(webSocket: WebSocket, response: Response) {
+                            webSocket.send("""{"event":"open"}""")
+                        }
+                    })
+                }
+                if (path == "/$topic" && request.method == "POST") {
+                    val body = request.body.readUtf8()
+                    if (body.contains("pair_bootstrap")) {
+                        bootReqCount.incrementAndGet()
+                    }
+                }
+                return MockResponse().setResponseCode(200).setBody("""{"id":"ok"}""")
+            }
+        }
+
+        manager.start()
+        Thread.sleep(1900L)
+        manager.stop()
+        assertEquals("Auto WAN bootstrap must not send requests when enableRelayEncryption=false", 0, bootReqCount.get())
+    }
+
+    private fun buildSealedBootstrapReply(
+        code: String,
+        bootSecret: String,
+        targetDeviceId: String,
+        reqNonce: String,
+        peerEphPub: String,
+        innerCmd: String,
+        sid: String = "host-b1",
+        extraJson: (org.json.JSONObject) -> Unit = {}
+    ): String {
+        val nowSec = System.currentTimeMillis() / 1000L
+        val bootAuth = RelayCrypto.getInternetRelayAuthToken(code, bootSecret)
+        val hostKp = RelayCrypto.generateEcdhP256KeyPair()
+        val sharedHash = RelayCrypto.deriveEcdhP256SharedSha256B64(hostKp.privateKey, peerEphPub)!!
+        val replySecret = RelayCrypto.getBootstrapReplySecret(bootSecret, reqNonce, sharedHash)
+        val innerAuth = RelayCrypto.getInternetRelayAuthToken(code, replySecret)
+        val innerObj = org.json.JSONObject()
+            .put("v", 2)
+            .put("src", "host")
+            .put("cmd", innerCmd)
+            .put("data", if (innerCmd == "pair_bootstrap_ok") "1" else "0")
+            .put("seq", 1L)
+            .put("ts", nowSec)
+            .put("sid", sid)
+            .put("auth", innerAuth)
+            .put("targetDeviceId", targetDeviceId)
+            .put("reqNonce", reqNonce)
+        extraJson(innerObj)
+        val sealed = RelayCrypto.encryptRelayPayload(innerObj.toString(), code, replySecret, envelopeVersion = 2)
+        val outerObj = org.json.JSONObject()
+            .put("v", 2)
+            .put("src", "host")
+            .put("cmd", "pair_bootstrap_reply")
+            .put("data", "1")
+            .put("seq", 1L)
+            .put("ts", nowSec)
+            .put("sid", sid)
+            .put("auth", bootAuth)
+            .put("targetDeviceId", targetDeviceId)
+            .put("reqNonce", reqNonce)
+            .put("hostEphPub", hostKp.publicKeyB64)
+            .put("sealed", sealed)
+        return RelayCrypto.encryptRelayPayload(outerObj.toString(), code, bootSecret, envelopeVersion = 2)
     }
 
     private class InMemoryPrefsContext : ContextWrapper(null) {

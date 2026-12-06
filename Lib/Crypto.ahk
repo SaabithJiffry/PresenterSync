@@ -500,3 +500,124 @@ class RelayReplayGuard {
         return true
     }
 }
+
+GenerateRandomHex(numBytes := 16) {
+    n := Max(1, Integer(numBytes))
+    buf := Buffer(n, 0)
+    if (DllCall("bcrypt\BCryptGenRandom", "Ptr", 0, "Ptr", buf.Ptr, "UInt", n, "UInt", 2, "Int") != 0)
+        return ""
+    out := ""
+    Loop n
+        out .= Format("{:02x}", NumGet(buf, A_Index - 1, "UChar"))
+    return out
+}
+
+class _EcdhP256KeyPair {
+    hAlg := 0
+    hKey := 0
+    pubB64 := ""
+    _freed := false
+
+    Free() {
+        if (this._freed)
+            return
+        this._freed := true
+        if (this.hKey) {
+            try DllCall("bcrypt\BCryptDestroyKey", "Ptr", this.hKey)
+            this.hKey := 0
+        }
+        if (this.hAlg) {
+            try DllCall("bcrypt\BCryptCloseAlgorithmProvider", "Ptr", this.hAlg, "UInt", 0)
+            this.hAlg := 0
+        }
+    }
+
+    __Delete() {
+        this.Free()
+    }
+}
+
+EcdhP256GenerateKeyPair() {
+    hAlg := 0
+    hKey := 0
+    try {
+        if (DllCall("bcrypt\BCryptOpenAlgorithmProvider", "Ptr*", &hAlg, "Str", "ECDH_P256", "Ptr", 0, "UInt", 0, "Int") != 0)
+            return ""
+        if (DllCall("bcrypt\BCryptGenerateKeyPair", "Ptr", hAlg, "Ptr*", &hKey, "UInt", 256, "UInt", 0, "Int") != 0)
+            return ""
+        if (DllCall("bcrypt\BCryptFinalizeKeyPair", "Ptr", hKey, "UInt", 0, "Int") != 0)
+            return ""
+
+        cbBlob := 0
+        if (DllCall("bcrypt\BCryptExportKey", "Ptr", hKey, "Ptr", 0, "Str", "ECCPUBLICBLOB", "Ptr", 0, "UInt", 0, "UInt*", &cbBlob, "UInt", 0, "Int") != 0 || cbBlob < 72)
+            return ""
+        blobBuf := Buffer(cbBlob, 0)
+        if (DllCall("bcrypt\BCryptExportKey", "Ptr", hKey, "Ptr", 0, "Str", "ECCPUBLICBLOB", "Ptr", blobBuf.Ptr, "UInt", cbBlob, "UInt*", &cbBlob, "UInt", 0, "Int") != 0)
+            return ""
+        ; BCRYPT_ECCKEY_BLOB: magic(4) + cbKey(4) + X(32) + Y(32) -> SEC1 uncompressed 0x04 || X || Y
+        sec1 := Buffer(65, 0)
+        NumPut("UChar", 0x04, sec1, 0)
+        DllCall("ntdll\RtlMoveMemory", "Ptr", sec1.Ptr + 1, "Ptr", blobBuf.Ptr + 8, "UPtr", 64)
+
+        kp := _EcdhP256KeyPair()
+        kp.hAlg := hAlg
+        kp.hKey := hKey
+        kp.pubB64 := _BytesToBase64(sec1, 65)
+        hAlg := 0
+        hKey := 0
+        return kp
+    } finally {
+        if (hKey)
+            try DllCall("bcrypt\BCryptDestroyKey", "Ptr", hKey)
+        if (hAlg)
+            try DllCall("bcrypt\BCryptCloseAlgorithmProvider", "Ptr", hAlg, "UInt", 0)
+    }
+}
+
+EcdhP256DeriveSharedSha256B64(myKeyPair, peerPubB64) {
+    if (!IsObject(myKeyPair) || !myKeyPair.hAlg || !myKeyPair.hKey)
+        return ""
+    sec1 := _Base64ToBytes(Trim(String(peerPubB64)))
+    if (!(sec1 is Buffer) || sec1.Size != 65 || NumGet(sec1, 0, "UChar") != 0x04)
+        return ""
+
+    ; Construct BCRYPT_ECCPUBLIC_BLOB for ECDH P-256: magic = 'ECK1' (0x314B4345), cbKey = 32
+    blobBuf := Buffer(72, 0)
+    NumPut("UInt", 0x314B4345, blobBuf, 0)
+    NumPut("UInt", 32, blobBuf, 4)
+    DllCall("ntdll\RtlMoveMemory", "Ptr", blobBuf.Ptr + 8, "Ptr", sec1.Ptr + 1, "UPtr", 64)
+
+    hPeerKey := 0
+    hSecret := 0
+    try {
+        if (DllCall("bcrypt\BCryptImportKeyPair", "Ptr", myKeyPair.hAlg, "Ptr", 0, "Str", "ECCPUBLICBLOB", "Ptr*", &hPeerKey, "Ptr", blobBuf.Ptr, "UInt", 72, "UInt", 0, "Int") != 0)
+            return ""
+        if (DllCall("bcrypt\BCryptSecretAgreement", "Ptr", myKeyPair.hKey, "Ptr", hPeerKey, "Ptr*", &hSecret, "UInt", 0, "Int") != 0)
+            return ""
+
+        algStr := "SHA256"
+        algBuf := Buffer((StrLen(algStr) + 1) * 2, 0)
+        StrPut(algStr, algBuf, "UTF-16")
+        kdfBuf := Buffer(8 + A_PtrSize, 0)
+        NumPut("UInt", algBuf.Size, kdfBuf, 0)
+        NumPut("UInt", 0, kdfBuf, 4) ; KDF_HASH_ALGORITHM
+        NumPut("Ptr", algBuf.Ptr, kdfBuf, 8)
+        desc := Buffer(8 + A_PtrSize, 0)
+        NumPut("UInt", 0, desc, 0) ; BCRYPTBUFFER_VERSION
+        NumPut("UInt", 1, desc, 4)
+        NumPut("Ptr", kdfBuf.Ptr, desc, 8)
+
+        outBuf := Buffer(32, 0)
+        cbOut := 0
+        if (DllCall("bcrypt\BCryptDeriveKey", "Ptr", hSecret, "Str", "HASH", "Ptr", desc.Ptr, "Ptr", outBuf.Ptr, "UInt", 32, "UInt*", &cbOut, "UInt", 0, "Int") != 0 || cbOut != 32)
+            return ""
+        return _BytesToBase64(outBuf, 32)
+    } catch {
+        return ""
+    } finally {
+        if (hSecret)
+            try DllCall("bcrypt\BCryptDestroySecret", "Ptr", hSecret)
+        if (hPeerKey)
+            try DllCall("bcrypt\BCryptDestroyKey", "Ptr", hPeerKey)
+    }
+}

@@ -70,6 +70,13 @@ class RelayClient(
     private val lastSyncReqMs = AtomicLong(0L)
     private val lastBootstrapReqMs = AtomicLong(0L)
     private val consecutivePublishFailures = AtomicInteger(0)
+    private data class PendingBootstrap(
+        val reqNonce: String,
+        val keyPair: RelayCrypto.EcdhKeyPair,
+        val sentAtMs: Long
+    )
+    @Volatile
+    private var pendingBootstrap: PendingBootstrap? = null
     private var webSocket: WebSocket? = null
     private val wsHttpClient: OkHttpClient by lazy {
         httpClient.newBuilder()
@@ -194,31 +201,72 @@ class RelayClient(
                 replayGuard = bootstrapReplayGuard,
                 allowLegacy = false
             )
-            if (bootEnv != null) {
-                if (bootEnv.ok && bootEnv.encrypted && bootEnv.src == "host") {
-                    val expectedBootAuth = RelayCrypto.getInternetRelayAuthToken(pairingCode, bootstrapSecret)
-                    if (bootEnv.auth == expectedBootAuth) {
-                        when (bootEnv.cmd) {
+            if (bootEnv != null && bootEnv.ok && bootEnv.encrypted && bootEnv.src == "host" && bootEnv.cmd == "pair_bootstrap_reply") {
+                val expectedBootAuth = RelayCrypto.getInternetRelayAuthToken(pairingCode, bootstrapSecret)
+                val pending = pendingBootstrap
+                if (bootEnv.auth == expectedBootAuth &&
+                    pending != null &&
+                    deviceId.isNotBlank() &&
+                    bootEnv.targetDeviceId == deviceId &&
+                    bootEnv.reqNonce == pending.reqNonce &&
+                    bootEnv.hostEphPub.isNotEmpty() &&
+                    bootEnv.sealed.isNotEmpty()
+                ) {
+                    val sharedHashB64 = RelayCrypto.deriveEcdhP256SharedSha256B64(pending.keyPair.privateKey, bootEnv.hostEphPub)
+                    val replySecret = if (sharedHashB64 != null) RelayCrypto.getBootstrapReplySecret(bootstrapSecret, pending.reqNonce, sharedHashB64) else ""
+                    val innerEnv = if (replySecret.isNotEmpty()) {
+                        RelayCrypto.parseRelayEnvelope(
+                            rawMsg = bootEnv.sealed,
+                            pairingCode = pairingCode,
+                            password = replySecret,
+                            replayGuard = null,
+                            allowLegacy = false
+                        )
+                    } else {
+                        null
+                    }
+                    val expectedInnerAuth = if (replySecret.isNotEmpty()) RelayCrypto.getInternetRelayAuthToken(pairingCode, replySecret) else ""
+                    if (innerEnv != null && innerEnv.ok && innerEnv.encrypted && innerEnv.src == "host" &&
+                        innerEnv.auth == expectedInnerAuth &&
+                        innerEnv.targetDeviceId == deviceId &&
+                        innerEnv.reqNonce == pending.reqNonce
+                    ) {
+                        pendingBootstrap = null
+                        when (innerEnv.cmd) {
                             "pair_bootstrap_ok" -> {
-                                val fb = bootEnv.obsFallback
+                                val fb = innerEnv.obsFallback
                                 if (fb != null) {
-                                    if (fb.directObsAllowed && fb.password.isNotEmpty() && fb.password != activePassword) {
-                                        activePassword = fb.password
+                                    val nextPw = if (fb.directObsAllowed) fb.password else ""
+                                    val pwChanged = nextPw != activePassword
+                                    if (pwChanged) {
+                                        activePassword = nextPw
                                         activeAuthToken = RelayCrypto.getInternetRelayAuthToken(pairingCode, activePassword)
                                         replayGuard.reset()
+                                    }
+                                    if (fb.directObsAllowed && (pwChanged || nextPw.isNotEmpty())) {
                                         sendSyncRequest(force = true)
                                     }
-                                    callbacks.onRelayObsFallbackProvisioned(fb.port, fb.targetMic, fb.password, fb.directObsAllowed)
+                                    callbacks.onRelayObsFallbackProvisioned(fb.port, fb.targetMic, nextPw, fb.directObsAllowed)
                                 }
-                                return
                             }
                             "pair_bootstrap_denied" -> {
-                                callbacks.onRelayBootstrapDenied(bootEnv.bootstrapReason)
-                                return
+                                if (innerEnv.bootstrapReason.equals("revoked", ignoreCase = true) ||
+                                    innerEnv.bootstrapReason.equals("director_protected", ignoreCase = true)
+                                ) {
+                                    close()
+                                }
+                                callbacks.onRelayBootstrapDenied(innerEnv.bootstrapReason)
                             }
                         }
                     }
                 }
+                return
+            }
+            if (bootEnv != null && bootEnv.clockSkewRejected) {
+                callbacks.onRelayWarning(
+                    "clock_skew",
+                    "WAN Relay rejected packet (>5 min clock skew). Check device clock."
+                )
                 return
             }
         }
@@ -256,6 +304,9 @@ class RelayClient(
             }
         }
         lastBootstrapReqMs.set(now)
+        val reqNonce = RelayCrypto.generateRandomHex(16)
+        val kp = RelayCrypto.generateEcdhP256KeyPair()
+        pendingBootstrap = PendingBootstrap(reqNonce = reqNonce, keyPair = kp, sentAtMs = now)
         val pktStr = RelayCrypto.formatPairBootstrapPacket(
             pairingCode = pairingCode,
             sessionCode = sessionPairingCode,
@@ -264,9 +315,14 @@ class RelayClient(
             platform = "Android",
             seq = bootstrapOutSeq.incrementAndGet(),
             ts = System.currentTimeMillis() / 1000L,
-            sid = sessionId
+            sid = sessionId,
+            reqNonce = reqNonce,
+            ephPub = kp.publicKeyB64
         )
-        if (pktStr.isEmpty()) return false
+        if (pktStr.isEmpty()) {
+            pendingBootstrap = null
+            return false
+        }
         return enqueuePublish(pktStr)
     }
 

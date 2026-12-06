@@ -1407,12 +1407,19 @@ GetRelayBootstrapSecret(sessionCode) {
     return "PSBOOTSTRAP:" clean
 }
 
-FormatRelayPairBootstrapPacket(pairingCode, sessionCode, deviceId := "", deviceName := "", platform := "Remote", state := "", ivOverride := "") {
+GetRelayBootstrapReplySecret(bootSecret, reqNonce, sharedHashB64) {
+    if (bootSecret = "" || reqNonce = "" || sharedHashB64 = "")
+        return ""
+    return "PSBOOTREPLY:" String(bootSecret) ":" String(reqNonce) ":" String(sharedHashB64)
+}
+
+FormatRelayPairBootstrapPacket(pairingCode, sessionCode, deviceId := "", deviceName := "", platform := "Remote", state := "", ivOverride := "", reqNonce := "", ephPub := "") {
     cleanPair := StrUpper(Trim(String(pairingCode)))
     bootSecret := GetRelayBootstrapSecret(sessionCode)
     if (cleanPair = "" || bootSecret = "")
         return ""
     normSess := _RelayNormalizePairingCode(sessionCode)
+    useNonce := (Trim(String(reqNonce)) != "") ? Trim(String(reqNonce)) : (IsSet(GenerateRandomHex) ? GenerateRandomHex(16) : Format("{:08x}{:08x}", Random(1, 0x7FFFFFFF), A_TickCount))
     auth := GetInternetRelayAuthToken(cleanPair, bootSecret)
     seqNum := _NextRelaySequence(state)
     tsNum := IsSet(GetCurrentUnixEpochSec) ? GetCurrentUnixEpochSec() : A_TickCount
@@ -1422,7 +1429,9 @@ FormatRelayPairBootstrapPacket(pairingCode, sessionCode, deviceId := "", deviceN
         . ',"code":"' EscapeJsonStr(normSess) '"'
         . ',"deviceId":"' EscapeJsonStr(String(deviceId)) '"'
         . ',"deviceName":"' EscapeJsonStr(String(deviceName)) '"'
-        . ',"platform":"' EscapeJsonStr(String(platform)) '"}'
+        . ',"platform":"' EscapeJsonStr(String(platform)) '"'
+        . ',"reqNonce":"' EscapeJsonStr(useNonce) '"'
+        . ',"ephPub":"' EscapeJsonStr(Trim(String(ephPub))) '"}'
     return EncryptRelayPayload(plainJson, cleanPair, bootSecret, ivOverride, 2)
 }
 
@@ -1461,15 +1470,17 @@ _RelayExtractJsonObject(jsonStr, key) {
     return ""
 }
 
-FormatRelayPairBootstrapReply(cfg, state, reqPkt, bridgeOverride := "", ivOverride := "", &wasDenied := false) {
+FormatRelayPairBootstrapReply(cfg, state, reqPkt, bridgeOverride := "", ivOverride := "", &wasDenied := false, innerIvOverride := "") {
     global g_HostCompanionBridge
     wasDenied := false
     pairCode := (IsObject(cfg) && cfg.HasOwnProp("InternetPairingCode")) ? StrUpper(Trim(String(cfg.InternetPairingCode))) : ""
     sessCode := (IsObject(cfg) && cfg.HasOwnProp("SessionPairingCode")) ? String(cfg.SessionPairingCode) : ""
     normSess := _RelayNormalizePairingCode(sessCode)
     bootSecret := GetRelayBootstrapSecret(normSess)
-    if (pairCode = "" || bootSecret = "")
+    if (pairCode = "" || bootSecret = "") {
+        wasDenied := true
         return ""
+    }
     auth := GetInternetRelayAuthToken(pairCode, bootSecret)
     seqNum := _NextRelaySequence(state)
     tsNum := IsSet(GetCurrentUnixEpochSec) ? GetCurrentUnixEpochSec() : A_TickCount
@@ -1478,15 +1489,42 @@ FormatRelayPairBootstrapReply(cfg, state, reqPkt, bridgeOverride := "", ivOverri
     devId := (IsObject(reqPkt) && reqPkt.HasOwnProp("deviceId")) ? Trim(String(reqPkt.deviceId)) : ""
     devName := (IsObject(reqPkt) && reqPkt.HasOwnProp("deviceName")) ? Trim(String(reqPkt.deviceName)) : ""
     plat := (IsObject(reqPkt) && reqPkt.HasOwnProp("platform") && Trim(String(reqPkt.platform)) != "") ? Trim(String(reqPkt.platform)) : "Android"
-    platLow := StrLower(plat)
-    isNativePlat := (platLow = "android" || platLow = "windows" || platLow = "remote" || platLow = "desktop")
-    wsAllowed := (IsObject(cfg) && (!cfg.HasOwnProp("EnableWS") || cfg.EnableWS))
+    reqNonce := (IsObject(reqPkt) && reqPkt.HasOwnProp("reqNonce")) ? Trim(String(reqPkt.reqNonce)) : ""
+    peerEphPub := (IsObject(reqPkt) && reqPkt.HasOwnProp("ephPub")) ? Trim(String(reqPkt.ephPub)) : ""
+    if (reqNonce = "" || peerEphPub = "" || !IsSet(EcdhP256GenerateKeyPair)) {
+        wasDenied := true
+        return ""
+    }
 
-    authz := { ok: true, reason: "", role: "Presenter", allowDirectObsFallback: (wsAllowed && isNativePlat) }
+    hostPubB64 := ""
+    sharedHashB64 := ""
+    hostKp := ""
+    try {
+        hostKp := EcdhP256GenerateKeyPair()
+        if (IsObject(hostKp) && hostKp.pubB64 != "") {
+            sharedHashB64 := EcdhP256DeriveSharedSha256B64(hostKp, peerEphPub)
+            hostPubB64 := hostKp.pubB64
+        }
+    } finally {
+        if (IsObject(hostKp))
+            try hostKp.Free()
+    }
+    replySecret := GetRelayBootstrapReplySecret(bootSecret, reqNonce, sharedHashB64)
+    if (hostPubB64 = "" || replySecret = "") {
+        wasDenied := true
+        return ""
+    }
+    replyAuth := GetInternetRelayAuthToken(pairCode, replySecret)
+
+    wsAllowed := (IsObject(cfg) && (!cfg.HasOwnProp("EnableWS") || cfg.EnableWS))
     bridgeObj := IsObject(bridgeOverride) ? bridgeOverride
         : ((IsObject(state) && state.HasOwnProp("_hostBridgeOverride") && IsObject(state._hostBridgeOverride)) ? state._hostBridgeOverride
         : ((IsSet(g_HostCompanionBridge) && IsObject(g_HostCompanionBridge)) ? g_HostCompanionBridge : ""))
-    if (IsObject(bridgeObj) && bridgeObj.HasMethod("AuthorizeWanBootstrap")) {
+    if (!IsObject(bridgeObj) || !bridgeObj.HasMethod("AuthorizeWanBootstrap")) {
+        authz := { ok: false, reason: "bridge_unavailable", role: "Presenter", allowDirectObsFallback: false }
+    } else if (devId = "") {
+        authz := { ok: false, reason: "invalid_request", role: "Presenter", allowDirectObsFallback: false }
+    } else {
         authz := bridgeObj.AuthorizeWanBootstrap(devId, devName, plat, normSess, cfg)
     }
 
@@ -1497,13 +1535,24 @@ FormatRelayPairBootstrapReply(cfg, state, reqPkt, bridgeOverride := "", ivOverri
 
     if (!authz.ok) {
         wasDenied := true
-        plainDeny := '{"v":2,"src":"host","cmd":"pair_bootstrap_denied","data":"0"'
-            . ',"seq":' seqNum ',"ts":' tsNum ',"sid":"' EscapeJsonStr(sidStr) '","auth":"' EscapeJsonStr(auth) '"'
+        innerDeny := '{"v":2,"src":"host","cmd":"pair_bootstrap_denied","data":"0"'
+            . ',"seq":' seqNum ',"ts":' tsNum ',"sid":"' EscapeJsonStr(sidStr) '","auth":"' EscapeJsonStr(replyAuth) '"'
+            . ',"targetDeviceId":"' EscapeJsonStr(devId) '"'
+            . ',"reqNonce":"' EscapeJsonStr(reqNonce) '"'
             . ',"reason":"' EscapeJsonStr(authz.reason) '"'
             . ',"allowDirectObsFallback":false'
             . ',"hostUuid":"' EscapeJsonStr(hostUuid) '"'
             . ',"appVersion":"' EscapeJsonStr(appVer) '"}'
-        return EncryptRelayPayload(plainDeny, pairCode, bootSecret, ivOverride, 2)
+        sealedDeny := EncryptRelayPayload(innerDeny, pairCode, replySecret, innerIvOverride, 2)
+        if (sealedDeny = "")
+            return ""
+        outerDeny := '{"v":2,"src":"host","cmd":"pair_bootstrap_reply","data":"0"'
+            . ',"seq":' seqNum ',"ts":' tsNum ',"sid":"' EscapeJsonStr(sidStr) '","auth":"' EscapeJsonStr(auth) '"'
+            . ',"targetDeviceId":"' EscapeJsonStr(devId) '"'
+            . ',"reqNonce":"' EscapeJsonStr(reqNonce) '"'
+            . ',"hostEphPub":"' EscapeJsonStr(hostPubB64) '"'
+            . ',"sealed":"' EscapeJsonStr(sealedDeny) '"}'
+        return EncryptRelayPayload(outerDeny, pairCode, bootSecret, ivOverride, 2)
     }
 
     allowFb := !!(wsAllowed && authz.allowDirectObsFallback && authz.role != "Tally-Only")
@@ -1519,14 +1568,27 @@ FormatRelayPairBootstrapReply(cfg, state, reqPkt, bridgeOverride := "", ivOverri
     }
     micName := (IsObject(cfg) && cfg.HasOwnProp("targetMicName") && cfg.targetMicName != "") ? String(cfg.targetMicName) : "Mic/Aux"
 
-    plainOk := '{"v":2,"src":"host","cmd":"pair_bootstrap_ok","data":"1"'
-        . ',"seq":' seqNum ',"ts":' tsNum ',"sid":"' EscapeJsonStr(sidStr) '","auth":"' EscapeJsonStr(auth) '"'
+    innerOk := '{"v":2,"src":"host","cmd":"pair_bootstrap_ok","data":"1"'
+        . ',"seq":' seqNum ',"ts":' tsNum ',"sid":"' EscapeJsonStr(sidStr) '","auth":"' EscapeJsonStr(replyAuth) '"'
+        . ',"targetDeviceId":"' EscapeJsonStr(devId) '"'
+        . ',"reqNonce":"' EscapeJsonStr(reqNonce) '"'
         . ',"role":"' EscapeJsonStr(authz.role) '"'
         . ',"hostUuid":"' EscapeJsonStr(hostUuid) '"'
         . ',"appVersion":"' EscapeJsonStr(appVer) '"'
         . ',"allowDirectObsFallback":' (allowFb ? "true" : "false")
         . ',"obsFallback":{"port":' obsPort ',"targetMic":"' EscapeJsonStr(micName) '","password":"' EscapeJsonStr(obsPw) '","directObsAllowed":' (allowFb ? "true" : "false") '}}'
-    return EncryptRelayPayload(plainOk, pairCode, bootSecret, ivOverride, 2)
+    sealedOk := EncryptRelayPayload(innerOk, pairCode, replySecret, innerIvOverride, 2)
+    if (sealedOk = "") {
+        wasDenied := true
+        return ""
+    }
+    outerOk := '{"v":2,"src":"host","cmd":"pair_bootstrap_reply","data":"1"'
+        . ',"seq":' seqNum ',"ts":' tsNum ',"sid":"' EscapeJsonStr(sidStr) '","auth":"' EscapeJsonStr(auth) '"'
+        . ',"targetDeviceId":"' EscapeJsonStr(devId) '"'
+        . ',"reqNonce":"' EscapeJsonStr(reqNonce) '"'
+        . ',"hostEphPub":"' EscapeJsonStr(hostPubB64) '"'
+        . ',"sealed":"' EscapeJsonStr(sealedOk) '"}'
+    return EncryptRelayPayload(outerOk, pairCode, bootSecret, ivOverride, 2)
 }
 
 FormatEncryptedRelayPacket(src, cmd, data, pairingCode, password := "", state := "", ivOverride := "") {
@@ -1617,6 +1679,11 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             platform: _RelayJsonExtractStr(plain, "platform"),
             bootstrapCode: _RelayJsonExtractStr(plain, "code"),
             bootstrapReason: _RelayJsonExtractStr(plain, "reason"),
+            reqNonce: _RelayJsonExtractStr(plain, "reqNonce"),
+            ephPub: _RelayJsonExtractStr(plain, "ephPub"),
+            targetDeviceId: _RelayJsonExtractStr(plain, "targetDeviceId"),
+            hostEphPub: _RelayJsonExtractStr(plain, "hostEphPub"),
+            sealed: _RelayJsonExtractStr(plain, "sealed"),
             role: _RelayJsonExtractStr(plain, "role"),
             hostUuid: _RelayJsonExtractStr(plain, "hostUuid"),
             allowDirectObsFallback: _RelayJsonExtractBool(plain, "allowDirectObsFallback", false),
@@ -1951,6 +2018,8 @@ HandleHostRelayMessage(cfg, state, ws, rawMsg) {
                     replyPkt := FormatRelayPairBootstrapReply(cfg, state, bootPkt, "", "", &wasDenied)
                     if (replyPkt != "")
                         PublishInternetRelayPacket(topic, replyPkt, GetEffectiveRelayBaseUrl(cfg), mockWs)
+                    if (!wasDenied && IsSet(DiagnosticLogger))
+                        try DiagnosticLogger.RecordBreadcrumb("Relay", "PairBootstrapReplied", "role=" (bootPkt.HasOwnProp("platform") ? bootPkt.platform : ""))
                     if (!wasDenied)
                         BroadcastHostRelayMuteState(cfg, state)
                     return

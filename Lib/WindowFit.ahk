@@ -504,72 +504,85 @@ class WindowFit {
             return false
         }
 
-        for entry in items {
-            if (entry.isExplicit)
-                continue
-            ; Container-child guard: never stretch wider/taller than a non-stretching enclosing container
-            for cRaw in entry.enclosing {
-                if (byHwnd.Has(cRaw.hwnd)) {
-                    cEntry := byHwnd[cRaw.hwnd]
-                    if (cEntry.spec.W <= 0.0 && !cEntry.spec.hasFW)
-                        entry.spec.W := 0.0
-                    if (cEntry.spec.H <= 0.0)
-                        entry.spec.H := 0.0
+        maxIter := Max(4, items.Length)
+        Loop maxIter {
+            changed := false
+            for entry in items {
+                if (entry.isExplicit)
+                    continue
+                ; Container-child guard: never stretch wider/taller than a non-stretching enclosing container
+                for cRaw in entry.enclosing {
+                    if (byHwnd.Has(cRaw.hwnd)) {
+                        cEntry := byHwnd[cRaw.hwnd]
+                        if (cEntry.spec.W <= 0.0 && !cEntry.spec.hasFW && entry.spec.W != 0.0) {
+                            entry.spec.W := 0.0
+                            changed := true
+                        }
+                        if (cEntry.spec.H <= 0.0 && entry.spec.H != 0.0) {
+                            entry.spec.H := 0.0
+                            changed := true
+                        }
+                    }
                 }
-            }
-            ; Same-row collision guard: if inferred W > 0, require ALL right siblings to have R >= 1 and gap >= 8 DIP
-            if (entry.spec.W > 0.0) {
-                axRight := entry.base.x + entry.base.w
-                ay1 := entry.base.y
-                ay2 := entry.base.y + entry.base.h
-                for sib in items {
-                    if (sib.hwnd == entry.hwnd || _AreRelatedContainer(entry, sib))
-                        continue
-                    ; On inactive vs active tabs inside a Tab control, skip siblings on strictly disjoint visibility ONLY if both belong to a Tab;
-                    ; note that same-tab controls both share visibility, while non-explicit hidden controls conservatively keep W=0 on ambiguity.
-                    if (sib.base.y < ay2 - 2.0 && (sib.base.y + sib.base.h) > ay1 + 2.0) {
-                        if (sib.base.x >= axRight - 4.0) {
-                            gap := sib.base.x - axRight
-                            if (sib.spec.R < 1.0 || gap < 8.0) {
-                                entry.spec.W := 0.0
+                ; Same-row collision guard: if inferred W > 0, require ALL right siblings to have R >= 1 and gap >= 8 DIP
+                if (entry.spec.W > 0.0) {
+                    axRight := entry.base.x + entry.base.w
+                    ay1 := entry.base.y
+                    ay2 := entry.base.y + entry.base.h
+                    for sib in items {
+                        if (sib.hwnd == entry.hwnd || _AreRelatedContainer(entry, sib))
+                            continue
+                        ; On inactive vs active tabs inside a Tab control, skip siblings on strictly disjoint visibility ONLY if both belong to a Tab;
+                        ; note that same-tab controls both share visibility, while non-explicit hidden controls conservatively keep W=0 on ambiguity.
+                        if (sib.base.y < ay2 - 2.0 && (sib.base.y + sib.base.h) > ay1 + 2.0) {
+                            if (sib.base.x >= axRight - 4.0) {
+                                gap := sib.base.x - axRight
+                                if (sib.spec.R < 1.0 || gap < 8.0) {
+                                    entry.spec.W := 0.0
+                                    changed := true
+                                    break
+                                }
+                            }
+                        }
+                    }
+                }
+                ; Same-column vertical collision guard: if inferred H > 0, require lower overlapping siblings to have B >= 1
+                if (entry.spec.H > 0.0) {
+                    ax1 := entry.base.x
+                    ax2 := entry.base.x + entry.base.w
+                    ayBot := entry.base.y + entry.base.h
+                    for sib in items {
+                        if (sib.hwnd == entry.hwnd || _AreRelatedContainer(entry, sib))
+                            continue
+                        if (sib.base.x < ax2 - 2.0 && (sib.base.x + sib.base.w) > ax1 + 2.0) {
+                            if (sib.base.y >= ayBot - 4.0 && sib.spec.B < 1.0) {
+                                entry.spec.H := 0.0
+                                changed := true
+                                break
+                            }
+                        }
+                    }
+                }
+                ; Same-column bottom-anchor guard: if inferred B > 0, never let it slide onto a lower sibling with smaller B
+                if (entry.spec.B > 0.0) {
+                    ax1 := entry.base.x
+                    ax2 := entry.base.x + entry.base.w
+                    ayBot := entry.base.y + entry.base.h
+                    for sib in items {
+                        if (sib.hwnd == entry.hwnd || _AreRelatedContainer(entry, sib))
+                            continue
+                        if (sib.base.x < ax2 - 2.0 && (sib.base.x + sib.base.w) > ax1 + 2.0) {
+                            if (sib.base.y >= ayBot - 4.0 && sib.spec.B < entry.spec.B) {
+                                entry.spec.B := 0.0
+                                changed := true
                                 break
                             }
                         }
                     }
                 }
             }
-            ; Same-column vertical collision guard: if inferred H > 0, require lower overlapping siblings to have B >= 1
-            if (entry.spec.H > 0.0) {
-                ax1 := entry.base.x
-                ax2 := entry.base.x + entry.base.w
-                ayBot := entry.base.y + entry.base.h
-                for sib in items {
-                    if (sib.hwnd == entry.hwnd || _AreRelatedContainer(entry, sib))
-                        continue
-                    if (sib.base.x < ax2 - 2.0 && (sib.base.x + sib.base.w) > ax1 + 2.0) {
-                        if (sib.base.y >= ayBot - 4.0 && sib.spec.B < 1.0) {
-                            entry.spec.H := 0.0
-                            break
-                        }
-                    }
-                }
-            }
-            ; Same-column bottom-anchor guard: if inferred B > 0, never let it slide onto a lower sibling with smaller B
-            if (entry.spec.B > 0.0) {
-                ax1 := entry.base.x
-                ax2 := entry.base.x + entry.base.w
-                ayBot := entry.base.y + entry.base.h
-                for sib in items {
-                    if (sib.hwnd == entry.hwnd || _AreRelatedContainer(entry, sib))
-                        continue
-                    if (sib.base.x < ax2 - 2.0 && (sib.base.x + sib.base.w) > ax1 + 2.0) {
-                        if (sib.base.y >= ayBot - 4.0 && sib.spec.B < entry.spec.B) {
-                            entry.spec.B := 0.0
-                            break
-                        }
-                    }
-                }
-            }
+            if (!changed)
+                break
         }
         return items
     }

@@ -348,6 +348,25 @@ for tallVp in [{n: "1024x720", w: 1024, h: 720}, {n: "1440x900", w: 1440, h: 900
 }
 CloseTestDialog(gTall)
 
+; P2-4 Fixpoint convergence: staggered-staircase A (x10..260) above B (x160..420) above explicit static C (x310..560, B=0)
+gStair := Gui("+AlwaysOnTop", "Fixpoint Staircase Guard Test")
+txtStairA := gStair.Add("Text", "x10 y320 w250 h20", "Staircase Top A")
+txtStairB := gStair.Add("Text", "x160 y350 w260 h20", "Staircase Mid B")
+txtStairC := gStair.Add("Text", "x310 y380 w250 h20", "Staircase Bot C")
+WindowFit.RegisterAnchor(gStair, txtStairC, {W: 1})
+WindowFit.Show(gStair, "x-32000 y-32000 w580 h415")
+WindowFit._pendingAnchors[gStair.Hwnd] := Map(txtStairC.Hwnd, {W: 1})
+stairItems := WindowFit._BuildResponsiveItems(gStair, 580, 415, WindowFit._GetDpiScale(gStair.Hwnd))
+stairAB := -1, stairBB := -1
+for it in stairItems {
+    if (it.hwnd == txtStairA.Hwnd)
+        stairAB := it.spec.B
+    else if (it.hwnd == txtStairB.Hwnd)
+        stairBB := it.spec.B
+}
+AssertTrue(stairAB == 0 && stairBB == 0, "Pass-2 fixpoint clears transitive B:1 along staggered-column staircase (A.B=" stairAB ", B.B=" stairBB ")")
+CloseTestDialog(gStair)
+
 ; ============================================================================
 ; 3. Live GUI resize + Tab2 recalculation + Finding B floor + Scrolled-Resize Drift + Cleanup
 ; ============================================================================
@@ -528,11 +547,21 @@ remoteLog := A_Temp "\ps_remote_wf_log_" A_TickCount ".txt"
 TraceStep("Preparing Remote runner")
 remClassPart := ""
 remFnPart := ""
+inClass := false
+inFn := false
 Loop lines.Length {
-    if (A_Index >= 82 && A_Index <= 794)
-        remClassPart .= lines[A_Index] "`n"
-    else if (A_Index >= 876)
-        remFnPart .= lines[A_Index] "`n"
+    cur := lines[A_Index]
+    tCur := Trim(cur)
+    if (!inClass && InStr(tCur, "class RemoteConfig") == 1)
+        inClass := true
+    if (inClass && InStr(tCur, "AppConfig := RemoteConfig()") == 1)
+        inClass := false
+    if (!inFn && InStr(tCur, "; --- REMOTE NETWORKING ENGINE ---") == 1)
+        inFn := true
+    if (inClass)
+        remClassPart .= cur "`n"
+    else if (inFn)
+        remFnPart .= cur "`n"
 }
 
 repoRoot := A_ScriptDir "\.."
