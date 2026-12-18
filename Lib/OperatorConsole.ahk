@@ -299,7 +299,7 @@ class OperatorConsole {
             else if (tSt = "running" && tRem <= 300)
                 c["tmrLbl"].Opt("cF59E0B")
             else
-                c["tmrLbl"].Opt("cDefault")
+                c["tmrLbl"].Opt("c" ((IsSet(Theme) && Theme.IsDarkMode()) ? UIConstants.DARK_TEXT : UIConstants.LIGHT_TEXT))
         }
         c["btnTmr"].Text := (tSt = "running" || tSt = "overtime") ? "Pause" : (tSt = "paused" ? "Resume" : "Start")
 

@@ -1688,7 +1688,7 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             }
         }
 
-        hasTelemetry := (InStr(plain, '"recSeconds"') || InStr(plain, '"streamDropWarn"') || InStr(plain, '"voiceWhileMuted"') || InStr(plain, '"scenes"') || InStr(plain, '"activeScene"') || InStr(plain, '"osMicMutedDrift"') || InStr(plain, '"slideIndex"') || InStr(plain, '"unreadChatCount"') || InStr(plain, '"recSourceTag"') || InStr(plain, '"sceneFreezeState"') || InStr(plain, '"micNoSignalState"') || InStr(plain, '"audioClippingWarn"') || InStr(plain, '"recReminderState"') || InStr(plain, '"studioModeActive"') || InStr(plain, '"streamState"'))
+        hasTelemetry := (InStr(plain, '"recSeconds"') || InStr(plain, '"streamDropWarn"') || InStr(plain, '"voiceWhileMuted"') || InStr(plain, '"scenes"') || InStr(plain, '"activeScene"') || InStr(plain, '"osMicMutedDrift"') || InStr(plain, '"slideIndex"') || InStr(plain, '"unreadChatCount"') || InStr(plain, '"recSourceTag"') || InStr(plain, '"sceneFreezeState"') || InStr(plain, '"micNoSignalState"') || InStr(plain, '"audioClippingWarn"') || InStr(plain, '"recReminderState"') || InStr(plain, '"stageTimerState"') || InStr(plain, '"preflightSummary"') || InStr(plain, '"studioModeActive"') || InStr(plain, '"streamState"'))
         hasMutedField := (InStr(plain, '"isMuted"') != 0)
         hasObsFb := (InStr(plain, '"obsFallback"') != 0)
         obsFbJson := hasObsFb ? _RelayExtractJsonObject(plain, "obsFallback") : ""

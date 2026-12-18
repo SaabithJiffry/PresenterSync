@@ -2648,7 +2648,10 @@ SafetyWatchdogTick(cfg, state) {
     hasSession := (obsConn || zoomConn || isSlideshow)
     isMutedNow := (state.HasOwnProp("isMuted") && state.isMuted)
     isStandbyNow := (state.HasOwnProp("isStandby") && state.isStandby)
-    if ((!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog || !cfg.HasOwnProp("EnableAudioClippingAlert") || cfg.EnableAudioClippingAlert)
+    if ((!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog
+        || !cfg.HasOwnProp("EnableAudioClippingAlert") || cfg.EnableAudioClippingAlert
+        || !cfg.HasOwnProp("EnableRecPausedReminder") || cfg.EnableRecPausedReminder
+        || (cfg.HasOwnProp("EnableNotRecordingReminder") && cfg.EnableNotRecordingReminder))
         && !isMutedNow && !isStandbyNow && hasSession) {
         obsFresh := obsConn && state.HasOwnProp("obsMicPeakTick") && state.obsMicPeakTick > 0
             && (nowTick - state.obsMicPeakTick) <= 2000

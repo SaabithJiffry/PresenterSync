@@ -3162,16 +3162,7 @@ HostBridgeBroadcastTestAlert(category, message, accentHex := "F59E0B", durationM
         return 0
     dur := Max(1000, Min(6000, Integer(durationMs)))
     payload := '{"type":"test_alert","category":"' _HB_JsonEscape(category) '","message":"' _HB_JsonEscape(message) '","accentHex":"' _HB_JsonEscape(accentHex) '","sender":"Test Sandbox","durationMs":' dur ',"isTest":true,"timestamp":' A_TickCount '}'
-    sent := 0
-    for _, c in g_HostCompanionBridge.clients {
-        if (c.isWs && c.authed) {
-            try {
-                g_HostCompanionBridge._QueueWsText(c, payload)
-                sent += 1
-            }
-        }
-    }
-    return sent
+    return g_HostCompanionBridge._BroadcastJsonToAuthenticated(payload)
 }
 
 HostBridgeBroadcastCloseRemote() {

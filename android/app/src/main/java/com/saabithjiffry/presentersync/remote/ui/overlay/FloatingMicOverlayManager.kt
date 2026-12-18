@@ -174,7 +174,13 @@ class FloatingMicOverlayManager(
             val bounds = ScreenBoundsCalculator.getSafeBoundsPx(context, windowManager)
             pillView?.updateRenderState(currentConfig, currentConn, currentAlpha, maxContainerWidthPx = bounds.width)
             if (isGroupedSceneVisible()) {
-                groupedSceneView?.updateRenderState(currentConfig, currentConn, currentConfig.opacityLevel, bounds.width)
+                groupedSceneView?.updateRenderState(
+                    currentConfig,
+                    currentConn,
+                    currentConfig.opacityLevel,
+                    bounds.width,
+                    pairedWithFreeze = isGroupedFreezeVisible()
+                )
             }
             val interval = if (currentConfig.aggressivePulse) {
                 AppConstants.PULSE_INTERVAL_AGGRESSIVE_MS

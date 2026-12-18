@@ -168,6 +168,37 @@ AssertTrue(SessionTimeline.Entries.Length == tlBefore, "#6: Test alert sandbox N
 evTest := ParseHostBridgeWsEvent('{"type":"test_alert","category":"audio_clipping","message":"[TEST] Clip","accentHex":"EF4444","durationMs":3000,"isTest":true}')
 AssertTrue(IsObject(evTest) && evTest.kind = "test_alert" && evTest.category = "audio_clipping" && evTest.isTest == true && evTest.durationMs == 3000,
     "#6: RemoteBridgeClient parses test_alert pulse cleanly")
+AssertTrue(InStr(webHtml, 'm.type==="test_alert"'), "Audit F-03: WebRemoteUI handles forwarded test_alert frames")
+
+; Audit F-01: HostBridgeBroadcastTestAlert forwards to authenticated WS clients using _BroadcastJsonToAuthenticated
+global g_HostCompanionBridge := hb
+hb.running := true
+hb.clients := Map()
+mockCli := { key: 9001, sock: 0, kind: "ws", authenticated: true, sendBuf: Buffer(4096, 0), sendLen: 4, closeAfterSend: false, closed: false, deviceId: "dev-test" }
+hb.clients[9001] := mockCli
+fwdCount := HostBridgeBroadcastTestAlert("audio_clipping", "[TEST] Clipping", "EF4444", 3000)
+AssertTrue(fwdCount == 1 && mockCli.sendLen > 4, "Audit F-01: HostBridgeBroadcastTestAlert forwards to authenticated WS client")
+hb.clients := Map()
+hb.running := false
+g_HostCompanionBridge := ""
+
+; Audit F-02: SafetyWatchdogTick evaluates Recording Safety Reminders even when Dead-Mic & Clipping alerts are disabled
+cfg.EnableDeadMicWatchdog := false
+cfg.EnableAudioClippingAlert := false
+cfg.EnableRecPausedReminder := true
+cfg.RecPausedReminderSec := 5
+st.obsConnected := true
+st.obsRecState := 2
+st.isMuted := false
+st.isStandby := false
+st.recReminderState := "none"
+st._recPausedSpeakSinceTick := 0
+st._recPausedLastSpeakTick := 0
+st._recPausedDismissed := false
+st.obsMicPeak := 0.25
+st.obsMicPeakTick := A_TickCount
+SafetyWatchdogTick(cfg, st)
+AssertTrue(st._recPausedSpeakSinceTick > 0, "Audit F-02: SafetyWatchdogTick samples peak for Recording Reminders even when Dead-Mic and Clipping are disabled")
 
 try FileDelete(tmpIni)
 try FileDelete(tmpIni ".bak")
