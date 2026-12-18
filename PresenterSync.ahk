@@ -272,6 +272,7 @@ BuildTrayMenu(cfg, state) {
 
     PanelsMenu := Menu()
     _AddCheckedMenuItem(PanelsMenu, "Show Mute Indicator", ToggleIndicator.Bind(cfg, state), cfg.ShowIndicator)
+    PanelsMenu.Add("Bring HUD to Front / Restart Pill", RestartPrimaryHudPills.Bind(cfg, state))
     PanelsMenu.Add("Disable All Extra HUDs", DisableAllExtraHudsLive.Bind(cfg, state))
     if (!cfg.ShowExtraHuds && !cfg.ShowZoomLayerHud && !cfg.ShowRow2RecChatHud && !cfg.ShowRow3StudioSceneHud && !cfg.ShowStreamHud && !cfg.ShowSecondaryMicHud)
         try PanelsMenu.Disable("Disable All Extra HUDs")

@@ -264,6 +264,43 @@ class CaptureSafety {
         return true
     }
 
+    ; ---- #10 Non-Activating Topmost Z-Order Maintenance (Zero Focus Steal C4) ----
+    static IsWindowTopmost(hwnd) {
+        if (!hwnd || !DllCall("user32\IsWindow", "Ptr", hwnd, "Int"))
+            return false
+        exStyle := DllCall("user32\GetWindowLongPtr", "Ptr", hwnd, "Int", -20, "Ptr")
+        return !!(exStyle & 0x00000008) ; WS_EX_TOPMOST
+    }
+
+    static IsWindowBehindForeground(hwnd) {
+        if (!hwnd || !DllCall("user32\IsWindow", "Ptr", hwnd, "Int"))
+            return false
+        fg := DllCall("user32\GetForegroundWindow", "Ptr")
+        if (!fg || fg == hwnd)
+            return false
+        cur := hwnd
+        Loop 32 {
+            cur := DllCall("user32\GetWindow", "Ptr", cur, "UInt", 3, "Ptr") ; GW_HWNDPREV
+            if (!cur)
+                break
+            if (cur == fg)
+                return true
+        }
+        return false
+    }
+
+    static EnsureTopmostNoActivate(hwnd, forceReassert := false) {
+        if (!hwnd || !DllCall("user32\IsWindow", "Ptr", hwnd, "Int"))
+            return false
+        if (!forceReassert && !DllCall("user32\IsWindowVisible", "Ptr", hwnd, "Int"))
+            return false
+        if (!forceReassert && this.IsWindowTopmost(hwnd) && !this.IsWindowBehindForeground(hwnd))
+            return false
+        ; HWND_TOPMOST(-1), SWP_NOMOVE(2)|SWP_NOSIZE(1)|SWP_NOACTIVATE(0x10)|SWP_NOOWNERZORDER(0x200) = 0x0213
+        DllCall("user32\SetWindowPos", "Ptr", hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+        return true
+    }
+
     static HideMicroToast(*) {
         if (IsObject(this._MicroToastTimerFn)) {
             try SetTimer(this._MicroToastTimerFn, 0)

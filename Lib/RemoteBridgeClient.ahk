@@ -1150,7 +1150,7 @@ StopAllRemoteTimers(state) {
         "reconnectTimerFn", "heartbeatTimerFn", "lanRepromoteTimerFn",
         "presenterTickFn", "recTickFn", "rebuildTrayFn", "presentationPulseTimerFn",
         "sceneMarqueeTimerFn", "_optimisticTimerFn", "sceneResetWatchdogFn",
-        "sceneResetRestoreTimerFn", "sceneResetVerifyTimerFn"
+        "sceneResetRestoreTimerFn", "sceneResetVerifyTimerFn", "zOrderWatchdogTimerFn"
     ]
     stopped := 0
     for _, prop in timerProps {

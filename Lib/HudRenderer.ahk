@@ -2921,6 +2921,7 @@ InitHUD(cfg, state, showWindows := true) {
     ApplyHudClickThroughStyle(cfg, state)
     UpdateAutoDodgeTimer(cfg, state)
     UpdateMutedVoiceMonitorTimer(cfg, state)
+    StartPrimaryZOrderWatchdog(cfg, state)
 
     OnMessage(0x0003, WM_HUD_MOVE.Bind(state))
     OnMessage(0x0201, WM_LBUTTONDOWN.Bind(cfg, state))
@@ -3530,6 +3531,68 @@ EnsurePrimaryOverlaysOnCurrentDesktop(cfg, state) {
             migrated += 1
     }
     return migrated
+}
+
+PrimaryZOrderWatchdogTick(cfg, state, forceReassert := false, *) {
+    if (!IsObject(state))
+        return 0
+    EnsurePrimaryOverlaysOnCurrentDesktop(cfg, state)
+    reasserted := 0
+    if (IsSet(CaptureSafety)) {
+        for _, g in GetHudGuiList(state, true) {
+            if (IsGuiValid(g) && CaptureSafety.EnsureTopmostNoActivate(g.Hwnd, forceReassert))
+                reasserted += 1
+        }
+        if (state.HasOwnProp("_freezeState") && IsObject(state._freezeState) && state._freezeState.HasOwnProp("activeGui") && IsGuiValid(state._freezeState.activeGui))
+            CaptureSafety.EnsureTopmostNoActivate(state._freezeState.activeGui.Hwnd, forceReassert)
+        if (state.HasOwnProp("_deadMicBannerGui") && IsGuiValid(state._deadMicBannerGui))
+            CaptureSafety.EnsureTopmostNoActivate(state._deadMicBannerGui.Hwnd, forceReassert)
+        if (state.HasOwnProp("_activeVersionMismatchGui") && IsGuiValid(state._activeVersionMismatchGui))
+            CaptureSafety.EnsureTopmostNoActivate(state._activeVersionMismatchGui.Hwnd, forceReassert)
+        global g_StageNudgeGui
+        if (IsSet(g_StageNudgeGui) && IsGuiValid(g_StageNudgeGui))
+            CaptureSafety.EnsureTopmostNoActivate(g_StageNudgeGui.Hwnd, forceReassert)
+    }
+    return reasserted
+}
+
+StartPrimaryZOrderWatchdog(cfg, state) {
+    if (!IsObject(state))
+        return false
+    if (!state.HasOwnProp("zOrderWatchdogTimerFn") || !IsObject(state.zOrderWatchdogTimerFn))
+        state.zOrderWatchdogTimerFn := PrimaryZOrderWatchdogTick.Bind(cfg, state, false)
+    if (!IsSet(g_IsTestMode) || !g_IsTestMode)
+        try SetTimer(state.zOrderWatchdogTimerFn, 750)
+    return true
+}
+
+; #10 1-Click Primary HUD Pill Recovery — tears down and recreates ONLY HUD pill HWNDs without dropping OBS/Bridge/Relay
+RestartPrimaryHudPills(cfg, state, *) {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    Gdip.Startup()
+    for _, guiKey in _GetHudGuiPropNames(true) {
+        if (state.HasOwnProp(guiKey) && IsObject(state.%guiKey%)) {
+            try state.%guiKey%.Destroy()
+            state.%guiKey% := ""
+        }
+    }
+    state.ComputeDimensions(cfg)
+    if (IsSet(CaptureSafety)) {
+        clamped := CaptureSafety.ClampRectToMonitors(state.savedX, state.savedY, state.baseWidth, state.baseHeight)
+        state.savedX := clamped.x
+        state.savedY := clamped.y
+        cfg.savedX := clamped.x
+        cfg.savedY := clamped.y
+    }
+    for _, guiKey in _GetHudGuiPropNames(true)
+        state.%guiKey% := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x80000 +E0x08000000 -DPIScale")
+    ApplyHudCaptureExclusion(cfg, state)
+    RenderAllHudPills(cfg, state)
+    UpdateHudVisibility(cfg, state)
+    ApplyHudClickThroughStyle(cfg, state)
+    PrimaryZOrderWatchdogTick(cfg, state, true)
+    return true
 }
 
 TryConfirmStopRecording(cfg, state, nowTick := "") {

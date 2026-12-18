@@ -2120,6 +2120,8 @@ HandleRemotePowerEvent(cfg, state, wParam, lParam := 0) {
 
 OnRemotePowerBroadcast(cfg, state, wParam, lParam, msg, hwnd) {
     HandleRemotePowerEvent(cfg, state, wParam, lParam)
+    if (wParam == 7 || wParam == 18) ; PBT_APMRESUMESUSPEND / PBT_APMRESUMEAUTOMATIC
+        SetTimer((*) => RemoteZOrderWatchdogTick(cfg, state, true), -350)
 }
 
 OnRemoteDisplayChange(cfg, state, wParam, lParam, msg, hwnd) {
@@ -3028,17 +3030,71 @@ EnsureRemoteOverlaysOnCurrentDesktop(cfg, state) {
         return 0
     migrated := 0
     for _, prop in ["MicGui", "SceneGui", "_remoteFreezeBannerGui", "_remoteDeadMicBannerGui", "_remoteVersionBannerGui"] {
-        if (state.HasOwnProp(prop) && IsObject(state.%prop%) && WinExist("ahk_id " state.%prop%.Hwnd)) {
+        if (state.HasOwnProp(prop) && IsObject(state.%prop%) && DllCall("user32\IsWindow", "Ptr", state.%prop%.Hwnd, "Int")) {
             if (VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(state.%prop%.Hwnd))
                 migrated += 1
         }
     }
     global g_StageNudgeGui
-    if (IsSet(g_StageNudgeGui) && IsObject(g_StageNudgeGui) && WinExist("ahk_id " g_StageNudgeGui.Hwnd)) {
+    if (IsSet(g_StageNudgeGui) && IsObject(g_StageNudgeGui) && DllCall("user32\IsWindow", "Ptr", g_StageNudgeGui.Hwnd, "Int")) {
         if (VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(g_StageNudgeGui.Hwnd))
             migrated += 1
     }
     return migrated
+}
+
+RemoteZOrderWatchdogTick(cfg, state, forceReassert := false, *) {
+    if (!IsObject(state))
+        return 0
+    EnsureRemoteOverlaysOnCurrentDesktop(cfg, state)
+    reasserted := 0
+    if (IsSet(CaptureSafety)) {
+        for _, prop in ["MicGui", "SceneGui", "_remoteFreezeBannerGui", "_remoteDeadMicBannerGui", "_remoteVersionBannerGui"] {
+            if (state.HasOwnProp(prop) && IsObject(state.%prop%) && DllCall("user32\IsWindow", "Ptr", state.%prop%.Hwnd, "Int")) {
+                if (CaptureSafety.EnsureTopmostNoActivate(state.%prop%.Hwnd, forceReassert))
+                    reasserted += 1
+            }
+        }
+        global g_StageNudgeGui
+        if (IsSet(g_StageNudgeGui) && IsObject(g_StageNudgeGui) && DllCall("user32\IsWindow", "Ptr", g_StageNudgeGui.Hwnd, "Int"))
+            CaptureSafety.EnsureTopmostNoActivate(g_StageNudgeGui.Hwnd, forceReassert)
+    }
+    return reasserted
+}
+
+; #10 1-Click Remote HUD Pill Recovery — recreates ONLY floating HUD HWNDs without dropping Bridge/Relay/OBS connection
+RestartRemoteHudPills(cfg, state, *) {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    Gdip.Startup()
+    for _, prop in ["MicGui", "SceneGui"] {
+        if (state.HasOwnProp(prop) && IsObject(state.%prop%)) {
+            try state.%prop%.Destroy()
+            state.%prop% := ""
+        }
+    }
+    state.ComputeDimensions(cfg)
+    if (IsSet(CaptureSafety)) {
+        clamped := CaptureSafety.ClampRectToMonitors(state.savedX, state.savedY, state.baseWidth, state.baseHeight)
+        state.savedX := clamped.x
+        state.savedY := clamped.y
+        cfg.SavedX := clamped.x
+        cfg.SavedY := clamped.y
+        scClamped := CaptureSafety.ClampRectToMonitors(state.sceneSavedX, state.sceneSavedY, state.sceneW, state.sceneH)
+        state.sceneSavedX := scClamped.x
+        state.sceneSavedY := scClamped.y
+        cfg.SceneSavedX := scClamped.x
+        cfg.SceneSavedY := scClamped.y
+    }
+    hudTitle := "PresenterSync Remote HUD" (cfg.HasOwnProp("InstanceName") && cfg.InstanceName != "" ? " [" cfg.InstanceName "]" : "")
+    excl := cfg.HasOwnProp("ExcludeFromCapture") ? cfg.ExcludeFromCapture : true
+    state.MicGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000 +E0x80000 -DPIScale", hudTitle)
+    ApplyWindowCaptureAffinity(state.MicGui.Hwnd, excl)
+    state.SceneGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000 +E0x80000 -DPIScale", hudTitle " [Scene]")
+    ApplyWindowCaptureAffinity(state.SceneGui.Hwnd, excl)
+    RefreshRemoteHudAppearance(cfg, state)
+    RemoteZOrderWatchdogTick(cfg, state, true)
+    return true
 }
 
 SendRemoteTimerCommand(cfg, state, action, durationSec := 0) {
@@ -3380,6 +3436,10 @@ InitRemoteHUD(cfg, state) {
     ApplyWindowCaptureAffinity(state.SceneGui.Hwnd, excl)
 
     RefreshRemoteHudAppearance(cfg, state)
+    if (!state.HasOwnProp("zOrderWatchdogTimerFn") || !IsObject(state.zOrderWatchdogTimerFn))
+        state.zOrderWatchdogTimerFn := RemoteZOrderWatchdogTick.Bind(cfg, state, false)
+    if (!IsSet(g_IsTestMode) || !g_IsTestMode)
+        try SetTimer(state.zOrderWatchdogTimerFn, 750)
 
     OnMessage(0x0201, WM_REMOTE_LBUTTONDOWN.Bind(cfg, state))
     OnMessage(0x0203, (wP, lP, m, h) => (IsObject(state.MicGui) && h == state.MicGui.Hwnd) || (IsObject(state.SceneGui) && h == state.SceneGui.Hwnd) ? WM_REMOTE_LBUTTONDOWN(cfg, state, wP, lP, m, h) : 0)
@@ -3897,6 +3957,9 @@ BindRemoteDialogClose(guiObj, winKey, releaseSuspend := false, extraCleanupFn :=
         if (releaseSuspend)
             Theme.ReleaseSuspend()
         guiObj.Destroy()
+        global AppConfig, AppState
+        if (IsSet(AppConfig) && IsSet(AppState) && IsObject(AppState))
+            SetTimer((*) => RemoteZOrderWatchdogTick(AppConfig, AppState, true), -60)
     }
     if (IsObject(cancelBtn))
         cancelBtn.OnEvent("Click", CloseFn)
@@ -4125,6 +4188,7 @@ BuildRemoteTrayMenu(cfg, state) {
     A_TrayMenu.Add("Import Pairing QR Image...", (*) => _ImportQrFromWizard("", "", cfg, state))
     A_TrayMenu.Add("Open Quick Deck...", (*) => ShowRemoteTouchDeckGUI(cfg, state))
     _AddRemoteCheckedMenuItem(A_TrayMenu, "Show Mute Indicator", ToggleRemoteIndicator.Bind(cfg, state), cfg.ShowIndicator)
+    A_TrayMenu.Add("Bring HUD to Front / Restart Pill", RestartRemoteHudPills.Bind(cfg, state))
     A_TrayMenu.Add()
 
     ; 2. HOST DECK CONTROL

@@ -86,6 +86,45 @@ AssertTrue(okClamp && liveL >= waLive.left && liveR <= waLive.right && liveT >= 
     "#8: Live popup post-SetWindowPos bounds stay 100% inside presenting monitor work area")
 gPop.Destroy()
 
+; ---- #10 Non-Activating Topmost Z-Order Maintenance & 1-Click HUD Pill Restart ----
+gFg := Gui("", "MockFullscreenDeck")
+gFg.Show("x60 y60 w320 h200")
+fgHwnd := gFg.Hwnd
+Sleep(20)
+
+gPill := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000 -DPIScale", "MockHudPill")
+gPill.Show("x90 y90 w140 h36 NoActivate")
+; Simulate demotion behind fullscreen slide (strip WS_EX_TOPMOST -> HWND_NOTOPMOST = -2)
+DllCall("user32\SetWindowPos", "Ptr", gPill.Hwnd, "Ptr", -2, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0013)
+AssertTrue(!CaptureSafety.IsWindowTopmost(gPill.Hwnd), "#10: Simulated demotion strips WS_EX_TOPMOST")
+reasserted := CaptureSafety.EnsureTopmostNoActivate(gPill.Hwnd)
+AssertTrue(reasserted && CaptureSafety.IsWindowTopmost(gPill.Hwnd), "#10: EnsureTopmostNoActivate restores WS_EX_TOPMOST")
+AssertTrue(DllCall("user32\GetForegroundWindow", "Ptr") != gPill.Hwnd, "#10: EnsureTopmostNoActivate NEVER steals focus from active slide window")
+gPill.Destroy()
+gFg.Destroy()
+
+; Verify RestartPrimaryHudPills recreates HWNDs cleanly while preserving live obsWs & obsConnected
+tmpIni := A_Temp "\ps_v1040_m24_" A_TickCount ".ini"
+try FileDelete(tmpIni)
+cfgP := Config(tmpIni)
+stP := OverlayState(cfgP)
+mockWs := { alive: true, tag: "ws-keep" }
+stP.obsWs := mockWs
+stP.obsConnected := true
+InitHUD(cfgP, stP, true)
+oldMicHwnd := stP.MicGui.Hwnd
+okRestart := RestartPrimaryHudPills(cfgP, stP)
+newMicHwnd := stP.MicGui.Hwnd
+AssertTrue(okRestart && newMicHwnd != 0 && newMicHwnd != oldMicHwnd && !DllCall("user32\IsWindow", "Ptr", oldMicHwnd, "Int"),
+    "#10: RestartPrimaryHudPills cleanly destroys old HWND and recreates fresh topmost MicGui")
+AssertTrue(stP.obsConnected == true && stP.obsWs == mockWs && stP.obsWs.tag = "ws-keep",
+    "#10: RestartPrimaryHudPills strictly preserves live OBS/Bridge connection object")
+AssertTrue(CaptureSafety.IsWindowTopmost(newMicHwnd), "#10: Recreated MicGui has WS_EX_TOPMOST intact")
+stP.StopAllTimers()
+for _, g in GetHudGuiList(stP, true)
+    try g.Destroy()
+try FileDelete(tmpIni)
+
 if (failed > 0) {
     for _, m in failMsgs
         FileAppend(m "`n", "*")

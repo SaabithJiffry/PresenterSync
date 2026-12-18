@@ -2889,7 +2889,7 @@ class OverlayState {
             "coreAudioWatchdogFn", "safetyWatchdogFn", "recTimerFn", "presenterTimerFn",
             "streamTimerFn", "autoDodgeTimerFn", "obsTimerFn", "relayTimerFn",
             "sceneMarqueeTimerFn", "zoomTimerFn", "releaseSyncTimerFn", "autoProfileTimerFn",
-            "_optimisticTimerFn", "_brbCountdownTimerFn", "sceneResetWatchdogFn",
+            "_optimisticTimerFn", "_brbCountdownTimerFn", "sceneResetWatchdogFn", "zOrderWatchdogTimerFn",
             "sceneResetRestoreTimerFn", "sceneResetVerifyTimerFn", "freezeMonitorTimerFn"
         ]
         stopped := 0
