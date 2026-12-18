@@ -1257,6 +1257,12 @@ _BuildLegacyDirStatePayload(state) {
     tSt := (IsObject(state) && state.HasOwnProp("timerState") && state.timerState != "") ? String(state.timerState) : "stopped"
     tRem := (IsObject(state) && state.HasOwnProp("timerRemainingSec") && IsInteger(state.timerRemainingSec)) ? Integer(state.timerRemainingSec) : 600
     tPre := (IsObject(state) && state.HasOwnProp("timerPresetSec") && IsInteger(state.timerPresetSec)) ? Max(60, Integer(state.timerPresetSec)) : 600
+    stTmrState := (tSt = "stopped") ? "idle" : tSt
+    stTmrRemMs := tRem * 1000
+    stTmrDurMs := tPre * 1000
+    stTmrUpdMs := (IsObject(state) && state.HasOwnProp("stageTimerUpdatedEpochMs") && IsInteger(state.stageTimerUpdatedEpochMs)) ? Integer(state.stageTimerUpdatedEpochMs) : 0
+    stTmrLbl := (IsObject(state) && state.HasOwnProp("stageTimerLabel")) ? String(state.stageTimerLabel) : ""
+    stTmrShowOt := (!IsObject(state) || !state.HasOwnProp("stageTimerShowOvertime") || state.stageTimerShowOvertime) ? true : false
     scene := (IsObject(state) && state.HasOwnProp("currentSceneName") && state.currentSceneName != "") ? StrReplace(StrReplace(String(state.currentSceneName), "|", "/"), ";", ",") : "Scene"
     recSec := (IsObject(state) && state.HasOwnProp("recElapsedSec") && IsInteger(state.recElapsedSec)) ? Max(0, Integer(state.recElapsedSec))
         : ((IsObject(state) && state.HasOwnProp("recSeconds") && IsInteger(state.recSeconds)) ? Max(0, Integer(state.recSeconds)) : 0)
@@ -1328,6 +1334,12 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
     tSt := (IsObject(state) && state.HasOwnProp("timerState") && state.timerState != "") ? String(state.timerState) : "stopped"
     tRem := (IsObject(state) && state.HasOwnProp("timerRemainingSec") && IsInteger(state.timerRemainingSec)) ? Integer(state.timerRemainingSec) : 600
     tPre := (IsObject(state) && state.HasOwnProp("timerPresetSec") && IsInteger(state.timerPresetSec)) ? Max(60, Integer(state.timerPresetSec)) : 600
+    stTmrState := (tSt = "stopped") ? "idle" : tSt
+    stTmrRemMs := tRem * 1000
+    stTmrDurMs := tPre * 1000
+    stTmrUpdMs := (IsObject(state) && state.HasOwnProp("stageTimerUpdatedEpochMs") && IsInteger(state.stageTimerUpdatedEpochMs)) ? Integer(state.stageTimerUpdatedEpochMs) : 0
+    stTmrLbl := (IsObject(state) && state.HasOwnProp("stageTimerLabel")) ? String(state.stageTimerLabel) : ""
+    stTmrShowOt := (!IsObject(state) || !state.HasOwnProp("stageTimerShowOvertime") || state.stageTimerShowOvertime) ? true : false
     activeScene := (IsObject(state) && state.HasOwnProp("currentSceneName") && state.currentSceneName != "") ? String(state.currentSceneName) : "Scene"
     obsRecSt := (IsObject(state) && state.HasOwnProp("obsRecState") && IsInteger(state.obsRecState)) ? Integer(state.obsRecState) : 0
     confRecSt := (IsObject(state) && state.HasOwnProp("confRecState") && IsInteger(state.confRecState)) ? Integer(state.confRecState) : 0
@@ -1387,6 +1399,12 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
             . ',"timerState":"' EscapeJsonStr(tSt) '"'
             . ',"timerRemainingSec":' tRem
             . ',"timerPresetSec":' tPre
+            . ',"stageTimerState":"' EscapeJsonStr(stTmrState) '"'
+            . ',"stageTimerRemainingMs":' stTmrRemMs
+            . ',"stageTimerDurationMs":' stTmrDurMs
+            . ',"stageTimerUpdatedEpochMs":' stTmrUpdMs
+            . ',"stageTimerLabel":"' EscapeJsonStr(stTmrLbl) '"'
+            . ',"stageTimerShowOvertime":' (stTmrShowOt ? "true" : "false")
             . ',"sceneFreezeState":"' EscapeJsonStr(frzSt) '"'
             . ',"sceneFreezeSource":"' EscapeJsonStr(frzSrc) '"'
             . ',"sceneFreezeReason":"' EscapeJsonStr(frzRsn) '"'
@@ -1737,6 +1755,12 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             timerState: _RelayJsonExtractStr(plain, "timerState"),
             timerRemainingSec: _RelayJsonExtractInt(plain, "timerRemainingSec", 600),
             timerPresetSec: Max(60, _RelayJsonExtractInt(plain, "timerPresetSec", 600)),
+            stageTimerState: ((_sts := _RelayJsonExtractStr(plain, "stageTimerState")) != "" ? _sts : ((_ts := _RelayJsonExtractStr(plain, "timerState")) = "stopped" || _ts = "" ? "idle" : _ts)),
+            stageTimerRemainingMs: _RelayJsonExtractInt(plain, "stageTimerRemainingMs", _RelayJsonExtractInt(plain, "timerRemainingSec", 600) * 1000),
+            stageTimerDurationMs: _RelayJsonExtractInt(plain, "stageTimerDurationMs", Max(60, _RelayJsonExtractInt(plain, "timerPresetSec", 600)) * 1000),
+            stageTimerUpdatedEpochMs: _RelayJsonExtractInt(plain, "stageTimerUpdatedEpochMs", 0),
+            stageTimerLabel: _RelayJsonExtractStr(plain, "stageTimerLabel"),
+            stageTimerShowOvertime: _RelayJsonExtractBool(plain, "stageTimerShowOvertime", true),
             activeScene: _RelayJsonExtractStr(plain, "activeScene"),
             scenes: _RelayJsonExtractStrArray(plain, "scenes"),
             sceneFreezeState: ((_sfs := _RelayJsonExtractStr(plain, "sceneFreezeState")) != "" ? _sfs : "ok"),
@@ -2528,6 +2552,11 @@ ExecuteHostToggleStandby(cfg, state, enterStandby := "") {
     return true
 }
 
+_GetStageTimerEpochMs() {
+    sec := IsSet(GetCurrentUnixEpochSec) ? Integer(GetCurrentUnixEpochSec()) : Integer(DateDiff(A_NowUTC, "19700101000000", "Seconds"))
+    return (sec * 1000) + Integer(A_MSec)
+}
+
 StartHostPresenterTimer(cfg, state, durationSec := 0) {
     if (!IsObject(state))
         return false
@@ -2540,6 +2569,7 @@ StartHostPresenterTimer(cfg, state, durationSec := 0) {
         state.timerRemainingSec := preset
     }
     state.timerState := (state.timerRemainingSec <= 0) ? "overtime" : "running"
+    state.stageTimerUpdatedEpochMs := _GetStageTimerEpochMs()
     if (state.HasOwnProp("presenterTimerFn") && state.presenterTimerFn)
         SetTimer(state.presenterTimerFn, 1000)
     HostBridgeBroadcastMuteState(cfg, state)
@@ -2566,6 +2596,7 @@ PauseHostPresenterTimer(cfg, state) {
         if (state.HasOwnProp("presenterTimerFn") && state.presenterTimerFn)
             SetTimer(state.presenterTimerFn, 1000)
     }
+    state.stageTimerUpdatedEpochMs := _GetStageTimerEpochMs()
     HostBridgeBroadcastMuteState(cfg, state)
     BroadcastHostRelayDirectorState(cfg, state)
     if (IsSet(SessionTimeline))
@@ -2573,6 +2604,68 @@ PauseHostPresenterTimer(cfg, state) {
     if (state.HasOwnProp("rebuildTrayFn") && state.rebuildTrayFn)
         try state.rebuildTrayFn.Call()
     return true
+}
+
+AddHostPresenterTimerSeconds(cfg, state, deltaSec := 300) {
+    if (!IsObject(state))
+        return false
+    d := IsInteger(deltaSec) ? Integer(deltaSec) : 300
+    curRem := state.HasOwnProp("timerRemainingSec") ? Integer(state.timerRemainingSec) : 600
+    curPre := state.HasOwnProp("timerPresetSec") ? Integer(state.timerPresetSec) : 600
+    state.timerRemainingSec := curRem + d
+    if (state.timerRemainingSec > curPre)
+        state.timerPresetSec := state.timerRemainingSec
+    if (state.HasOwnProp("timerState") && state.timerState = "overtime" && state.timerRemainingSec > 0)
+        state.timerState := "running"
+    state.stageTimerUpdatedEpochMs := _GetStageTimerEpochMs()
+    HostBridgeBroadcastMuteState(cfg, state)
+    BroadcastHostRelayDirectorState(cfg, state)
+    return true
+}
+
+SetHostStageTimerOptions(cfg, state, label := "__KEEP__", showOvertime := "") {
+    if (!IsObject(state))
+        return false
+    if (label != "__KEEP__")
+        state.stageTimerLabel := SubStr(Trim(String(label)), 1, 40)
+    if (showOvertime != "")
+        state.stageTimerShowOvertime := !!showOvertime
+    state.stageTimerUpdatedEpochMs := _GetStageTimerEpochMs()
+    HostBridgeBroadcastMuteState(cfg, state)
+    BroadcastHostRelayDirectorState(cfg, state)
+    return true
+}
+
+ExecuteHostStageTimerControl(cfg, state, action, durationSec := 0, deltaSec := 300, label := "__KEEP__", showOvertime := "") {
+    if (!IsObject(state))
+        return false
+    if (label != "__KEEP__")
+        state.stageTimerLabel := SubStr(Trim(String(label)), 1, 40)
+    if (showOvertime != "")
+        state.stageTimerShowOvertime := !!showOvertime
+    act := StrLower(Trim(String(action)))
+    switch act {
+        case "start":
+            return StartHostPresenterTimer(cfg, state, durationSec)
+        case "pause":
+            if (state.HasOwnProp("timerState") && (state.timerState = "running" || state.timerState = "overtime"))
+                return PauseHostPresenterTimer(cfg, state)
+            return true
+        case "resume":
+            if (state.HasOwnProp("timerState") && state.timerState = "paused")
+                return PauseHostPresenterTimer(cfg, state)
+            return StartHostPresenterTimer(cfg, state, durationSec)
+        case "toggle":
+            return PauseHostPresenterTimer(cfg, state)
+        case "add", "add_time", "plus5m":
+            return AddHostPresenterTimerSeconds(cfg, state, deltaSec)
+        case "reset", "stop":
+            return ResetHostPresenterTimer(cfg, state, durationSec)
+        case "configure", "options":
+            return SetHostStageTimerOptions(cfg, state, label, showOvertime)
+        default:
+            return false
+    }
 }
 
 ResetHostPresenterTimer(cfg, state, durationSec := 0) {
@@ -2584,6 +2677,7 @@ ResetHostPresenterTimer(cfg, state, durationSec := 0) {
     state.timerPresetSec := preset
     state.timerRemainingSec := preset
     state.timerState := "stopped"
+    state.stageTimerUpdatedEpochMs := _GetStageTimerEpochMs()
     UpdateObsBreakTextSource(cfg, state, FormatCountdownClock(preset))
     HostBridgeBroadcastMuteState(cfg, state)
     BroadcastHostRelayDirectorState(cfg, state)
@@ -2602,8 +2696,20 @@ StepHostPresenterTimerTick(cfg, state) {
         return false
     prevRem := Integer(state.timerRemainingSec)
     state.timerRemainingSec := prevRem - 1
+    state.stageTimerUpdatedEpochMs := _GetStageTimerEpochMs()
     UpdateObsBreakTextSource(cfg, state, FormatCountdownClock(state.timerRemainingSec))
     if (state.timerRemainingSec <= 0 && cur = "running") {
+        showOt := (!state.HasOwnProp("stageTimerShowOvertime") || state.stageTimerShowOvertime)
+        if (!showOt) {
+            state.timerRemainingSec := 0
+            state.timerState := "paused"
+            if (state.HasOwnProp("presenterTimerFn") && state.presenterTimerFn)
+                SetTimer(state.presenterTimerFn, 0)
+            BroadcastHostStageNudge(cfg, state, "Time Up (00:00)", "Timer", "EF4444")
+            HostBridgeBroadcastMuteState(cfg, state)
+            BroadcastHostRelayDirectorState(cfg, state)
+            return true
+        }
         state.timerState := "overtime"
         BroadcastHostStageNudge(cfg, state, "Time Up — Overtime (" FormatCountdownClock(state.timerRemainingSec) ")", "Timer", "EF4444")
         HostBridgeBroadcastMuteState(cfg, state)

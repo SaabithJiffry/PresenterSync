@@ -127,6 +127,7 @@ class RemoteConfig {
     AlertFeedHealth := true
     AlertVersionMismatch := true
     AlertStageNudges := true
+    AlertStageTimer := true
     EnableHudClickActions := true
     EnableMagneticSnap := true
     HudClickThrough := false
@@ -387,6 +388,7 @@ class RemoteConfig {
         this.AlertFeedHealth := this.ReadBool("Alerts", "AlertFeedHealth", 1)
         this.AlertVersionMismatch := this.ReadBool("Alerts", "AlertVersionMismatch", 1)
         this.AlertStageNudges := this.ReadBool("Alerts", "AlertStageNudges", 1)
+        this.AlertStageTimer := this.ReadBool("Alerts", "AlertStageTimer", 1)
         this.EnableHudClickActions := this.ReadBool("Appearance", "EnableHudClickActions", 1)
         this.EnableMagneticSnap := this.ReadBool("Appearance", "EnableMagneticSnap", 1)
         this.HudClickThrough := this.ReadBool("Appearance", "HudClickThrough", 0)
@@ -517,6 +519,7 @@ class RemoteConfig {
         this.AlertFeedHealth := true
         this.AlertVersionMismatch := true
         this.AlertStageNudges := true
+        this.AlertStageTimer := true
         this.WriteBool("Alerts", "EnableAlertNotifications", true)
         this.WriteBool("Alerts", "AlertMicMutedVoice", true)
         this.WriteBool("Alerts", "AlertDeadAirMic", true)
@@ -525,6 +528,7 @@ class RemoteConfig {
         this.WriteBool("Alerts", "AlertFeedHealth", true)
         this.WriteBool("Alerts", "AlertVersionMismatch", true)
         this.WriteBool("Alerts", "AlertStageNudges", true)
+        this.WriteBool("Alerts", "AlertStageTimer", true)
         this.WriteBool("Appearance", "EnableHudClickActions", true)
         this.WriteBool("Appearance", "EnableMagneticSnap", true)
         this.WriteBool("Appearance", "HudClickThrough", false)
@@ -2335,6 +2339,7 @@ SyncRemoteBridgeTelemetry(cfg, state, ev) {
     prevStandby := state.HasOwnProp("isStandby") ? !!state.isStandby : false
     prevTimerSt := state.HasOwnProp("timerState") ? state.timerState : "stopped"
     prevTimerRem := state.HasOwnProp("timerRemainingSec") ? state.timerRemainingSec : 600
+    prevTimerWarnTier := state.HasOwnProp("_stageTimerWarnTier") ? state._stageTimerWarnTier : 0
     prevScene := state.HasOwnProp("activeScene") ? state.activeScene : "Scene"
 
     state.recState := ev.HasOwnProp("recState") ? ev.recState : 0
@@ -2368,6 +2373,23 @@ SyncRemoteBridgeTelemetry(cfg, state, ev) {
         AnchorRemotePresenterClock(state, Integer(ev.timerRemainingSec))
     if (ev.HasOwnProp("timerPresetSec") && Integer(ev.timerPresetSec) > 0)
         state.timerPresetSec := Integer(ev.timerPresetSec)
+    stTmrSt := (ev.HasOwnProp("stageTimerState") && ev.stageTimerState != "") ? StrLower(String(ev.stageTimerState)) : (state.timerState = "stopped" ? "idle" : StrLower(state.timerState))
+    stTmrRemSec := (ev.HasOwnProp("stageTimerRemainingMs") && IsInteger(ev.stageTimerRemainingMs)) ? Round(Integer(ev.stageTimerRemainingMs) / 1000) : Integer(state.timerRemainingSec)
+    if (stTmrSt = "idle" || stTmrSt = "stopped") {
+        state._stageTimerWarnTier := 0
+    } else if (stTmrSt = "running" || stTmrSt = "overtime") {
+        newTier := (stTmrSt = "overtime" || stTmrRemSec <= 0) ? 3 : ((stTmrRemSec <= 60) ? 2 : ((stTmrRemSec <= 300) ? 1 : 0))
+        if (newTier > prevTimerWarnTier && IsRemoteAlertCategoryAllowed(cfg, "stage_timer")) {
+            state._stageTimerWarnTier := newTier
+            if (!state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners) {
+                tAcc := (newTier >= 2) ? "EF4444" : "F59E0B"
+                tMsg := (newTier == 3) ? "Stage Timer Overtime — time is up!" : ((newTier == 2) ? "Stage Timer: <= 1:00 remaining" : "Stage Timer: <= 5:00 remaining")
+                ShowStageNudgeBanner(tMsg, tAcc, 4000, "Stage Timer")
+            }
+        } else if (newTier < prevTimerWarnTier) {
+            state._stageTimerWarnTier := newTier
+        }
+    }
     if (ev.HasOwnProp("slideIndex"))
         state.slideIndex := Max(0, Integer(ev.slideIndex))
     if (ev.HasOwnProp("slideTotal"))
@@ -5468,9 +5490,10 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     chkAlertNudges := AddThemedCtrl(dlg, "Checkbox", "xm w176 y+4" ((!cfg.HasOwnProp("AlertStageNudges") || cfg.AlertStageNudges) ? " Checked" : ""), "Manual Stage Nudges")
     chkAlertClipping := AddThemedCtrl(dlg, "Checkbox", "x+8 yp w176" ((!cfg.HasOwnProp("AlertAudioClipping") || cfg.AlertAudioClipping) ? " Checked" : ""), "Audio Clipping (0 dBFS)")
     chkAlertRecRem := AddThemedCtrl(dlg, "Checkbox", "xm w176 y+4" ((!cfg.HasOwnProp("AlertRecReminder") || cfg.AlertRecReminder) ? " Checked" : ""), "Rec Paused / Not Rec")
+    chkAlertStageTmr := AddThemedCtrl(dlg, "Checkbox", "x+8 yp w176" ((!cfg.HasOwnProp("AlertStageTimer") || cfg.AlertStageTimer) ? " Checked" : ""), "Stage Timer Warnings")
     UpdateAlertChecks(*) {
         en := !!chkAlertsMaster.Value
-        for _, cBox in [chkAlertMutedVoice, chkAlertDeadAir, chkAlertFeed, chkAlertVer, chkAlertNudges, chkAlertClipping, chkAlertRecRem]
+        for _, cBox in [chkAlertMutedVoice, chkAlertDeadAir, chkAlertFeed, chkAlertVer, chkAlertNudges, chkAlertClipping, chkAlertRecRem, chkAlertStageTmr]
             cBox.Enabled := en
     }
     chkAlertsMaster.OnEvent("Click", UpdateAlertChecks)
@@ -5851,6 +5874,7 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
         cfg.AlertFeedHealth := !!chkAlertFeed.Value
         cfg.AlertVersionMismatch := !!chkAlertVer.Value
         cfg.AlertStageNudges := !!chkAlertNudges.Value
+        cfg.AlertStageTimer := !!chkAlertStageTmr.Value
         cfg.ExcludeFromCapture := !!chkExcludeCapture.Value
         cfg.WriteBool("Appearance", "ExcludeFromCapture", cfg.ExcludeFromCapture)
         if (IsSet(CaptureSafety))
@@ -5864,6 +5888,7 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
         cfg.WriteBool("Alerts", "AlertFeedHealth", cfg.AlertFeedHealth)
         cfg.WriteBool("Alerts", "AlertVersionMismatch", cfg.AlertVersionMismatch)
         cfg.WriteBool("Alerts", "AlertStageNudges", cfg.AlertStageNudges)
+        cfg.WriteBool("Alerts", "AlertStageTimer", cfg.AlertStageTimer)
         if (!cfg.EnableAlertNotifications) {
             HideRemoteFreezeBanner(state)
             HideRemoteDeadMicBanner(state)
@@ -5909,6 +5934,7 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     WindowFit.RegisterAnchor(dlg, chkAlertNudges, {FX: 0.0, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, chkAlertClipping, {FX: 0.5, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, chkAlertRecRem, {FX: 0.0, FW: 0.5})
+    WindowFit.RegisterAnchor(dlg, chkAlertStageTmr, {FX: 0.5, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, ddlRemTestAlert, {W: 1})
     WindowFit.RegisterAnchor(dlg, btnRemTestAlert, {R: 1})
     WindowFit.RegisterAnchor(dlg, chkExcludeCapture, {W: 1})

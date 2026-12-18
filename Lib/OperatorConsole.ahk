@@ -84,19 +84,41 @@ class OperatorConsole {
         c["progDrop"].OnEvent("Change", (ctrl, *) => (ctrl.Text != "" && IsSet(ExecuteHostSwitchScene) ? ExecuteHostSwitchScene(this._cfg, this._state, ctrl.Text) : 0, this.Refresh()))
         c["prevDrop"].OnEvent("Change", (ctrl, *) => (ctrl.Text != "" && IsSet(ExecuteHostSetPreviewScene) ? ExecuteHostSetPreviewScene(this._cfg, this._state, ctrl.Text) : 0, this.Refresh()))
 
-        ; 3. Audio, Timer, BRB & Panic Row
-        gbLive := g.AddGroupBox("xm y+18 w640 h78", "Live Controls, Timer & Safety")
-        c["btnMic"] := g.AddButton("xm+12 yp+24 w110 h28", "Toggle Mic")
+        ; 3. Audio, Synced Stage Timer, BRB & Panic Row
+        gbLive := g.AddGroupBox("xm y+18 w640 h108", "Live Controls, Stage Timer & Safety")
+        c["btnMic"] := g.AddButton("xm+12 yp+22 w100 h28", "Toggle Mic")
         c["btnMic"].OnEvent("Click", (*) => (IsSet(ExecuteHostRemoteToggleMute) ? ExecuteHostRemoteToggleMute(this._cfg, this._state) : 0, this.Refresh()))
-        c["btnRec"] := g.AddButton("x+8 yp w95 h28", "Rec / Stop")
+        c["btnRec"] := g.AddButton("x+6 yp w88 h28", "Rec / Stop")
         c["btnRec"].OnEvent("Click", (*) => (IsSet(ExecuteHostToggleRecord) ? ExecuteHostToggleRecord(this._cfg, this._state) : 0, this.Refresh()))
-        c["btnBrb"] := g.AddButton("x+8 yp w85 h28", "BRB")
+        c["btnBrb"] := g.AddButton("x+6 yp w72 h28", "BRB")
         c["btnBrb"].OnEvent("Click", (*) => (IsSet(ExecuteHostToggleStandby) ? ExecuteHostToggleStandby(this._cfg, this._state) : 0, this.Refresh()))
-        c["btnPanic"] := g.AddButton("x+8 yp w105 h28", "PANIC")
+        c["btnPanic"] := g.AddButton("x+6 yp w82 h28", "PANIC")
         c["btnPanic"].OnEvent("Click", (*) => (IsSet(ExecuteHostEmergencyPanic) ? ExecuteHostEmergencyPanic(this._cfg, this._state) : 0, this.Refresh()))
-        c["tmrLbl"] := g.AddText("x+14 yp+6 w90", "10:00")
-        c["btnTmr"] := g.AddButton("x+4 yp-6 w85 h28", "Start/Pause")
+        g.SetFont("s10 Bold", uiFont)
+        c["tmrLbl"] := g.AddText("x+12 yp+5 w110", "10:00 (idl)")
+        g.SetFont("s9 Norm", uiFont)
+        c["btnTmr"] := g.AddButton("x+6 yp-5 w88 h28", "Start/Pause")
         c["btnTmr"].OnEvent("Click", (*) => (IsSet(PauseHostPresenterTimer) ? PauseHostPresenterTimer(this._cfg, this._state) : 0, this.Refresh()))
+        ; Stage Timer Presets & Controls Row (15m / 30m / Custom / +5m / Reset / Show Overtime)
+        c["btnTmr15"] := g.AddButton("xm+12 y+8 w48 h24", "15m")
+        c["btnTmr15"].OnEvent("Click", (*) => (IsSet(StartHostPresenterTimer) ? StartHostPresenterTimer(this._cfg, this._state, 900) : 0, this.Refresh()))
+        c["btnTmr30"] := g.AddButton("x+5 yp w48 h24", "30m")
+        c["btnTmr30"].OnEvent("Click", (*) => (IsSet(StartHostPresenterTimer) ? StartHostPresenterTimer(this._cfg, this._state, 1800) : 0, this.Refresh()))
+        lblTmrMin := g.AddText("x+8 yp+4 w48", "Custom:")
+        c["edTmrMin"] := g.AddEdit("x+4 yp-4 w38 h24 Number", "20")
+        c["btnTmrSet"] := g.AddButton("x+4 yp w42 h24", "Set")
+        c["btnTmrSet"].OnEvent("Click", (*) => (
+            _mins := IsInteger(c["edTmrMin"].Value) ? Max(1, Min(240, Integer(c["edTmrMin"].Value))) : 20,
+            (IsSet(StartHostPresenterTimer) ? StartHostPresenterTimer(this._cfg, this._state, _mins * 60) : 0),
+            this.Refresh()
+        ))
+        c["btnTmrAdd5"] := g.AddButton("x+8 yp w46 h24", "+5m")
+        c["btnTmrAdd5"].OnEvent("Click", (*) => (IsSet(AddHostPresenterTimerSeconds) ? AddHostPresenterTimerSeconds(this._cfg, this._state, 300) : 0, this.Refresh()))
+        c["btnTmrReset"] := g.AddButton("x+5 yp w56 h24", "Reset")
+        c["btnTmrReset"].OnEvent("Click", (*) => (IsSet(ResetHostPresenterTimer) ? ResetHostPresenterTimer(this._cfg, this._state, 0) : 0, this.Refresh()))
+        showOtInit := (!IsObject(state) || !state.HasOwnProp("stageTimerShowOvertime") || state.stageTimerShowOvertime)
+        c["chkTmrOt"] := g.AddCheckbox("x+10 yp+3 w124 h20" (showOtInit ? " Checked" : ""), "Show Overtime")
+        c["chkTmrOt"].OnEvent("Click", (ctrl, *) => (IsSet(SetHostStageTimerOptions) ? SetHostStageTimerOptions(this._cfg, this._state, "__KEEP__", !!ctrl.Value) : 0, this.Refresh()))
 
         ; 4. Stage Intercom & Quick Nudges
         gbNudge := g.AddGroupBox("xm y+18 w640 h110", "Stage Intercom & Quick Nudges")
@@ -137,12 +159,15 @@ class OperatorConsole {
             Theme.RegisterControl(g, lblProg, "Text")
             Theme.RegisterControl(g, lblPrev, "Text")
             Theme.RegisterControl(g, c["tmrLbl"], "Text")
+            Theme.RegisterControl(g, lblTmrMin, "Text")
+            Theme.RegisterControl(g, c["edTmrMin"], "Edit")
+            Theme.RegisterControl(g, c["chkTmrOt"], "Checkbox")
             Theme.RegisterControl(g, c["progDrop"], "DropDownList")
             Theme.RegisterControl(g, c["prevDrop"], "DropDownList")
             Theme.RegisterControl(g, c["nudgeIn"], "Edit")
             Theme.RegisterControl(g, c["inbox"], "Edit")
             Theme.RegisterControl(g, c["roster"], "ListView")
-            for _, bk in ["btnTrans", "btnResetScene", "btnMic", "btnRec", "btnBrb", "btnPanic", "btnTmr", "btnNudge", "btnFlash", "btnPauseDev", "btnRole", "btnObsFb", "btnPreFlight", "btnBookmark", "btnFocusConf", "btnTurnover", "btnClose"]
+            for _, bk in ["btnTrans", "btnResetScene", "btnMic", "btnRec", "btnBrb", "btnPanic", "btnTmr", "btnTmr15", "btnTmr30", "btnTmrSet", "btnTmrAdd5", "btnTmrReset", "btnNudge", "btnFlash", "btnPauseDev", "btnRole", "btnObsFb", "btnPreFlight", "btnBookmark", "btnFocusConf", "btnTurnover", "btnClose"]
                 Theme.RegisterControl(g, c[bk], "Button")
         }
 
@@ -257,8 +282,17 @@ class OperatorConsole {
 
         tRem := st.HasOwnProp("timerRemainingSec") ? Integer(st.timerRemainingSec) : 600
         tSt := st.HasOwnProp("timerState") ? st.timerState : "stopped"
-        if (IsSet(FormatCountdownClock))
-            c["tmrLbl"].Text := FormatCountdownClock(tRem) " (" SubStr(tSt, 1, 3) ")"
+        if (IsSet(FormatCountdownClock)) {
+            dispT := (tSt = "overtime" || tRem < 0) ? ("+" FormatCountdownClock(Abs(tRem))) : FormatCountdownClock(tRem)
+            c["tmrLbl"].Text := dispT " (" (tSt = "stopped" ? "idl" : SubStr(tSt, 1, 3)) ")"
+            if (tSt = "overtime" || (tSt = "running" && tRem <= 60))
+                c["tmrLbl"].Opt("cEF4444")
+            else if (tSt = "running" && tRem <= 300)
+                c["tmrLbl"].Opt("cF59E0B")
+            else
+                c["tmrLbl"].Opt("cDefault")
+        }
+        c["btnTmr"].Text := (tSt = "running" || tSt = "overtime") ? "Pause" : (tSt = "paused" ? "Resume" : "Start")
 
         if (st.HasOwnProp("sceneList") && IsObject(st.sceneList) && st.sceneList.Length > 0) {
             curProg := st.HasOwnProp("currentSceneName") ? st.currentSceneName : ""
