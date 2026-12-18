@@ -326,7 +326,7 @@ ApplyZoomRecAppearance(cfg, state) {
         lbl := showTimer ? ("Z-PAUSE " FormatElapsedShort(confSec)) : "Z-PAUSE"
     } else {
         bg := state.colors.recOff, brd := state.colors.recBorderOff, ic := cfg.MonoIcon ? state.colors.recIconOff : "D1D5DB"
-        glyph := Chr(0xE714), lbl := "ZOOM"
+        glyph := Chr(0xE714), lbl := "Z-REC"
     }
     contentArgb := Gdip.HexToArgb(ic)
 
@@ -2698,11 +2698,10 @@ GetHudTierFlags(cfg) {
     frzFlag := (cfg.HasOwnProp("ShowFreezeHud") && cfg.ShowFreezeHud)
     strmFlag := (!cfg.HasOwnProp("ShowStreamHud") || cfg.ShowStreamHud)
     enableWS := cfg.HasOwnProp("EnableWS") ? !!cfg.EnableWS : true
-    enableZoom := cfg.HasOwnProp("EnableZoom") ? !!cfg.EnableZoom : false
     showStdScn := !!(showExtra && enableWS && r3Flag)
     showFrz := !!(showExtra && enableWS && frzFlag)
     return {
-        rowZoom: !!(showExtra && enableZoom && zFlag && (zChat || zRec)),
+        rowZoom: !!(showExtra && zFlag && (zChat || zRec)),
         row2: !!(showExtra && enableWS && r2Flag),
         row3: !!(showStdScn || showFrz),
         row4: !!(showExtra && enableWS && strmFlag),
@@ -4738,12 +4737,47 @@ WM_DISPLAYCHANGE(cfg, state, *) {
 }
 
 ToggleHudOptionAndRebuild(cfg, state, propName, cfgSection, refreshFn, rebuildTrayFn, afterFn := "") {
-    cfg.%propName% := !cfg.%propName%
-    cfg.WriteBool(cfgSection, propName, cfg.%propName%)
-    if (cfg.%propName% && cfgSection = "Settings" && (propName = "ShowZoomLayerHud" || propName = "ShowRow2RecChatHud" || propName = "ShowRow3StudioSceneHud" || propName = "ShowFreezeHud" || propName = "ShowStreamHud")) {
+    isZoomSub := (cfgSection = "Settings" && (propName = "ShowZoomChatHud" || propName = "ShowZoomRecHud"))
+    if (isZoomSub) {
+        curActive := (cfg.HasOwnProp("ShowZoomLayerHud") && cfg.ShowZoomLayerHud) && (!cfg.HasOwnProp(propName) || cfg.%propName%)
+        nextVal := !curActive
+        if (nextVal && (!cfg.HasOwnProp("ShowZoomLayerHud") || !cfg.ShowZoomLayerHud)) {
+            ; Starting from Layer 2 OFF: enable only the explicitly chosen pill cleanly
+            otherProp := (propName = "ShowZoomChatHud") ? "ShowZoomRecHud" : "ShowZoomChatHud"
+            cfg.%otherProp% := false
+            try cfg.WriteBool("Settings", otherProp, false)
+        }
+        cfg.%propName% := nextVal
+        cfg.WriteBool(cfgSection, propName, nextVal)
+        zChatNow := !cfg.HasOwnProp("ShowZoomChatHud") || cfg.ShowZoomChatHud
+        zRecNow := !cfg.HasOwnProp("ShowZoomRecHud") || cfg.ShowZoomRecHud
+        cfg.ShowZoomLayerHud := !!(zChatNow || zRecNow)
+        try cfg.WriteBool("Settings", "ShowZoomLayerHud", cfg.ShowZoomLayerHud)
+    } else {
+        cfg.%propName% := !cfg.%propName%
+        cfg.WriteBool(cfgSection, propName, cfg.%propName%)
+        if (cfgSection = "Settings" && propName = "ShowZoomLayerHud" && cfg.ShowZoomLayerHud) {
+            if ((!cfg.HasOwnProp("ShowZoomChatHud") || !cfg.ShowZoomChatHud) && (!cfg.HasOwnProp("ShowZoomRecHud") || !cfg.ShowZoomRecHud)) {
+                cfg.ShowZoomChatHud := true
+                cfg.ShowZoomRecHud := true
+                try cfg.WriteBool("Settings", "ShowZoomChatHud", true)
+                try cfg.WriteBool("Settings", "ShowZoomRecHud", true)
+            }
+        }
+    }
+    enablingExtra := cfg.%propName% && cfgSection = "Settings" && (propName = "ShowZoomLayerHud" || propName = "ShowZoomChatHud" || propName = "ShowZoomRecHud" || propName = "ShowRow2RecChatHud" || propName = "ShowRow3StudioSceneHud" || propName = "ShowFreezeHud" || propName = "ShowStreamHud")
+    if (enablingExtra) {
         if (!cfg.HasOwnProp("ShowExtraHuds") || !cfg.ShowExtraHuds) {
             cfg.ShowExtraHuds := true
             try cfg.WriteBool("Settings", "ShowExtraHuds", true)
+        }
+    }
+    if (cfgSection = "Settings" && (propName = "ShowZoomLayerHud" || propName = "ShowZoomChatHud" || propName = "ShowZoomRecHud") && cfg.HasOwnProp("ShowZoomLayerHud") && cfg.ShowZoomLayerHud) {
+        if (!cfg.HasOwnProp("EnableZoom") || !cfg.EnableZoom) {
+            cfg.EnableZoom := true
+            try cfg.WriteBool("Settings", "EnableZoom", true)
+            if (IsSet(SyncTelemetryBackendsFromConfig))
+                try SyncTelemetryBackendsFromConfig(cfg, state)
         }
     }
     refreshFn.Call(cfg, state)

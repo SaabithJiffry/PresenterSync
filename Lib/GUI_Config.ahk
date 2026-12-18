@@ -3230,7 +3230,7 @@ class OverlayState {
         }
         this.bitrateW := Max(UIConstants.MIN_TEXT_WIDTH, this.baseWidth - this.hudGap - this.streamW)
 
-        extraZoom := (cfg.ShowExtraHuds && cfg.EnableZoom && (!cfg.HasOwnProp("ShowZoomLayerHud") || cfg.ShowZoomLayerHud) && (showZChat || showZRec))
+        extraZoom := (cfg.ShowExtraHuds && (!cfg.HasOwnProp("ShowZoomLayerHud") || cfg.ShowZoomLayerHud) && (showZChat || showZRec))
         extraRow2 := (cfg.ShowExtraHuds && cfg.EnableWS && cfg.ShowRow2RecChatHud)
         extraRow3 := (cfg.ShowExtraHuds && cfg.EnableWS && cfg.ShowRow3StudioSceneHud)
         extraRow4 := (cfg.ShowExtraHuds && cfg.EnableWS && (!cfg.HasOwnProp("ShowStreamHud") || cfg.ShowStreamHud))

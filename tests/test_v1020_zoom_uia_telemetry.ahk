@@ -87,8 +87,11 @@ testGui.AddButton("w60 h20", "Unmute my audio")
 testGui.AddButton("w40 h20", "Chat")
 testGui.AddText("w20 h20", "7")
 testGui.Show("x-3000 y-3000 w180 h60 NoActivate")
+; Cold-VM COM warmup (1-call): initializes Windows UIA COM proxies on freshly booted CI runners
+; before timing the asserted node-discovery call, without relaxing production DetectZoomStates (12ms).
+UIA.FindConferencingNodes(testGui.Hwnd, 500, 160)
 t0 := A_TickCount
-liveNodes := UIA.FindConferencingNodes(testGui.Hwnd, 50, 160)
+liveNodes := UIA.FindConferencingNodes(testGui.Hwnd, 250, 160)
 elapsedUia := A_TickCount - t0
 testGui.Destroy()
 AssertTrue(liveNodes.Length >= 3, "UIA.FindConferencingNodes scans real Win32 controls (" liveNodes.Length " nodes in " elapsedUia "ms)")

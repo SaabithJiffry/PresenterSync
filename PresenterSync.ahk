@@ -281,6 +281,8 @@ BuildTrayMenu(cfg, state) {
     PanelsMenu.Add()
     _AddCheckedMenuItem(PanelsMenu, "Show Extra HUDs", ToggleExtraHuds.Bind(cfg, state), cfg.ShowExtraHuds)
     _AddCheckedMenuItem(PanelsMenu, "Show Zoom Chat && Rec HUD (Row 2)", (*) => ToggleHudOptionAndRebuild(cfg, state, "ShowZoomLayerHud", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh), cfg.ShowZoomLayerHud)
+    _AddCheckedMenuItem(PanelsMenu, "  • Zoom Chat Pill (Row 2)", (*) => ToggleHudOptionAndRebuild(cfg, state, "ShowZoomChatHud", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh), cfg.ShowZoomLayerHud && cfg.ShowZoomChatHud)
+    _AddCheckedMenuItem(PanelsMenu, "  • Zoom Recording Pill (Row 2)", (*) => ToggleHudOptionAndRebuild(cfg, state, "ShowZoomRecHud", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh), cfg.ShowZoomLayerHud && cfg.ShowZoomRecHud)
     _AddCheckedMenuItem(PanelsMenu, "Show OBS Rec && VCam HUD (Row 3)", (*) => ToggleHudOptionAndRebuild(cfg, state, "ShowRow2RecChatHud", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh), cfg.ShowRow2RecChatHud)
     _AddCheckedMenuItem(PanelsMenu, "Show Studio && Scene HUD (Row 4)", (*) => ToggleHudOptionAndRebuild(cfg, state, "ShowRow3StudioSceneHud", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh), cfg.ShowRow3StudioSceneHud)
     _AddCheckedMenuItem(PanelsMenu, "Show Freeze Filter HUD (Row 4)", (*) => ToggleHudOptionAndRebuild(cfg, state, "ShowFreezeHud", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh), cfg.ShowFreezeHud)

@@ -2097,9 +2097,34 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
             cfg.StandbySceneName := (brb != "") ? brb : "BRB"
             cfg.Write("Settings", "StandbySceneName", cfg.StandbySceneName)
         }
-        if vals.HasOwnProp("ShowZoomLayerHud") {
+        prevZoomLayerOn := (cfg.HasOwnProp("ShowZoomLayerHud") && cfg.ShowZoomLayerHud)
+            && ((!cfg.HasOwnProp("ShowZoomChatHud") || cfg.ShowZoomChatHud) || (!cfg.HasOwnProp("ShowZoomRecHud") || cfg.ShowZoomRecHud))
+        hasSubZoomVals := vals.HasOwnProp("ShowZoomChatHud") || vals.HasOwnProp("ShowZoomRecHud")
+        if (hasSubZoomVals) {
+            if vals.HasOwnProp("ShowZoomChatHud") {
+                cfg.ShowZoomChatHud := !!vals.ShowZoomChatHud
+                cfg.WriteBool("Settings", "ShowZoomChatHud", cfg.ShowZoomChatHud)
+            }
+            if vals.HasOwnProp("ShowZoomRecHud") {
+                cfg.ShowZoomRecHud := !!vals.ShowZoomRecHud
+                cfg.WriteBool("Settings", "ShowZoomRecHud", cfg.ShowZoomRecHud)
+            }
+            cfg.ShowZoomLayerHud := !!(cfg.ShowZoomChatHud || cfg.ShowZoomRecHud)
+            cfg.WriteBool("Settings", "ShowZoomLayerHud", cfg.ShowZoomLayerHud)
+        } else if vals.HasOwnProp("ShowZoomLayerHud") {
             cfg.ShowZoomLayerHud := !!vals.ShowZoomLayerHud
             cfg.WriteBool("Settings", "ShowZoomLayerHud", cfg.ShowZoomLayerHud)
+            if (cfg.ShowZoomLayerHud && !cfg.ShowZoomChatHud && !cfg.ShowZoomRecHud) {
+                cfg.ShowZoomChatHud := true
+                cfg.ShowZoomRecHud := true
+                cfg.WriteBool("Settings", "ShowZoomChatHud", true)
+                cfg.WriteBool("Settings", "ShowZoomRecHud", true)
+            }
+        }
+        newZoomLayerOn := (cfg.HasOwnProp("ShowZoomLayerHud") && cfg.ShowZoomLayerHud) && (cfg.ShowZoomChatHud || cfg.ShowZoomRecHud)
+        if (!prevZoomLayerOn && newZoomLayerOn && !cfg.EnableZoom) {
+            cfg.EnableZoom := true
+            cfg.WriteBool("Settings", "EnableZoom", true)
         }
         if vals.HasOwnProp("ShowStreamHud") {
             cfg.ShowStreamHud := !!vals.ShowStreamHud
@@ -2221,7 +2246,7 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
                 cfg.WriteBool("Settings", bProp, cfg.%bProp%)
             }
         }
-        anyExtraOn := (vals.HasOwnProp("ShowZoomLayerHud") && vals.ShowZoomLayerHud)
+        anyExtraOn := (cfg.HasOwnProp("ShowZoomLayerHud") && cfg.ShowZoomLayerHud && (cfg.ShowZoomChatHud || cfg.ShowZoomRecHud))
             || (vals.HasOwnProp("ShowRow2RecChatHud") && vals.ShowRow2RecChatHud)
             || (vals.HasOwnProp("ShowRow3StudioSceneHud") && vals.ShowRow3StudioSceneHud)
             || (vals.HasOwnProp("ShowFreezeHud") && vals.ShowFreezeHud)
@@ -2752,18 +2777,25 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     chkShowFreeze := ccGui.Add("Checkbox", "x534 y430 w148 h22" (cfg.ShowFreezeHud ? " Checked" : ""), "Freeze HUD (Row 4)")
     chkExcludeCapture := ccGui.Add("Checkbox", "x32 y456 w324 h22" (cfg.ExcludeFromCapture ? " Checked" : ""), "Exclude HUDs && Windows from Screen Capture")
     chkExcludeSecCapture := ccGui.Add("Checkbox", "x360 y456 w320 h22" (cfg.ExcludeSecondaryFromCapture ? " Checked" : ""), "Hide Secondary Pill from Capture")
-    chkShowZoomLayer := ccGui.Add("Checkbox", "x32 y480 w310 h22" (cfg.ShowZoomLayerHud ? " Checked" : ""), "Show Zoom Chat && Zoom Rec HUD (Row 2)")
+    zoomRowVisInit := (cfg.ShowZoomLayerHud && cfg.ShowZoomChatHud)
+    zoomRecVisInit := (cfg.ShowZoomLayerHud && cfg.ShowZoomRecHud)
+    chkShowZoomChat := ccGui.Add("Checkbox", "x32 y480 w154 h22" (zoomRowVisInit ? " Checked" : ""), "Zoom Chat (Row 2)")
+    chkShowZoomRec := ccGui.Add("Checkbox", "x190 y480 w162 h22" (zoomRecVisInit ? " Checked" : ""), "Zoom Rec (Row 2)")
     btnHudGestures := ccGui.Add("Button", "x360 y478 w320 h26", "Configure HUD Gestures && Reset Delay...")
     Theme.RegisterControl(ccGui, chkShowRow2, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkShowRow3, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkShowFreeze, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkExcludeCapture, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkExcludeSecCapture, "Checkbox", "tabText")
-    Theme.RegisterControl(ccGui, chkShowZoomLayer, "Checkbox", "tabText")
+    Theme.RegisterControl(ccGui, chkShowZoomChat, "Checkbox", "tabText")
+    Theme.RegisterControl(ccGui, chkShowZoomRec, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, btnHudGestures, "Button", "tabButton")
     btnHudGestures.OnEvent("Click", (*) => ShowHudGestureSettingsUI(cfg, state, "primary"))
-    for _, _optChk in [chkShowRow2, chkShowRow3, chkShowFreeze, chkShowZoomLayer, chkStreamHud] {
+    for _, _optChk in [chkShowRow2, chkShowRow3, chkShowFreeze, chkShowZoomChat, chkShowZoomRec, chkStreamHud] {
         _optChk.OnEvent("Click", ((c, *) => (c.Value ? chkShowExtra.Value := 1 : 0)).Bind(_optChk))
+    }
+    for _, _zChk in [chkShowZoomChat, chkShowZoomRec] {
+        _zChk.OnEvent("Click", ((c, *) => (c.Value ? chkEnableZoom.Value := 1 : 0)).Bind(_zChk))
     }
 
     ; ==========================================================================
@@ -3037,7 +3069,8 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         chkShowRow2.Value := cfg.ShowRow2RecChatHud ? 1 : 0
         chkShowRow3.Value := cfg.ShowRow3StudioSceneHud ? 1 : 0
         chkShowFreeze.Value := cfg.ShowFreezeHud ? 1 : 0
-        chkShowZoomLayer.Value := cfg.ShowZoomLayerHud ? 1 : 0
+        chkShowZoomChat.Value := (cfg.ShowZoomLayerHud && cfg.ShowZoomChatHud) ? 1 : 0
+        chkShowZoomRec.Value := (cfg.ShowZoomLayerHud && cfg.ShowZoomRecHud) ? 1 : 0
         chkSecondaryMic.Value := cfg.ShowSecondaryMicHud ? 1 : 0
         chkShowText.Value := cfg.ShowText ? 1 : 0
         chkMonoIcon.Value := cfg.MonoIcon ? 1 : 0
@@ -3166,7 +3199,9 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
             ThemeMode: ddlTheme.Text,
             ShowIndicator: chkShowInd.Value,
             ShowExtraHuds: chkShowExtra.Value,
-            ShowZoomLayerHud: chkShowZoomLayer.Value,
+            ShowZoomLayerHud: (chkShowZoomChat.Value || chkShowZoomRec.Value) ? 1 : 0,
+            ShowZoomChatHud: chkShowZoomChat.Value,
+            ShowZoomRecHud: chkShowZoomRec.Value,
             ShowRow2RecChatHud: chkShowRow2.Value,
             ShowRow3StudioSceneHud: chkShowRow3.Value,
             ShowFreezeHud: chkShowFreeze.Value,
