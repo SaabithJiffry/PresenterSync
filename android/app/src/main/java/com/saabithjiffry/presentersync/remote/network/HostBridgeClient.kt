@@ -30,6 +30,8 @@ data class BridgeTelemetryState(
     val deadMicWarn: Boolean = false,
     val micNoSignalState: String = "ok",
     val micNoSignalSinceMs: Long = 0L,
+    val audioClippingWarn: Boolean = false,
+    val recReminderState: String = "none",
     val recStallWarn: Boolean = false,
     val encoderOverloadWarn: Boolean = false,
     val obsCrashedRecWarn: Boolean = false,
@@ -43,6 +45,15 @@ data class BridgeTelemetryState(
     val timerState: String = "stopped",
     val timerRemainingSec: Int = 600,
     val timerPresetSec: Int = 600,
+    val stageTimerState: String = "idle",
+    val stageTimerRemainingMs: Long = 600_000L,
+    val stageTimerDurationMs: Long = 600_000L,
+    val stageTimerUpdatedEpochMs: Long = 0L,
+    val stageTimerLabel: String = "",
+    val stageTimerShowOvertime: Boolean = true,
+    val preflightOverall: String = "ready",
+    val preflightIssueCount: Int = 0,
+    val preflightTopIssue: String = "",
     val slideIndex: Int = 0,
     val slideTotal: Int = 0,
     val slideTitle: String = "",
@@ -286,6 +297,8 @@ class HostBridgeClient(
                                 if (obj.optBoolean("deadMicWarn", false)) "no_signal" else "ok"
                             },
                             micNoSignalSinceMs = obj.optLong("micNoSignalSinceMs", 0L).coerceAtLeast(0L),
+                            audioClippingWarn = obj.optBoolean("audioClippingWarn", false),
+                            recReminderState = obj.optString("recReminderState", "none").ifBlank { "none" },
             recStallWarn = obj.optBoolean("recStallWarn", false),
             encoderOverloadWarn = obj.optBoolean("encoderOverloadWarn", false),
             obsCrashedRecWarn = obj.optBoolean("obsCrashedRecWarn", false),
@@ -299,6 +312,18 @@ class HostBridgeClient(
                             timerState = obj.optString("timerState", "stopped").ifBlank { "stopped" },
                             timerRemainingSec = obj.optInt("timerRemainingSec", 600),
                             timerPresetSec = obj.optInt("timerPresetSec", 600).coerceAtLeast(60),
+                            stageTimerState = obj.optString("stageTimerState", "").ifBlank {
+                                val ts = obj.optString("timerState", "stopped")
+                                if (ts == "stopped" || ts.isBlank()) "idle" else ts
+                            },
+                            stageTimerRemainingMs = obj.optLong("stageTimerRemainingMs", obj.optInt("timerRemainingSec", 600) * 1000L),
+                            stageTimerDurationMs = obj.optLong("stageTimerDurationMs", obj.optInt("timerPresetSec", 600).coerceAtLeast(60) * 1000L),
+                            stageTimerUpdatedEpochMs = obj.optLong("stageTimerUpdatedEpochMs", 0L).coerceAtLeast(0L),
+                            stageTimerLabel = obj.optString("stageTimerLabel", ""),
+                            stageTimerShowOvertime = obj.optBoolean("stageTimerShowOvertime", true),
+                            preflightOverall = obj.optJSONObject("preflightSummary")?.optString("overall", "ready")?.ifBlank { "ready" } ?: "ready",
+                            preflightIssueCount = obj.optJSONObject("preflightSummary")?.optInt("issueCount", 0)?.coerceAtLeast(0) ?: 0,
+                            preflightTopIssue = obj.optJSONObject("preflightSummary")?.optString("topIssue", "") ?: "",
                             slideIndex = obj.optInt("slideIndex", 0).coerceAtLeast(0),
                             slideTotal = obj.optInt("slideTotal", 0).coerceAtLeast(0),
                             slideTitle = obj.optString("slideTitle", ""),
@@ -522,6 +547,34 @@ class HostBridgeClient(
     fun sendTransitionScene(source: String = "director"): Boolean = sendDeviceAction("transition_scene", source)
 
     fun sendResetActiveScene(source: String = "hud"): Boolean = sendDeviceAction("reset_active_scene", source)
+
+    fun sendMarkEditPoint(label: String = "", source: String = "podium"): Boolean {
+        val ws = webSocket ?: return false
+        if (!authenticated) return false
+        val payload = JSONObject().apply {
+            put("type", "mark_edit_point")
+            if (label.isNotBlank()) put("label", label.trim().take(80))
+            put("cmdId", nextCmdId())
+            put("deviceId", deviceId)
+            put("source", source)
+        }.toString()
+        return ws.send(payload)
+    }
+
+    fun sendStageTimerControl(action: String, durationSec: Int = 0, deltaSec: Int = 300, source: String = "podium"): Boolean {
+        val ws = webSocket ?: return false
+        if (!authenticated) return false
+        val payload = JSONObject().apply {
+            put("type", "stage_timer_control")
+            put("action", action)
+            if (durationSec > 0) put("durationSec", durationSec)
+            if (deltaSec != 0) put("deltaSec", deltaSec)
+            put("cmdId", nextCmdId())
+            put("deviceId", deviceId)
+            put("source", source)
+        }.toString()
+        return ws.send(payload)
+    }
 
     fun sendResetStagedScene(source: String = "hud"): Boolean = sendDeviceAction("reset_staged_scene", source)
 

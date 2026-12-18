@@ -92,6 +92,8 @@ data class ConnectionUiState(
     val deadMicWarn: Boolean = false,
     val micNoSignalState: String = "ok",
     val micNoSignalSinceMs: Long = 0L,
+    val audioClippingWarn: Boolean = false,
+    val recReminderState: String = "none",
     val recStallWarn: Boolean = false,
     val encoderOverloadWarn: Boolean = false,
     val obsCrashedRecWarn: Boolean = false,
@@ -105,6 +107,15 @@ data class ConnectionUiState(
     val timerState: String = "stopped",
     val timerRemainingSec: Int = 600,
     val timerPresetSec: Int = 600,
+    val stageTimerState: String = "idle",
+    val stageTimerRemainingMs: Long = 600_000L,
+    val stageTimerDurationMs: Long = 600_000L,
+    val stageTimerUpdatedEpochMs: Long = 0L,
+    val stageTimerLabel: String = "",
+    val stageTimerShowOvertime: Boolean = true,
+    val preflightOverall: String = "ready",
+    val preflightIssueCount: Int = 0,
+    val preflightTopIssue: String = "",
     val slideIndex: Int = 0,
     val slideTotal: Int = 0,
     val slideTitle: String = "",
@@ -1389,6 +1400,8 @@ class ConnectionManager(
                             deadMicWarn = telemetry.deadMicWarn,
                             micNoSignalState = telemetry.micNoSignalState,
                             micNoSignalSinceMs = telemetry.micNoSignalSinceMs,
+                            audioClippingWarn = telemetry.audioClippingWarn,
+                            recReminderState = telemetry.recReminderState,
                             slideIndex = telemetry.slideIndex,
                             slideTotal = telemetry.slideTotal,
                             slideTitle = telemetry.slideTitle,
@@ -1399,6 +1412,15 @@ class ConnectionManager(
                             timerState = telemetry.timerState,
                             timerRemainingSec = telemetry.timerRemainingSec,
                             timerPresetSec = telemetry.timerPresetSec,
+                            stageTimerState = telemetry.stageTimerState,
+                            stageTimerRemainingMs = telemetry.stageTimerRemainingMs,
+                            stageTimerDurationMs = telemetry.stageTimerDurationMs,
+                            stageTimerUpdatedEpochMs = telemetry.stageTimerUpdatedEpochMs,
+                            stageTimerLabel = telemetry.stageTimerLabel,
+                            stageTimerShowOvertime = telemetry.stageTimerShowOvertime,
+                            preflightOverall = telemetry.preflightOverall,
+                            preflightIssueCount = telemetry.preflightIssueCount,
+                            preflightTopIssue = telemetry.preflightTopIssue,
                             sceneFreezeState = telemetry.sceneFreezeState,
                             sceneFreezeSource = telemetry.sceneFreezeSource,
                             sceneFreezeReason = telemetry.sceneFreezeReason,
@@ -1658,6 +1680,8 @@ class ConnectionManager(
             deadMicWarn = telemetry.deadMicWarn,
             micNoSignalState = telemetry.micNoSignalState,
             micNoSignalSinceMs = telemetry.micNoSignalSinceMs,
+            audioClippingWarn = telemetry.audioClippingWarn,
+            recReminderState = telemetry.recReminderState,
             recStallWarn = telemetry.recStallWarn,
             encoderOverloadWarn = telemetry.encoderOverloadWarn,
             obsCrashedRecWarn = telemetry.obsCrashedRecWarn,
@@ -1671,6 +1695,15 @@ class ConnectionManager(
             timerState = telemetry.timerState,
             timerRemainingSec = telemetry.timerRemainingSec,
             timerPresetSec = telemetry.timerPresetSec,
+            stageTimerState = telemetry.stageTimerState,
+            stageTimerRemainingMs = telemetry.stageTimerRemainingMs,
+            stageTimerDurationMs = telemetry.stageTimerDurationMs,
+            stageTimerUpdatedEpochMs = telemetry.stageTimerUpdatedEpochMs,
+            stageTimerLabel = telemetry.stageTimerLabel,
+            stageTimerShowOvertime = telemetry.stageTimerShowOvertime,
+            preflightOverall = telemetry.preflightOverall,
+            preflightIssueCount = telemetry.preflightIssueCount,
+            preflightTopIssue = telemetry.preflightTopIssue,
             slideIndex = telemetry.slideIndex,
             slideTotal = telemetry.slideTotal,
             slideTitle = telemetry.slideTitle,
@@ -2238,6 +2271,37 @@ class ConnectionManager(
             return executeLocalTimerCommand(action, durationSec)
         }
         _events.tryEmit(RemoteEvent.ToastMessage("Director controls require an active Host Bridge, Direct OBS, or Relay connection."))
+        return false
+    }
+
+    fun sendStageTimerControl(action: String, durationSec: Int = 0, deltaSec: Int = 300, source: String = "podium"): Boolean {
+        val st = _uiState.value
+        if (st.connected && st.isTallyOnly) {
+            _events.tryEmit(RemoteEvent.ToastMessage("Read-only Tally-Only role cannot control stage timer."))
+            return false
+        }
+        val bridge = bridgeClient
+        if (st.connected && bridge != null && st.usingBridge) {
+            return bridge.sendStageTimerControl(action, durationSec, deltaSec, source)
+        }
+        val mapped = when (action) {
+            "toggle", "pause", "resume" -> "timer_pause"
+            "reset", "stop" -> "timer_reset"
+            else -> "timer_start"
+        }
+        return sendTimerCommand(mapped, durationSec, source)
+    }
+
+    fun sendMarkEditPoint(label: String = "", source: String = "podium"): Boolean {
+        val st = _uiState.value
+        if (st.connected && st.isTallyOnly) {
+            _events.tryEmit(RemoteEvent.ToastMessage("Read-only Tally-Only role cannot mark edit points."))
+            return false
+        }
+        val bridge = bridgeClient
+        if (st.connected && bridge != null && st.usingBridge) {
+            return bridge.sendMarkEditPoint(label, source)
+        }
         return false
     }
 

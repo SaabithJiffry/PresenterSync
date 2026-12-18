@@ -219,6 +219,26 @@ internal fun StatusAndActionsCard(
                         fontWeight = FontWeight.Bold,
                         color = statusColor
                     )
+                    if (conn.connected) {
+                        val pfColor = when (conn.preflightOverall.lowercase()) {
+                            "fail" -> Color(0xFFDC2626)
+                            "warn" -> Color(0xFFD97706)
+                            else -> Color(0xFF10B981)
+                        }
+                        val pfText = when (conn.preflightOverall.lowercase()) {
+                            "fail" -> "Pre-Flight: ${conn.preflightIssueCount} Fail" + if (conn.preflightTopIssue.isNotBlank()) " • ${conn.preflightTopIssue}" else ""
+                            "warn" -> "Pre-Flight: ${conn.preflightIssueCount} Warn" + if (conn.preflightTopIssue.isNotBlank()) " • ${conn.preflightTopIssue}" else ""
+                            else -> "Pre-Flight: READY"
+                        }
+                        Text(
+                            text = pfText,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = pfColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Text(
                         text = statusSub,
                         style = MaterialTheme.typography.bodySmall,

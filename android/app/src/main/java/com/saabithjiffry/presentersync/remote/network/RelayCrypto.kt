@@ -50,12 +50,23 @@ data class RelayTelemetryState(
     val deadMicWarn: Boolean = false,
     val micNoSignalState: String = "ok",
     val micNoSignalSinceMs: Long = 0L,
+    val audioClippingWarn: Boolean = false,
+    val recReminderState: String = "none",
     val slideIndex: Int = 0,
     val slideTotal: Int = 0,
     val slideTitle: String = "",
     val timerState: String = "stopped",
     val timerRemainingSec: Int = 600,
     val timerPresetSec: Int = 600,
+    val stageTimerState: String = "idle",
+    val stageTimerRemainingMs: Long = 600_000L,
+    val stageTimerDurationMs: Long = 600_000L,
+    val stageTimerUpdatedEpochMs: Long = 0L,
+    val stageTimerLabel: String = "",
+    val stageTimerShowOvertime: Boolean = true,
+    val preflightOverall: String = "ready",
+    val preflightIssueCount: Int = 0,
+    val preflightTopIssue: String = "",
     val activeScene: String = "Scene",
     val scenes: List<String> = emptyList(),
     val sceneFreezeState: String = "ok",
@@ -584,7 +595,9 @@ object RelayCrypto {
                 obj.has("isStandby") || obj.has("recState") ||
                 obj.has("studioModeActive") || obj.has("streamState") ||
                 obj.has("osMicMutedDrift") || obj.has("slideIndex") || obj.has("sceneFreezeState") ||
-                obj.has("micNoSignalState") || obj.has("appVersion")
+                obj.has("micNoSignalState") || obj.has("appVersion") ||
+                obj.has("audioClippingWarn") || obj.has("recReminderState") ||
+                obj.has("stageTimerState") || obj.has("preflightSummary")
             val telemetry = if (hasTelemetry) {
                 val scenesList = mutableListOf<String>()
                 val arr: JSONArray? = obj.optJSONArray("scenes")
@@ -615,12 +628,26 @@ object RelayCrypto {
                         if (obj.optBoolean("deadMicWarn", false)) "no_signal" else "ok"
                     },
                     micNoSignalSinceMs = obj.optLong("micNoSignalSinceMs", 0L).coerceAtLeast(0L),
+                    audioClippingWarn = obj.optBoolean("audioClippingWarn", false),
+                    recReminderState = obj.optString("recReminderState", "none").ifBlank { "none" },
                     slideIndex = obj.optInt("slideIndex", 0).coerceAtLeast(0),
                     slideTotal = obj.optInt("slideTotal", 0).coerceAtLeast(0),
                     slideTitle = obj.optString("slideTitle", ""),
                     timerState = obj.optString("timerState", "stopped").ifBlank { "stopped" },
                     timerRemainingSec = obj.optInt("timerRemainingSec", 600),
                     timerPresetSec = obj.optInt("timerPresetSec", 600).coerceAtLeast(60),
+                    stageTimerState = obj.optString("stageTimerState", "").ifBlank {
+                        val rawTimerSt = obj.optString("timerState", "stopped")
+                        if (rawTimerSt == "stopped" || rawTimerSt.isBlank()) "idle" else rawTimerSt
+                    },
+                    stageTimerRemainingMs = obj.optLong("stageTimerRemainingMs", obj.optInt("timerRemainingSec", 600) * 1000L),
+                    stageTimerDurationMs = obj.optLong("stageTimerDurationMs", obj.optInt("timerPresetSec", 600).coerceAtLeast(60) * 1000L),
+                    stageTimerUpdatedEpochMs = obj.optLong("stageTimerUpdatedEpochMs", 0L).coerceAtLeast(0L),
+                    stageTimerLabel = obj.optString("stageTimerLabel", ""),
+                    stageTimerShowOvertime = obj.optBoolean("stageTimerShowOvertime", true),
+                    preflightOverall = obj.optJSONObject("preflightSummary")?.optString("overall", "ready")?.ifBlank { "ready" } ?: "ready",
+                    preflightIssueCount = obj.optJSONObject("preflightSummary")?.optInt("issueCount", 0)?.coerceAtLeast(0) ?: 0,
+                    preflightTopIssue = obj.optJSONObject("preflightSummary")?.optString("topIssue", "") ?: "",
                     activeScene = obj.optString("activeScene", "Scene").ifBlank { "Scene" },
                     scenes = scenesList,
                     sceneFreezeState = obj.optString("sceneFreezeState", "ok").ifBlank { "ok" },

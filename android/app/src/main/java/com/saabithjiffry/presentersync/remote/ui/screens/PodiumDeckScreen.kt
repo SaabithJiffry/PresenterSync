@@ -6,13 +6,17 @@ import android.content.ContextWrapper
 import android.os.SystemClock
 import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.ui.draw.clip
 import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -57,6 +61,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -120,6 +125,39 @@ internal fun buildPodiumSceneChipModels(
         )
     }
     return result
+}
+
+internal enum class StageTimerVisualTier { HIDDEN, NORMAL, AMBER, RED }
+
+internal data class StageTimerDisplayModel(
+    val visible: Boolean,
+    val formattedClock: String,
+    val headerLabel: String,
+    val tier: StageTimerVisualTier,
+    val isPaused: Boolean
+)
+
+internal fun buildStageTimerDisplayModel(conn: ConnectionUiState): StageTimerDisplayModel {
+    val rawSt = conn.stageTimerState.lowercase().ifBlank {
+        if (conn.timerState == "stopped" || conn.timerState.isBlank()) "idle" else conn.timerState.lowercase()
+    }
+    if (rawSt == "idle" || rawSt == "stopped") {
+        return StageTimerDisplayModel(false, "00:00", "STAGE TIMER", StageTimerVisualTier.HIDDEN, false)
+    }
+    val remSec = conn.timerRemainingSec
+    val isOvertime = (rawSt == "overtime" || remSec < 0)
+    val absSec = kotlin.math.abs(remSec)
+    val mm = absSec / 60
+    val ss = absSec % 60
+    val clock = if (isOvertime) String.format(java.util.Locale.US, "+%02d:%02d OT", mm, ss) else String.format(java.util.Locale.US, "%02d:%02d", mm, ss)
+    val tier = when {
+        isOvertime || remSec <= 60 -> StageTimerVisualTier.RED
+        remSec <= 300 -> StageTimerVisualTier.AMBER
+        else -> StageTimerVisualTier.NORMAL
+    }
+    val baseLbl = conn.stageTimerLabel.trim().ifEmpty { "STAGE TIMER" }
+    val hdr = if (rawSt == "paused") "$baseLbl (PAUSED)" else baseLbl
+    return StageTimerDisplayModel(true, clock, hdr, tier, rawSt == "paused")
 }
 
 internal fun resolvePodiumScenePickerSecurePolicy(hideFromScreenCapture: Boolean): SecureFlagPolicy =
@@ -196,12 +234,81 @@ fun PodiumDeckScreen(
     ) {
         PodiumTopBar(conn = conn, onExitPodium = onExitPodium)
 
+        // #2 Synced Stage Countdown Timer (visible ONLY when active/paused/overtime; hides cleanly when idle)
+        val stageTimerModel = buildStageTimerDisplayModel(conn)
+        if (stageTimerModel.visible) {
+            PodiumStageTimerBanner(
+                model = stageTimerModel,
+                canControl = canControl,
+                onTogglePause = { podiumRunWithCooldown(deckTapGate, 200L) { app.connectionManager.sendStageTimerControl("toggle", source = "podium") } },
+                onAddFiveMin = { podiumRunWithCooldown(deckTapGate, 200L) { app.connectionManager.sendStageTimerControl("add", deltaSec = 300, source = "podium") } }
+            )
+        }
+
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // #1 Compact Pre-Flight Readiness Badge (only when connected and warn/fail, or concise pill)
+            if (conn.connected && (conn.preflightOverall == "warn" || conn.preflightOverall == "fail")) {
+                val isFail = conn.preflightOverall == "fail"
+                val pfBg = if (isFail) Color(0xFF2F0D0D) else Color(0xFF2B1E08)
+                val pfBrd = if (isFail) Color(0xFFEF4444) else PodiumAmberAlert
+                val pfTxt = if (isFail) "Pre-Flight: ${conn.preflightIssueCount} Fail" else "Pre-Flight: ${conn.preflightIssueCount} Warn"
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = pfBg,
+                    border = BorderStroke(1.dp, pfBrd),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (conn.preflightTopIssue.isNotBlank()) "$pfTxt • ${conn.preflightTopIssue}" else pfTxt,
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+            // #4 Audio Clipping Alert Banner
+            if (!conn.isMuted && conn.audioClippingWarn) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFF2F0D0D),
+                    border = BorderStroke(1.5.dp, Color(0xFFEF4444)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "AUDIO CLIPPING (0 dBFS) — Lower mic gain on Host",
+                        color = Color(0xFFFECACA),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+            }
+            // #3 Recording Reminder Banner
+            if (conn.recReminderState == "paused_speaking" || conn.recReminderState == "not_recording") {
+                val isPausedRem = conn.recReminderState == "paused_speaking"
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFF2B1E08),
+                    border = BorderStroke(1.5.dp, PodiumAmberAlert),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (isPausedRem) "RECORDING PAUSED — Still paused while speaking" else "NOT RECORDING — OBS is not recording",
+                        color = Color(0xFFFDE68A),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                    )
+                }
+            }
             if (conn.sceneFreezeState == "frozen" || conn.sceneFreezeState == "disconnected" || conn.sceneFreezeState == "corrupted") {
                 PodiumFreezeAlertBanner(
                     conn = conn,
@@ -266,10 +373,27 @@ fun PodiumDeckScreen(
                     enabled = canControl,
                     modifier = Modifier.height(52.dp),
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
                     border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.65f)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF38BDF8))
                 ) {
                     Text("↺ Reset", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                }
+                OutlinedButton(
+                    onClick = {
+                        podiumRunWithCooldown(deckTapGate, 250L) {
+                            val ok = app.connectionManager.sendMarkEditPoint("Podium Mark", "podium")
+                            if (ok) Toast.makeText(context, "Marked edit point", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    enabled = canControl && conn.connected,
+                    modifier = Modifier.height(52.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    border = BorderStroke(1.dp, PodiumAmberAlert.copy(alpha = 0.7f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = PodiumAmberAlert)
+                ) {
+                    Text("⚑ Mark", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                 }
                 val pFrzAvail = conn.connected && conn.freezeFilterAvailable
                 val pFrzOn = pFrzAvail && conn.freezeFilterEnabled
@@ -351,6 +475,122 @@ fun PodiumDeckScreen(
                     }
                 }
             )
+        }
+    }
+}
+
+@Composable
+private fun PodiumStageTimerBanner(
+    model: StageTimerDisplayModel,
+    canControl: Boolean,
+    onTogglePause: () -> Unit,
+    onAddFiveMin: () -> Unit
+) {
+    val isRed = model.tier == StageTimerVisualTier.RED
+    val isAmber = model.tier == StageTimerVisualTier.AMBER
+    val pulseAlpha = if (isRed) {
+        val transition = rememberInfiniteTransition(label = "stage_timer_pulse")
+        transition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 650),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "stage_timer_border_alpha"
+        ).value
+    } else {
+        1.0f
+    }
+    val bgColor = when (model.tier) {
+        StageTimerVisualTier.RED -> Color(0xFF2F0D0D)
+        StageTimerVisualTier.AMBER -> Color(0xFF2B1E08)
+        else -> Color(0xFF0F172A)
+    }
+    val borderColor = when (model.tier) {
+        StageTimerVisualTier.RED -> Color(0xFFEF4444).copy(alpha = pulseAlpha)
+        StageTimerVisualTier.AMBER -> PodiumAmberAlert
+        else -> Color(0xFF334155)
+    }
+    val headerColor = when (model.tier) {
+        StageTimerVisualTier.RED -> Color(0xFFFCA5A5)
+        StageTimerVisualTier.AMBER -> PodiumAmberAlert
+        else -> Color(0xFF94A3B8)
+    }
+    val clockColor = when (model.tier) {
+        StageTimerVisualTier.RED -> Color(0xFFFECACA)
+        StageTimerVisualTier.AMBER -> Color(0xFFFDE68A)
+        else -> Color(0xFFF8FAFC)
+    }
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor,
+        border = BorderStroke(if (isRed || isAmber) 1.5.dp else 1.dp, borderColor)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = model.headerLabel.uppercase(),
+                    color = headerColor,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = model.formattedClock,
+                    color = clockColor,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    fontFamily = FontFamily.Monospace,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            if (canControl) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = onTogglePause,
+                        modifier = Modifier.height(36.dp),
+                        shape = RoundedCornerShape(9.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        border = BorderStroke(1.dp, borderColor.copy(alpha = 0.85f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                    ) {
+                        Text(
+                            text = if (model.isPaused) "Resume" else "Pause",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onAddFiveMin,
+                        modifier = Modifier.height(36.dp),
+                        shape = RoundedCornerShape(9.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        border = BorderStroke(1.dp, borderColor.copy(alpha = 0.85f)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White)
+                    ) {
+                        Text(
+                            text = "+5m",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
         }
     }
 }
