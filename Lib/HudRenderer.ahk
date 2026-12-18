@@ -3405,8 +3405,8 @@ BreathingAnimation(cfg, state) {
             SetTimer state.breathTimerFn, 0
         return
     }
-    primOk := IsObject(state.MicGui) && !IsHudSuppressed(cfg) && !state.isDraggingHud
-    secOk := state.HasOwnProp("SecondaryMicGui") && IsObject(state.SecondaryMicGui) && !IsSecondaryHudSuppressed(cfg) && (!state.HasOwnProp("isDraggingSecondaryHud") || !state.isDraggingSecondaryHud)
+    primOk := IsGuiValid(state.MicGui) && !IsHudSuppressed(cfg) && !state.isDraggingHud
+    secOk := state.HasOwnProp("SecondaryMicGui") && IsGuiValid(state.SecondaryMicGui) && !IsSecondaryHudSuppressed(cfg) && (!state.HasOwnProp("isDraggingSecondaryHud") || !state.isDraggingSecondaryHud)
     if (!primOk && !secOk)
         return
 
@@ -3441,17 +3441,17 @@ BreathingAnimation(cfg, state) {
 IsHudHwnd(state, hwnd) {
     if (!IsObject(state) || !hwnd)
         return false
-    return (IsObject(state.MicGui) && hwnd == state.MicGui.Hwnd)
-        || (state.HasOwnProp("SecondaryMicGui") && IsObject(state.SecondaryMicGui) && hwnd == state.SecondaryMicGui.Hwnd)
-        || (IsObject(state.ChatGui) && hwnd == state.ChatGui.Hwnd)
-        || (state.HasOwnProp("ZoomRecGui") && IsObject(state.ZoomRecGui) && hwnd == state.ZoomRecGui.Hwnd)
-        || (IsObject(state.RecGui) && hwnd == state.RecGui.Hwnd)
-        || (IsObject(state.VCamGui) && hwnd == state.VCamGui.Hwnd)
-        || (IsObject(state.StudioGui) && hwnd == state.StudioGui.Hwnd)
-        || (state.HasOwnProp("FreezeGui") && IsObject(state.FreezeGui) && hwnd == state.FreezeGui.Hwnd)
-        || (IsObject(state.SceneGui) && hwnd == state.SceneGui.Hwnd)
-        || (IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd)
-        || (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd)
+    return (IsGuiValid(state.MicGui) && hwnd == state.MicGui.Hwnd)
+        || (state.HasOwnProp("SecondaryMicGui") && IsGuiValid(state.SecondaryMicGui) && hwnd == state.SecondaryMicGui.Hwnd)
+        || (IsGuiValid(state.ChatGui) && hwnd == state.ChatGui.Hwnd)
+        || (state.HasOwnProp("ZoomRecGui") && IsGuiValid(state.ZoomRecGui) && hwnd == state.ZoomRecGui.Hwnd)
+        || (IsGuiValid(state.RecGui) && hwnd == state.RecGui.Hwnd)
+        || (IsGuiValid(state.VCamGui) && hwnd == state.VCamGui.Hwnd)
+        || (IsGuiValid(state.StudioGui) && hwnd == state.StudioGui.Hwnd)
+        || (state.HasOwnProp("FreezeGui") && IsGuiValid(state.FreezeGui) && hwnd == state.FreezeGui.Hwnd)
+        || (IsGuiValid(state.SceneGui) && hwnd == state.SceneGui.Hwnd)
+        || (IsGuiValid(state.StreamGui) && hwnd == state.StreamGui.Hwnd)
+        || (state.HasOwnProp("BitrateGui") && IsGuiValid(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd)
 }
 
 AnchorFromHwnd(state, hwnd, X, Y) {

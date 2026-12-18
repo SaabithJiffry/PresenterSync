@@ -61,16 +61,19 @@ allProps := _GetHudGuiPropNames(true)
 primProps := _GetHudGuiPropNames(false)
 hasSecInAll := false
 hasSecInPrim := false
+hasFreezeInAll := false
 for _, p in allProps {
     if (p == "SecondaryMicGui")
         hasSecInAll := true
+    if (p == "FreezeGui")
+        hasFreezeInAll := true
 }
 for _, p in primProps {
     if (p == "SecondaryMicGui")
         hasSecInPrim := true
 }
-AssertTrue(allProps.Length == 10 && hasSecInAll && primProps.Length == 9 && !hasSecInPrim,
-    "_GetHudGuiPropNames returns 10 props with secondary and 9 without (5-layer HUD)")
+AssertTrue(allProps.Length == 11 && hasSecInAll && hasFreezeInAll && primProps.Length == 10 && !hasSecInPrim,
+    "_GetHudGuiPropNames returns 11 props with secondary and 10 without (5-layer HUD + FreezeGui)")
 
 ; 4. Refactored Helper: ControlSendFast restores A_KeyDelay == -1 and A_KeyDuration == -1
 AssertTrue(ControlSendFast("", "ahk_exe notepad.exe") == false && ControlSendFast("None", "ahk_exe notepad.exe") == false,

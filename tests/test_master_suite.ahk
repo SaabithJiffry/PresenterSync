@@ -1540,8 +1540,8 @@ ccAuditLight := ShowControlCenterWindow(cfgAudit, stAudit)
 PostMessage(0x0010, 0, 0, ccAuditLight.Hwnd)
 Sleep(50)
 Theme.SetMode("System")
-Assert("Control Center registers all 46 tab Checkboxes, warns on invalid hotkey interactively, & balances Theme lock",
-    ccChkTabCount == 46 && ccUiOk && Theme.SuspendLockCount == 0)
+Assert("Control Center registers all 47 tab Checkboxes, warns on invalid hotkey interactively, & balances Theme lock",
+    ccChkTabCount == 47 && ccUiOk && Theme.SuspendLockCount == 0)
 
 ; 21.6 Scope Guard: PresenterSync_Remote remains strictly 1-tier Mic HUD (no multi-tier GUIs)
 remoteSrc := FileRead(A_ScriptDir "\..\PresenterSync_Remote.ahk")
@@ -2476,11 +2476,11 @@ Assert("EvaluateMutedVoiceAlert ignores speech when unmuted",
 stVwm.isMuted := true
 Assert("EvaluateMutedVoiceAlert ignores quiet ambient floor",
     !EvaluateMutedVoiceAlert(cfgVwm, stVwm, 0.04, 1000) && !stVwm.voiceWhileMuted)
-Assert("EvaluateMutedVoiceAlert does not trigger before sustained 1500ms",
+Assert("EvaluateMutedVoiceAlert does not trigger before sustained 1200ms",
     !EvaluateMutedVoiceAlert(cfgVwm, stVwm, 0.40, 1000)
-    && !EvaluateMutedVoiceAlert(cfgVwm, stVwm, 0.45, 2200) && !stVwm.voiceWhileMuted)
-Assert("EvaluateMutedVoiceAlert triggers after 1500ms sustained speech while muted",
-    EvaluateMutedVoiceAlert(cfgVwm, stVwm, 0.45, 2550) && stVwm.voiceWhileMuted)
+    && !EvaluateMutedVoiceAlert(cfgVwm, stVwm, 0.45, 2100) && !stVwm.voiceWhileMuted)
+Assert("EvaluateMutedVoiceAlert triggers after 1200ms sustained speech while muted",
+    EvaluateMutedVoiceAlert(cfgVwm, stVwm, 0.45, 2250) && stVwm.voiceWhileMuted)
 Assert("EvaluateMutedVoiceAlert holds alert during brief quiet gap (<1500ms)",
     !EvaluateMutedVoiceAlert(cfgVwm, stVwm, 0.01, 3000) && stVwm.voiceWhileMuted)
 Assert("EvaluateMutedVoiceAlert clears after 1500ms sustained silence",
@@ -2992,10 +2992,10 @@ stSec.obsTimerFn := ""
 InitHUD(cfgSec, stSec, true)
 Sleep(40)
 
-Assert("InitHUD creates valid SecondaryMicGui strictly 1-tier (10 total primary HUD windows) and hides when OFF",
+Assert("InitHUD creates valid SecondaryMicGui strictly 1-tier (11 total primary HUD windows) and hides when OFF",
     IsGuiValid(stSec.SecondaryMicGui)
     && stSec.SecondaryMicGui.Hwnd != stSec.MicGui.Hwnd
-    && GetHudGuiList(stSec, true).Length == 10
+    && GetHudGuiList(stSec, true).Length == 11
     && !DllCall("IsWindowVisible", "Ptr", stSec.SecondaryMicGui.Hwnd))
 
 ToggleSecondaryMicHud(cfgSec, stSec)
