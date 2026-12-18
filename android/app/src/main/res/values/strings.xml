@@ -4,6 +4,7 @@
     <string name="fgs_channel_name">PresenterSync Remote Overlay</string>
     <string name="fgs_channel_desc">Keeps the floating Mic HUD and OBS/Host WebSocket connection active over all apps.</string>
     <string name="qs_tile_label">PresenterSync Mic</string>
+    <string name="qs_hud_tile_label">PresenterSync HUD</string>
     <string name="mdm_code_desc">6-character classroom session code for automatic Host Bridge pairing</string>
     <string name="mdm_host_desc">Static IP or hostname of the classroom PresenterSync Primary Host</string>
     <string name="mdm_port_desc">TCP port of PresenterSync Host Bridge (default 4456)</string>

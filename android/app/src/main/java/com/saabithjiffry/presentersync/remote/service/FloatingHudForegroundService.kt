@@ -224,6 +224,7 @@ class FloatingHudForegroundService : LifecycleService() {
 
     override fun onCreate() {
         super.onCreate()
+        isRunning = true
         app = application as PresenterSyncRemoteApp
         ArcadeVaultManager.registerLockListener(vaultLockListener)
         hudSnakeOverlayManager = HudSnakeOverlayManager(this, app.configStore) { _ ->
@@ -317,6 +318,7 @@ class FloatingHudForegroundService : LifecycleService() {
                 if (tileKey != lastTileKey) {
                     lastTileKey = tileKey
                     QuickToggleTileService.requestRefresh(this@FloatingHudForegroundService)
+                    FloatingHudTileService.requestRefresh(this@FloatingHudForegroundService)
                 }
 
                 if (conn.timerState == "stopped") {
@@ -447,9 +449,11 @@ class FloatingHudForegroundService : LifecycleService() {
         if (::backgroundMediaClickerController.isInitialized) {
             backgroundMediaClickerController.release()
         }
+        isRunning = false
         app.connectionManager.stop()
         releaseWifiLock()
         QuickToggleTileService.requestRefresh(this)
+        FloatingHudTileService.requestRefresh(this)
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
@@ -491,9 +495,11 @@ class FloatingHudForegroundService : LifecycleService() {
         if (::backgroundMediaClickerController.isInitialized) {
             backgroundMediaClickerController.release()
         }
+        isRunning = false
         app.connectionManager.stop()
         releaseWifiLock()
         QuickToggleTileService.requestRefresh(this)
+        FloatingHudTileService.requestRefresh(this)
         super.onDestroy()
     }
 
@@ -693,6 +699,10 @@ class FloatingHudForegroundService : LifecycleService() {
     }
 
     companion object {
+        @Volatile
+        var isRunning: Boolean = false
+            private set
+
         const val NOTIFICATION_ID = 4455
         const val ACTION_START = "com.saabithjiffry.presentersync.remote.START"
         const val ACTION_STOP = "com.saabithjiffry.presentersync.remote.STOP"

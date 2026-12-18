@@ -1,11 +1,13 @@
 package com.saabithjiffry.presentersync.remote
 
+import android.service.quicksettings.Tile
 import com.saabithjiffry.presentersync.remote.network.ConnectionUiState
 import com.saabithjiffry.presentersync.remote.network.DeviceHealthSnapshot
 import com.saabithjiffry.presentersync.remote.network.DeviceHealthTelemetry
 import com.saabithjiffry.presentersync.remote.network.HostBridgeCallbacks
 import com.saabithjiffry.presentersync.remote.network.HostBridgeClient
 import com.saabithjiffry.presentersync.remote.network.RelayCrypto
+import com.saabithjiffry.presentersync.remote.service.resolveFloatingHudTileDisplay
 import okhttp3.OkHttpClient
 import org.json.JSONObject
 import com.saabithjiffry.presentersync.remote.ui.screens.StageTimerVisualTier
@@ -117,5 +119,24 @@ class V1050CompanionParityTest {
         val unknownPing = JSONObject(clientUnknown.buildPingPayloadJson())
         assertFalse(unknownPing.has("batteryPct"))
         assertFalse(unknownPing.has("networkType"))
+    }
+
+    @Test
+    fun floatingHudTileDisplayMapsServiceAndConnectionStates() {
+        val off = resolveFloatingHudTileDisplay(isServiceRunning = false, connected = true, isMuted = false)
+        assertEquals(Tile.STATE_INACTIVE, off.state)
+        assertEquals("Off", off.subtitle)
+
+        val connecting = resolveFloatingHudTileDisplay(isServiceRunning = true, connected = false, isMuted = false)
+        assertEquals(Tile.STATE_ACTIVE, connecting.state)
+        assertEquals("Connecting", connecting.subtitle)
+
+        val live = resolveFloatingHudTileDisplay(isServiceRunning = true, connected = true, isMuted = false)
+        assertEquals(Tile.STATE_ACTIVE, live.state)
+        assertEquals("Live", live.subtitle)
+
+        val muted = resolveFloatingHudTileDisplay(isServiceRunning = true, connected = true, isMuted = true)
+        assertEquals(Tile.STATE_ACTIVE, muted.state)
+        assertEquals("Muted", muted.subtitle)
     }
 }
