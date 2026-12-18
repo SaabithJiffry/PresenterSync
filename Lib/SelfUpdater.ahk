@@ -95,6 +95,166 @@ ParseGitHubReleaseTag(jsonStr) {
     return { ok: d.ok, tag: d.tag, version: d.version, url: d.url }
 }
 
+ParseGitHubReleaseListJson(jsonStr, targetAssetName := "") {
+    out := []
+    str := Trim(String(jsonStr))
+    if (str = "")
+        return out
+    if (SubStr(str, 1, 1) = "{") {
+        d := ParseGitHubReleaseDetails(str, targetAssetName)
+        if (d.ok) {
+            d.isLatestStable := true
+            d.label := "v" d.version " (Latest Stable)"
+            out.Push(d)
+        }
+        return out
+    }
+    if (SubStr(str, 1, 1) != "[")
+        return out
+
+    pos := 2
+    totalLen := StrLen(str)
+    insideStr := false
+    escaped := false
+    objStart := 0
+    braceDepth := 0
+    while (pos <= totalLen) {
+        ch := SubStr(str, pos, 1)
+        if (escaped) {
+            escaped := false
+            pos += 1
+            continue
+        }
+        if (insideStr) {
+            if (ch = "\")
+                escaped := true
+            else if (ch = '"')
+                insideStr := false
+            pos += 1
+            continue
+        }
+        if (ch = '"') {
+            insideStr := true
+        } else if (ch = "]" && braceDepth == 0) {
+            break
+        } else if (ch = "{") {
+            if (braceDepth == 0)
+                objStart := pos
+            braceDepth += 1
+        } else if (ch = "}") {
+            if (braceDepth > 0) {
+                braceDepth -= 1
+                if (braceDepth == 0 && objStart > 0) {
+                    objStr := SubStr(str, objStart, pos - objStart + 1)
+                    isDraft := !!RegExMatch(objStr, '"draft"\s*:\s*true')
+                    isPre := !!RegExMatch(objStr, '"prerelease"\s*:\s*true')
+                    if (!isDraft && !isPre) {
+                        d := ParseGitHubReleaseDetails(objStr, targetAssetName)
+                        if (d.ok) {
+                            d.isLatestStable := (out.Length == 0)
+                            d.label := (out.Length == 0) ? ("v" d.version " (Latest Stable)") : ("v" d.version)
+                            out.Push(d)
+                        }
+                    }
+                    objStart := 0
+                }
+            }
+        }
+        pos += 1
+    }
+    return out
+}
+
+ResolveStableReleaseSelection(selRel, curVer, curSha := "", targetAssetName := "", mockFixtures := "") {
+    fallbackUrl := "https://github.com/SaabithJiffry/PresenterSync/releases"
+    assetNm := (targetAssetName != "") ? targetAssetName : GetDefaultWindowsAssetName()
+    cur := RegExReplace(Trim(String(curVer)), "^[vV]")
+    if (!IsObject(selRel) || !selRel.HasOwnProp("version") || selRel.version = "") {
+        return {
+            ok: false, channel: "Stable", status: "error", current: cur, latest: "",
+            updateAvailable: false, rollbackAvailable: false, reinstallAvailable: false, isAlreadyInstalled: false,
+            url: fallbackUrl, releaseNotes: "", assetName: assetNm, assetUrl: "", assetSize: -1, sha256Url: "",
+            statusHeadline: "No Stable release metadata available", primaryActionLabel: "Open Release Page"
+        }
+    }
+    relUrl := (selRel.HasOwnProp("url") && selRel.url != "") ? selRel.url : fallbackUrl
+    relTitle := (selRel.HasOwnProp("releaseTitle") && selRel.releaseTitle != "") ? selRel.releaseTitle : ("PresenterSync v" selRel.version)
+    relNotes := selRel.HasOwnProp("releaseNotes") ? selRel.releaseNotes : ""
+    aName := (selRel.HasOwnProp("assetName") && selRel.assetName != "") ? selRel.assetName : assetNm
+    aUrl := selRel.HasOwnProp("assetUrl") ? selRel.assetUrl : ""
+    aSize := selRel.HasOwnProp("assetSize") ? selRel.assetSize : -1
+    shaUrl := selRel.HasOwnProp("sha256Url") ? selRel.sha256Url : ""
+    hasVerifiedAssets := (aUrl != "" && shaUrl != "")
+    cmp := CompareSemVer(selRel.version, cur)
+
+    if (cmp > 0) {
+        hdr := "Stable · v" selRel.version " · Available"
+        infoTxt := FormatUpdaterInfoBoxText(hdr, relTitle, relNotes)
+        return {
+            ok: true, channel: "Stable", status: "update_available", current: cur,
+            latest: selRel.version, updateAvailable: true, rollbackAvailable: false, reinstallAvailable: false, isAlreadyInstalled: false,
+            url: relUrl, releaseNotes: relNotes, fullTitle: relTitle, description: relNotes, infoBoxText: infoTxt,
+            assetName: aName, assetUrl: aUrl, assetSize: aSize, sha256Url: shaUrl,
+            statusHeadline: "Stable update available: v" selRel.version,
+            primaryActionLabel: "Download && Install Now"
+        }
+    }
+
+    if (cmp == 0 && curSha != "" && shaUrl != "") {
+        stSums := (IsObject(mockFixtures) && mockFixtures.HasOwnProp("stableSumsText"))
+            ? mockFixtures.stableSumsText
+            : _FetchHttpTextSimple(shaUrl, 12000, "PresenterSync/" cur).text
+        stableSha := ParseSha256SumsText(stSums, aName)
+        if (stableSha != "" && stableSha != curSha) {
+            hdr := "Stable · v" selRel.version " · Handoff Available"
+            infoTxt := FormatUpdaterInfoBoxText(hdr, relTitle, relNotes)
+            return {
+                ok: true, channel: "Stable", status: "stable_handoff", current: cur,
+                latest: selRel.version, updateAvailable: true, rollbackAvailable: false, reinstallAvailable: false, isAlreadyInstalled: false,
+                url: relUrl, releaseNotes: relNotes, fullTitle: relTitle, description: relNotes, infoBoxText: infoTxt,
+                assetName: aName, assetUrl: aUrl, assetSize: aSize, sha256Url: shaUrl,
+                statusHeadline: "Install Stable v" selRel.version " (replaces Nightly build)",
+                primaryActionLabel: "Install Stable v" selRel.version
+            }
+        }
+    }
+
+    if (cmp < 0) {
+        isLatestSt := (!selRel.HasOwnProp("isLatestStable") || selRel.isLatestStable)
+        hl := isLatestSt
+            ? ("Running Nightly v" cur " (ahead of Stable v" selRel.version ")")
+            : ("Selected Stable v" selRel.version " (Installed: v" cur ")")
+        hdr := isLatestSt
+            ? ("Stable · v" selRel.version " · Ahead of Stable")
+            : ("Stable · v" selRel.version " · Rollback Available")
+        infoTxt := FormatUpdaterInfoBoxText(hdr, relTitle, relNotes)
+        return {
+            ok: true, channel: "Stable", status: "ahead_of_stable", current: cur,
+            latest: selRel.version, updateAvailable: false, rollbackAvailable: hasVerifiedAssets, reinstallAvailable: false, isAlreadyInstalled: false,
+            url: relUrl,
+            releaseNotes: isLatestSt
+                ? ("You are currently running v" cur ", which is newer than the latest Stable Release (v" selRel.version ").`r`n`r`nYou can continue running this build or optionally roll back to Stable v" selRel.version ".")
+                : relNotes,
+            fullTitle: relTitle, description: relNotes, infoBoxText: infoTxt,
+            assetName: aName, assetUrl: aUrl, assetSize: aSize, sha256Url: shaUrl,
+            statusHeadline: hl,
+            primaryActionLabel: "Roll back to Stable v" selRel.version
+        }
+    }
+
+    hdr := "Stable · v" selRel.version " · Already Installed / Up to date"
+    infoTxt := FormatUpdaterInfoBoxText(hdr, relTitle, relNotes)
+    return {
+        ok: true, channel: "Stable", status: "up_to_date", current: cur,
+        latest: selRel.version, updateAvailable: false, rollbackAvailable: false,
+        reinstallAvailable: hasVerifiedAssets, isAlreadyInstalled: true,
+        url: relUrl, releaseNotes: relNotes, fullTitle: relTitle, description: relNotes, infoBoxText: infoTxt,
+        assetName: aName, assetUrl: aUrl, assetSize: aSize, sha256Url: shaUrl,
+        statusHeadline: "Up to date on Stable (v" cur ") — Already Installed",
+        primaryActionLabel: hasVerifiedAssets ? ("Reinstall Stable v" selRel.version) : "Already Installed"
+    }
+}
+
 _ExtractGitHubReleaseAssets(jsonStr) {
     out := []
     if !RegExMatch(jsonStr, '"assets"\s*:\s*\[', &mArr)
@@ -906,6 +1066,7 @@ ShowWindowsUpdateAvailableDialog(updRes, cfg := "") {
     chan := (activeRes.HasOwnProp("channel") && activeRes.channel != "") ? NormalizeUpdateChannel(activeRes.channel) : "Stable"
     isNightly := (chan = "Nightly")
     isRollback := (activeRes.HasOwnProp("rollbackAvailable") && activeRes.rollbackAvailable)
+    isReinstall := (activeRes.HasOwnProp("reinstallAvailable") && activeRes.reinstallAvailable)
     headline := (activeRes.HasOwnProp("statusHeadline") && activeRes.statusHeadline != "")
         ? activeRes.statusHeadline
         : ("Update Available: v" activeRes.latest)
@@ -927,6 +1088,23 @@ ShowWindowsUpdateAvailableDialog(updRes, cfg := "") {
     Theme.RegisterControl(dlg, btnRecheck, "Button")
 
     builds := (activeRes.HasOwnProp("nightlyBuilds") && IsObject(activeRes.nightlyBuilds)) ? activeRes.nightlyBuilds : []
+    stableRels := (activeRes.HasOwnProp("stableReleases") && IsObject(activeRes.stableReleases)) ? activeRes.stableReleases : []
+    if (!isNightly && stableRels.Length == 0 && activeRes.HasOwnProp("latest") && activeRes.latest != "") {
+        stableRels := [{
+            ok: true,
+            tag: "v" activeRes.latest,
+            version: activeRes.latest,
+            releaseTitle: (activeRes.HasOwnProp("fullTitle") && activeRes.fullTitle != "") ? activeRes.fullTitle : ("PresenterSync v" activeRes.latest),
+            url: activeRes.url,
+            releaseNotes: activeRes.HasOwnProp("releaseNotes") ? activeRes.releaseNotes : "",
+            assetName: activeRes.HasOwnProp("assetName") ? activeRes.assetName : GetDefaultWindowsAssetName(),
+            assetUrl: activeRes.HasOwnProp("assetUrl") ? activeRes.assetUrl : "",
+            assetSize: activeRes.HasOwnProp("assetSize") ? activeRes.assetSize : -1,
+            sha256Url: activeRes.HasOwnProp("sha256Url") ? activeRes.sha256Url : "",
+            isLatestStable: true,
+            label: "v" activeRes.latest " (Latest Stable)"
+        }]
+    }
     ddlBuilds := ""
     if (isNightly) {
         Theme.RegisterControl(dlg, dlg.Add("Text", "x20 y+10 w96", "Nightly Build:"), "Text")
@@ -937,15 +1115,20 @@ ShowWindowsUpdateAvailableDialog(updRes, cfg := "") {
             buildItems.Push("Nightly has caught up to Stable")
         ddlBuilds := dlg.Add("DropDownList", "x+8 yp-3 w336 Choose1" (builds.Length == 0 ? " Disabled" : ""), buildItems)
         Theme.RegisterControl(dlg, ddlBuilds, "DropDownList")
+    } else {
+        Theme.RegisterControl(dlg, dlg.Add("Text", "x20 y+10 w96", "Stable Release:"), "Text")
+        relItems := []
+        for _, sr in stableRels
+            relItems.Push(sr.HasOwnProp("label") && sr.label != "" ? sr.label : ("v" sr.version))
+        if (relItems.Length == 0)
+            relItems.Push("No releases available")
+        ddlBuilds := dlg.Add("DropDownList", "x+8 yp-3 w336 Choose1" (stableRels.Length == 0 ? " Disabled" : ""), relItems)
+        Theme.RegisterControl(dlg, ddlBuilds, "DropDownList")
     }
 
     lblNightlyWarn := dlg.Add("Text", "x20 y+8 w440" (isNightly ? "" : " Hidden"), "Warning: Nightly builds come from main commits (dist/), are not finalized stable releases, and some features may be incomplete or unstable.")
     lblNightlyWarn.SetFont("s8.5 w600 norm", Theme.UiFont)
     Theme.RegisterControl(dlg, lblNightlyWarn, "Text", "warning")
-    ddlChan.OnEvent("Change", (*) => (
-        lblNightlyWarn.Visible := (ddlChan.Value == 2),
-        IsObject(cfg) ? (cfg.UpdateChannel := (ddlChan.Value == 2 ? "Nightly" : "Stable"), cfg.Write("Settings", "UpdateChannel", cfg.UpdateChannel)) : 0
-    ))
 
     notes := (activeRes.HasOwnProp("infoBoxText") && activeRes.infoBoxText != "")
         ? activeRes.infoBoxText
@@ -953,22 +1136,25 @@ ShowWindowsUpdateAvailableDialog(updRes, cfg := "") {
     edNotes := dlg.Add("Edit", "x20 y+8 w440 h122 ReadOnly Multi VScroll", StrReplace(notes, "`n", "`r`n"))
     Theme.RegisterControl(dlg, edNotes, "Edit")
 
-    canSelfInstall := (activeRes.HasOwnProp("assetUrl") && activeRes.assetUrl != "" && A_IsCompiled && (activeRes.updateAvailable || isRollback))
+    canSelfInstall := (activeRes.HasOwnProp("assetUrl") && activeRes.assetUrl != "" && activeRes.HasOwnProp("sha256Url") && activeRes.sha256Url != "" && A_IsCompiled && (activeRes.updateAvailable || isRollback || isReinstall))
     alreadyInst := (activeRes.HasOwnProp("isAlreadyInstalled") && activeRes.isAlreadyInstalled)
     primaryLabel := (activeRes.HasOwnProp("primaryActionLabel") && activeRes.primaryActionLabel != "")
         ? activeRes.primaryActionLabel
         : (isRollback ? ("Roll back to Stable v" activeRes.latest) : "Download && Install Now")
-    btnPrimary := dlg.Add("Button", "x20 y+14 w214 h34 Default" (alreadyInst ? " Disabled" : ""), canSelfInstall ? primaryLabel : (alreadyInst ? "Already Installed" : "Open Release Page"))
+    resOk := (!activeRes.HasOwnProp("ok") || activeRes.ok)
+    primaryDisabled := (alreadyInst && !canSelfInstall) || (!resOk)
+    primaryBtnText := canSelfInstall ? primaryLabel : (alreadyInst ? "Already Installed" : (!resOk ? "Retry Check" : "Open Release Page"))
+    btnPrimary := dlg.Add("Button", "x20 y+14 w214 h34 Default" (primaryDisabled ? " Disabled" : ""), primaryBtnText)
     Theme.RegisterControl(dlg, btnPrimary, "Button", "accent")
     btnBrowser := dlg.Add("Button", "x246 yp w214 h34", "Open in Browser")
     Theme.RegisterControl(dlg, btnBrowser, "Button")
 
-    btnSkip := dlg.Add("Button", "x20 y+8 w214 h30" ((isRollback || isNightly) ? " Disabled" : ""), "Skip v" activeRes.latest)
+    btnSkip := dlg.Add("Button", "x20 y+8 w214 h30" ((isRollback || isNightly || alreadyInst || !activeRes.updateAvailable) ? " Disabled" : ""), (activeRes.latest != "" ? ("Skip v" activeRes.latest) : "Skip"))
     Theme.RegisterControl(dlg, btnSkip, "Button")
-    btnLater := dlg.Add("Button", "x246 yp w214 h30", "Later")
+    btnLater := dlg.Add("Button", "x246 yp w214 h30", "Close")
     Theme.RegisterControl(dlg, btnLater, "Button")
 
-    if (IsObject(ddlBuilds) && builds.Length > 0) {
+    if (IsObject(ddlBuilds) && isNightly && builds.Length > 0) {
         _OnNightlyBuildPicked(*) {
             idx := ddlBuilds.Value
             if (idx < 1 || idx > builds.Length)
@@ -984,11 +1170,37 @@ ShowWindowsUpdateAvailableDialog(updRes, cfg := "") {
             lblHeadline.Value := resolved.statusHeadline
             nextNotes := (resolved.HasOwnProp("infoBoxText") && resolved.infoBoxText != "") ? resolved.infoBoxText : resolved.releaseNotes
             edNotes.Value := StrReplace(nextNotes, "`n", "`r`n")
-            canNow := (resolved.assetUrl != "" && A_IsCompiled && resolved.updateAvailable)
-            btnPrimary.Enabled := !(resolved.HasOwnProp("isAlreadyInstalled") && resolved.isAlreadyInstalled)
-            btnPrimary.Text := canNow ? resolved.primaryActionLabel : ((resolved.HasOwnProp("isAlreadyInstalled") && resolved.isAlreadyInstalled) ? "Already Installed" : "Open Commit Page")
+            canNow := (resolved.assetUrl != "" && resolved.sha256Url != "" && A_IsCompiled && resolved.updateAvailable)
+            isAlr := (resolved.HasOwnProp("isAlreadyInstalled") && resolved.isAlreadyInstalled)
+            btnPrimary.Enabled := !(isAlr && !canNow)
+            btnPrimary.Text := canNow ? resolved.primaryActionLabel : (isAlr ? "Already Installed" : "Open Commit Page")
         }
         ddlBuilds.OnEvent("Change", _OnNightlyBuildPicked)
+    } else if (IsObject(ddlBuilds) && !isNightly && stableRels.Length > 0) {
+        _OnStableReleasePicked(*) {
+            idx := ddlBuilds.Value
+            if (idx < 1 || idx > stableRels.Length)
+                return
+            selSr := stableRels[idx]
+            curSha := GetCurrentBinarySha256()
+            assetNm := (activeRes.HasOwnProp("assetName") && activeRes.assetName != "") ? activeRes.assetName : GetDefaultWindowsAssetName()
+            resolved := ResolveStableReleaseSelection(selSr, activeRes.current, curSha, assetNm)
+            resolved.stableReleases := stableRels
+            activeRes := resolved
+            lblHeadline.Value := resolved.statusHeadline
+            lblSub.Value := "Installed: v" resolved.current "   |   Channel: Stable Release" . (resolved.sha256Url != "" ? "   |   SHA-256 Protected" : "")
+            nextNotes := (resolved.HasOwnProp("infoBoxText") && resolved.infoBoxText != "") ? resolved.infoBoxText : resolved.releaseNotes
+            edNotes.Value := StrReplace(nextNotes, "`n", "`r`n")
+            isRb := (resolved.HasOwnProp("rollbackAvailable") && resolved.rollbackAvailable)
+            isRi := (resolved.HasOwnProp("reinstallAvailable") && resolved.reinstallAvailable)
+            isAlr := (resolved.HasOwnProp("isAlreadyInstalled") && resolved.isAlreadyInstalled)
+            canNow := (resolved.assetUrl != "" && resolved.sha256Url != "" && A_IsCompiled && (resolved.updateAvailable || isRb || isRi))
+            btnPrimary.Enabled := !(isAlr && !canNow)
+            btnPrimary.Text := canNow ? resolved.primaryActionLabel : (isAlr ? "Already Installed" : "Open Release Page")
+            btnSkip.Enabled := (resolved.updateAvailable && !isRb && !isAlr)
+            btnSkip.Text := (resolved.latest != "" ? ("Skip v" resolved.latest) : "Skip")
+        }
+        ddlBuilds.OnEvent("Change", _OnStableReleasePicked)
     }
 
     OnRecheckClick(*) {
@@ -1003,9 +1215,17 @@ ShowWindowsUpdateAvailableDialog(updRes, cfg := "") {
         CheckForUpdates(curVer, "", false, assetNm, cfg, newChan)
     }
 
+    ddlChan.OnEvent("Change", (*) => (
+        lblNightlyWarn.Visible := (ddlChan.Value == 2),
+        IsObject(cfg) ? (cfg.UpdateChannel := (ddlChan.Value == 2 ? "Nightly" : "Stable"), cfg.Write("Settings", "UpdateChannel", cfg.UpdateChannel)) : 0,
+        (!IsSet(g_IsTestMode) || !g_IsTestMode) ? SetTimer(OnRecheckClick, -1) : 0
+    ))
+
     OnPrimaryClick(*) {
         resSnap := activeRes
-        canInstNow := (resSnap.HasOwnProp("assetUrl") && resSnap.assetUrl != "" && A_IsCompiled && (resSnap.updateAvailable || (resSnap.HasOwnProp("rollbackAvailable") && resSnap.rollbackAvailable)))
+        isRbNow := (resSnap.HasOwnProp("rollbackAvailable") && resSnap.rollbackAvailable)
+        isRiNow := (resSnap.HasOwnProp("reinstallAvailable") && resSnap.reinstallAvailable)
+        canInstNow := (resSnap.HasOwnProp("assetUrl") && resSnap.assetUrl != "" && resSnap.HasOwnProp("sha256Url") && resSnap.sha256Url != "" && A_IsCompiled && (resSnap.updateAvailable || isRbNow || isRiNow))
         CloseDlg()
         if (canInstNow) {
             StartWindowsSelfUpdateDownloadUI(resSnap)
@@ -1034,6 +1254,10 @@ ShowWindowsUpdateAvailableDialog(updRes, cfg := "") {
     dlg.OnEvent("Escape", CloseDlg)
 
     Theme.NamedWindows["UpdateAvailablePrompt"] := dlg
+    dlg._updaterControls := {
+        ddlChan: ddlChan, ddlBuilds: ddlBuilds, lblHeadline: lblHeadline, lblSub: lblSub,
+        edNotes: edNotes, btnPrimary: btnPrimary, btnRecheck: btnRecheck, btnSkip: btnSkip, btnBrowser: btnBrowser
+    }
     WindowFit.RegisterAnchor(dlg, lblHeadline, {W: 1})
     WindowFit.RegisterAnchor(dlg, lblSub, {W: 1})
     WindowFit.RegisterAnchor(dlg, btnRecheck, {R: 1})
@@ -1045,8 +1269,12 @@ ShowWindowsUpdateAvailableDialog(updRes, cfg := "") {
     WindowFit.RegisterAnchor(dlg, btnBrowser, {FX: 0.5, FW: 0.5, B: 1})
     WindowFit.RegisterAnchor(dlg, btnSkip, {FX: 0.0, FW: 0.5, B: 1})
     WindowFit.RegisterAnchor(dlg, btnLater, {FX: 0.5, FW: 0.5, B: 1})
-    WindowFit.Show(dlg, "w480 AutoSize Center")
-    btnPrimary.Focus()
+    if (IsSet(g_IsTestMode) && g_IsTestMode) {
+        WindowFit.Show(dlg, "w480 AutoSize Hide")
+    } else {
+        WindowFit.Show(dlg, "w480 AutoSize Center")
+        btnPrimary.Focus()
+    }
     return dlg
 }
 
@@ -1068,9 +1296,10 @@ CheckForUpdates(currentVer := "", mockResponseJson := "", silent := true, target
         if (stJson = "") {
             stResp := _FetchHttpTextSimple("https://api.github.com/repos/SaabithJiffry/PresenterSync/releases/latest", 12000, "PresenterSync/" cur, "application/vnd.github+json")
             if (stResp.status == 403 || stResp.status == 429) {
+                errRl := { ok: false, channel: "Nightly", status: "rate_limited", current: cur, latest: "", updateAvailable: false, url: fallbackUrl, releaseNotes: "GitHub API rate limit reached (HTTP " stResp.status "). Please wait a few minutes or open Releases in your browser.", assetName: assetNm, assetUrl: "", assetSize: -1, sha256Url: "", nightlyBuilds: [], statusHeadline: "GitHub API rate limit reached (HTTP " stResp.status ")" }
                 if (!silent)
-                    MsgBox("GitHub API rate limit reached (HTTP " stResp.status "). Please try again later.", "Nightly Update Check", "Icon! 0x40000")
-                return { ok: false, channel: "Nightly", status: "rate_limited", current: cur, latest: "", updateAvailable: false, url: fallbackUrl, releaseNotes: "", assetName: assetNm, assetUrl: "", assetSize: -1, sha256Url: "", nightlyBuilds: [], statusHeadline: "GitHub API rate limit reached (HTTP " stResp.status ")" }
+                    errRl._dialog := ShowWindowsUpdateAvailableDialog(errRl, cfg)
+                return errRl
             }
             if (stResp.ok)
                 stJson := stResp.text
@@ -1108,14 +1337,16 @@ CheckForUpdates(currentVer := "", mockResponseJson := "", silent := true, target
                 listJson := lResp.text
         }
         if (listStatus == 403 || listStatus == 429) {
+            errRl2 := { ok: false, channel: "Nightly", status: "rate_limited", current: cur, latest: "", updateAvailable: false, url: fallbackUrl, releaseNotes: "GitHub API rate limit reached (HTTP " listStatus "). You can switch to Stable or open Releases in your browser.", assetName: assetNm, assetUrl: "", assetSize: -1, sha256Url: "", nightlyBuilds: [], statusHeadline: "GitHub API rate limit reached (HTTP " listStatus ")" }
             if (!silent)
-                MsgBox("GitHub API rate limit reached (HTTP " listStatus "). Please try again later.", "Nightly Update Check", "Icon! 0x40000")
-            return { ok: false, channel: "Nightly", status: "rate_limited", current: cur, latest: "", updateAvailable: false, url: fallbackUrl, releaseNotes: "", assetName: assetNm, assetUrl: "", assetSize: -1, sha256Url: "", nightlyBuilds: [], statusHeadline: "GitHub API rate limit reached (HTTP " listStatus ")" }
+                errRl2._dialog := ShowWindowsUpdateAvailableDialog(errRl2, cfg)
+            return errRl2
         }
         if (listJson = "") {
+            errNet := { ok: false, channel: "Nightly", status: "error", current: cur, latest: "", updateAvailable: false, url: fallbackUrl, releaseNotes: "Unable to query Nightly builds from GitHub right now (offline or unreachable).`r`n`r`nReleases: " fallbackUrl, assetName: assetNm, assetUrl: "", assetSize: -1, sha256Url: "", nightlyBuilds: [], statusHeadline: "Could not query Nightly commits" }
             if (!silent)
-                MsgBox("Unable to query Nightly builds from GitHub.`n`nReleases: " fallbackUrl, "Nightly Update Check", "Icon! 0x40000")
-            return { ok: false, channel: "Nightly", status: "error", current: cur, latest: "", updateAvailable: false, url: fallbackUrl, releaseNotes: "", assetName: assetNm, assetUrl: "", assetSize: -1, sha256Url: "", nightlyBuilds: [], statusHeadline: "Could not query Nightly commits" }
+                errNet._dialog := ShowWindowsUpdateAvailableDialog(errNet, cfg)
+            return errNet
         }
 
         rawBaseOv := (IsObject(mockFixtures) && mockFixtures.HasOwnProp("rawBaseUrl")) ? mockFixtures.rawBaseUrl : ""
@@ -1160,11 +1391,15 @@ CheckForUpdates(currentVer := "", mockResponseJson := "", silent := true, target
     if (mockResponseJson != "") {
         rawJson := mockResponseJson
         httpOk := true
+    } else if (IsObject(mockFixtures) && mockFixtures.HasOwnProp("stableReleasesJson") && mockFixtures.stableReleasesJson != "") {
+        rawJson := mockFixtures.stableReleasesJson
+        httpOk := true
     } else if (IsObject(mockFixtures) && mockFixtures.HasOwnProp("stableReleaseJson") && mockFixtures.stableReleaseJson != "") {
         rawJson := mockFixtures.stableReleaseJson
         httpOk := true
     } else {
         for apiUrl in [
+            "https://api.github.com/repos/SaabithJiffry/PresenterSync/releases?per_page=15",
             "https://api.github.com/repos/SaabithJiffry/PresenterSync/releases/latest",
             "https://api.github.com/repos/SaabithJiffry/PresenterSync/tags"
         ] {
@@ -1181,16 +1416,19 @@ CheckForUpdates(currentVer := "", mockResponseJson := "", silent := true, target
     }
 
     if (lastHttpStatus == 403 || lastHttpStatus == 429) {
+        errStRl := { ok: false, channel: "Stable", status: "rate_limited", current: cur, latest: "", updateAvailable: false, rollbackAvailable: false, url: fallbackUrl, releaseNotes: "GitHub API rate limit reached (HTTP " lastHttpStatus "). Please try again later or open Releases in your browser.", assetName: assetNm, assetUrl: "", assetSize: -1, sha256Url: "", stableReleases: [], statusHeadline: "GitHub API rate limit reached (HTTP " lastHttpStatus ")" }
         if (!silent)
-            MsgBox("GitHub API rate limit reached (HTTP " lastHttpStatus "). Please try again later.`n`nReleases page: " fallbackUrl, "Update Check", "Icon! 0x40000")
-        return { ok: false, channel: "Stable", status: "rate_limited", current: cur, latest: "", updateAvailable: false, url: fallbackUrl, releaseNotes: "", assetName: assetNm, assetUrl: "", assetSize: -1, sha256Url: "", statusHeadline: "GitHub API rate limit reached (HTTP " lastHttpStatus ")" }
+            errStRl._dialog := ShowWindowsUpdateAvailableDialog(errStRl, cfg)
+        return errStRl
     }
 
-    parsed := httpOk ? ParseGitHubReleaseDetails(rawJson, assetNm) : { ok: false, tag: "", version: "", url: "", releaseNotes: "", assetName: "", assetUrl: "", assetSize: -1, sha256Url: "" }
+    stableList := httpOk ? ParseGitHubReleaseListJson(rawJson, assetNm) : []
+    parsed := (stableList.Length > 0) ? stableList[1] : (httpOk ? ParseGitHubReleaseDetails(rawJson, assetNm) : { ok: false, tag: "", version: "", url: "", releaseNotes: "", assetName: "", assetUrl: "", assetSize: -1, sha256Url: "" })
     if (!parsed.ok) {
+        errSt := { ok: false, channel: "Stable", status: "error", current: cur, latest: "", updateAvailable: false, rollbackAvailable: false, url: fallbackUrl, releaseNotes: "Unable to check GitHub for updates right now (offline or unreachable).`r`n`r`nReleases page: " fallbackUrl, assetName: assetNm, assetUrl: "", assetSize: -1, sha256Url: "", stableReleases: [], statusHeadline: "Unable to check GitHub for updates" }
         if (!silent)
-            MsgBox("Unable to check GitHub for updates right now (offline or rate-limited).`n`nReleases page: " fallbackUrl, "Update Check", "Icon! 0x40000")
-        return { ok: false, channel: "Stable", status: "error", current: cur, latest: "", updateAvailable: false, url: fallbackUrl, releaseNotes: "", assetName: "", assetUrl: "", assetSize: -1, sha256Url: "", statusHeadline: "Unable to check GitHub for updates" }
+            errSt._dialog := ShowWindowsUpdateAvailableDialog(errSt, cfg)
+        return errSt
     }
 
     if (IsObject(cfg)) {
@@ -1198,78 +1436,11 @@ CheckForUpdates(currentVer := "", mockResponseJson := "", silent := true, target
         try cfg.Write("Settings", "LastUpdateCheckEpoch", cfg.LastUpdateCheckEpoch)
     }
 
-    relUrl := (parsed.url != "") ? parsed.url : fallbackUrl
-    cmp := CompareSemVer(parsed.version, cur)
-    relTitle := (parsed.HasOwnProp("releaseTitle") && parsed.releaseTitle != "") ? parsed.releaseTitle : ("PresenterSync v" parsed.version)
-    if (cmp > 0) {
-        hdr := "Stable · v" parsed.version " · Available"
-        infoTxt := FormatUpdaterInfoBoxText(hdr, relTitle, parsed.releaseNotes)
-        resObj := {
-            ok: true, channel: "Stable", status: "update_available", current: cur,
-            latest: parsed.version, updateAvailable: true, rollbackAvailable: false,
-            url: relUrl, releaseNotes: parsed.releaseNotes, fullTitle: relTitle, description: parsed.releaseNotes, infoBoxText: infoTxt,
-            assetName: parsed.assetName,
-            assetUrl: parsed.assetUrl, assetSize: parsed.assetSize, sha256Url: parsed.sha256Url,
-            statusHeadline: "Stable update available: v" parsed.version,
-            primaryActionLabel: "Download && Install Now"
-        }
-        if (!silent)
-            ShowWindowsUpdateAvailableDialog(resObj, cfg)
-        return resObj
-    }
-
-    if (cmp == 0 && curSha != "" && parsed.sha256Url != "") {
-        stSums := (IsObject(mockFixtures) && mockFixtures.HasOwnProp("stableSumsText"))
-            ? mockFixtures.stableSumsText
-            : _FetchHttpTextSimple(parsed.sha256Url, 12000, "PresenterSync/" cur).text
-        stableSha := ParseSha256SumsText(stSums, parsed.assetName != "" ? parsed.assetName : assetNm)
-        if (stableSha != "" && stableSha != curSha) {
-            hdr := "Stable · v" parsed.version " · Handoff Available"
-            infoTxt := FormatUpdaterInfoBoxText(hdr, relTitle, parsed.releaseNotes)
-            resHandoff := {
-                ok: true, channel: "Stable", status: "stable_handoff", current: cur,
-                latest: parsed.version, updateAvailable: true, rollbackAvailable: false,
-                url: relUrl, releaseNotes: parsed.releaseNotes, fullTitle: relTitle, description: parsed.releaseNotes, infoBoxText: infoTxt,
-                assetName: parsed.assetName,
-                assetUrl: parsed.assetUrl, assetSize: parsed.assetSize, sha256Url: parsed.sha256Url,
-                statusHeadline: "Install Stable v" parsed.version " (replaces Nightly build)",
-                primaryActionLabel: "Install Stable v" parsed.version
-            }
-            if (!silent)
-                ShowWindowsUpdateAvailableDialog(resHandoff, cfg)
-            return resHandoff
-        }
-    }
-
-    if (cmp < 0) {
-        canRb := (parsed.assetUrl != "" && parsed.sha256Url != "")
-        hl := "Running Nightly v" cur " (ahead of Stable v" parsed.version ")"
-        hdr := "Stable · v" parsed.version " · Ahead of Stable"
-        infoTxt := FormatUpdaterInfoBoxText(hdr, relTitle, parsed.releaseNotes)
-        resAhead := {
-            ok: true, channel: "Stable", status: "ahead_of_stable", current: cur,
-            latest: parsed.version, updateAvailable: false, rollbackAvailable: canRb,
-            url: relUrl,
-            releaseNotes: "You are currently running v" cur ", which is newer than the latest Stable Release (v" parsed.version ").`r`n`r`nYou can continue running this build or optionally roll back to Stable v" parsed.version ".",
-            fullTitle: relTitle, description: parsed.releaseNotes, infoBoxText: infoTxt,
-            assetName: parsed.assetName, assetUrl: parsed.assetUrl, assetSize: parsed.assetSize,
-            sha256Url: parsed.sha256Url, statusHeadline: hl,
-            primaryActionLabel: "Roll back to Stable v" parsed.version
-        }
-        if (!silent)
-            ShowWindowsUpdateAvailableDialog(resAhead, cfg)
-        return resAhead
-    }
-
+    resolvedSt := ResolveStableReleaseSelection(parsed, cur, curSha, assetNm, mockFixtures)
+    resolvedSt.stableReleases := stableList
     if (!silent)
-        MsgBox("You are running the latest Stable release of PresenterSync (v" cur ").", "Up to Date", "Iconi 0x40000")
-    return {
-        ok: true, channel: "Stable", status: "up_to_date", current: cur,
-        latest: parsed.version, updateAvailable: false, rollbackAvailable: false,
-        url: relUrl, releaseNotes: parsed.releaseNotes, assetName: parsed.assetName,
-        assetUrl: parsed.assetUrl, assetSize: parsed.assetSize, sha256Url: parsed.sha256Url,
-        statusHeadline: "Up to date on Stable (v" cur ")"
-    }
+        resolvedSt._dialog := ShowWindowsUpdateAvailableDialog(resolvedSt, cfg)
+    return resolvedSt
 }
 
 StartBackgroundUpdateChecker(cfg, targetAssetName := "", intervalSeconds := 86400) {
