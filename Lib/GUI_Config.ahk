@@ -584,6 +584,8 @@ class Theme {
     static tabSubclassPtr := 0
     static staticSubclassPtr := 0
     static btnSubclassPtr := 0
+    static gbSubclassPtr := 0
+    static hdrSubclassPtr := 0
     static UiFont := "Segoe UI"
     static initialized := false
     static lastIsDark := -1
@@ -602,7 +604,7 @@ class Theme {
         }
         this.BoldFontCache.Clear()
         try OnMessage(0x001A, WM_SETTINGCHANGE_Theme, 0)
-        for _, propName in ["hkSubclassPtr", "tabSubclassPtr", "staticSubclassPtr", "btnSubclassPtr"] {
+        for _, propName in ["hkSubclassPtr", "tabSubclassPtr", "staticSubclassPtr", "btnSubclassPtr", "gbSubclassPtr", "hdrSubclassPtr"] {
             if (this.%propName%) {
                 try CallbackFree(this.%propName%)
                 this.%propName% := 0
@@ -684,6 +686,8 @@ class Theme {
         this.tabSubclassPtr := CallbackCreate(TabFluentSubclassProc)
         this.staticSubclassPtr := CallbackCreate(StaticFluentSubclassProc)
         this.btnSubclassPtr := CallbackCreate(ButtonFluentSubclassProc)
+        this.gbSubclassPtr := CallbackCreate(GroupBoxFluentSubclassProc)
+        this.hdrSubclassPtr := CallbackCreate(HeaderFluentSubclassProc)
         OnMessage(0x001A, WM_SETTINGCHANGE_Theme)
         this.initialized := true
     }
@@ -774,6 +778,7 @@ class Theme {
         if (IsSet(ProtectWindowFromCapture))
             try ProtectWindowFromCapture(guiObj.Hwnd, shouldExclude)
         try guiObj.Opt("+0x02000000") ; WS_CLIPCHILDREN prevents parent redraw from erasing themed children
+        try DllCall("uxtheme\SetWindowTheme", "Ptr", guiObj.Hwnd, "Str", isDark ? "DarkMode_Explorer" : "Explorer", "Ptr", 0)
         guiObj.BackColor := isDark ? UIConstants.DARK_BG : UIConstants.LIGHT_BG
         guiObj.SetFont("s10 w400 " (isDark ? "c" UIConstants.DARK_TEXT : "c" UIConstants.LIGHT_TEXT), this.UiFont)
         guiObj._isDark := isDark
@@ -816,13 +821,52 @@ class Theme {
             DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", isDark ? "DarkMode_Explorer" : "Explorer", "Ptr", 0)
         } else if (ctrlType = "Edit") {
             ctrl.Opt(isDark ? ("+Background" UIConstants.DARK_INPUT_BG " c" UIConstants.DARK_TEXT) : ("+Background" UIConstants.LIGHT_SURFACE " c" UIConstants.LIGHT_TEXT))
+            try {
+                edStyle := DllCall("GetWindowLong", "Ptr", ctrl.Hwnd, "Int", -16, "Int")
+                if (edStyle & 0x0800) { ; ES_READONLY: avoid light-mode sunken 3D bevel in Dark Mode
+                    if (isDark)
+                        ctrl.Opt("-E0x200 +Border")
+                    else
+                        ctrl.Opt("+E0x200 -Border")
+                }
+            }
             DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", isDark ? "DarkMode_CFD" : "Explorer", "Ptr", 0)
+            DllCall("InvalidateRect", "Ptr", ctrl.Hwnd, "Ptr", 0, "Int", 1)
         } else if (ctrlType = "ListBox" || ctrlType = "ListView") {
             ctrl.Opt(isDark ? ("+Background" UIConstants.DARK_INPUT_BG " c" UIConstants.DARK_TEXT) : ("+Background" UIConstants.LIGHT_SURFACE " c" UIConstants.LIGHT_TEXT))
             DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", isDark ? "DarkMode_Explorer" : "Explorer", "Ptr", 0)
+            if (ctrlType = "ListView") {
+                try {
+                    hHdr := SendMessage(0x101F, 0, 0, ctrl.Hwnd) ; LVM_GETHEADER
+                    if (hHdr) {
+                        DllCall("uxtheme\SetWindowTheme", "Ptr", hHdr, "Str", isDark ? "DarkMode_ItemsView" : "Explorer", "Ptr", 0)
+                        DllCall("comctl32\SetWindowSubclass", "Ptr", hHdr, "Ptr", this.hdrSubclassPtr, "Ptr", 6, "Ptr", ctrl.Hwnd)
+                        DllCall("InvalidateRect", "Ptr", hHdr, "Ptr", 0, "Int", 1)
+                    }
+                }
+            }
+        } else if (ctrlType = "GroupBox") {
+            DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", "", "Str", "")
+            DllCall("comctl32\SetWindowSubclass", "Ptr", ctrl.Hwnd, "Ptr", this.gbSubclassPtr, "Ptr", 5, "Ptr", 0)
+            DllCall("InvalidateRect", "Ptr", ctrl.Hwnd, "Ptr", 0, "Int", 1)
+        } else if (ctrlType = "Progress") {
+            DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", "", "Str", "")
+            try SendMessage(0x2001, 0, isDark ? UIConstants.DARK_INPUT_BG_BGR : UIConstants.LIGHT_BORDER_BGR, ctrl.Hwnd) ; PBM_SETBKCOLOR
+            try SendMessage(0x0409, 0, isDark ? UIConstants.DARK_ACCENT_BGR : UIConstants.LIGHT_ACCENT_BGR, ctrl.Hwnd) ; PBM_SETBARCOLOR
+            DllCall("InvalidateRect", "Ptr", ctrl.Hwnd, "Ptr", 0, "Int", 1)
         } else if (ctrlType = "DropDownList") {
             ctrl.Opt(isDark ? ("+Background" UIConstants.DARK_INPUT_BG " c" UIConstants.DARK_TEXT) : ("+Background" UIConstants.LIGHT_SURFACE " c" UIConstants.LIGHT_TEXT))
             DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", isDark ? "DarkMode_CFD" : "Explorer", "Ptr", 0)
+            try {
+                cbiSize := 40 + (3 * A_PtrSize)
+                cbi := Buffer(cbiSize, 0)
+                NumPut("UInt", cbiSize, cbi, 0)
+                if (SendMessage(0x0164, 0, cbi.Ptr, ctrl.Hwnd)) { ; CB_GETCOMBOBOXINFO
+                    hwndList := NumGet(cbi, 40 + (2 * A_PtrSize), "Ptr")
+                    if (hwndList)
+                        DllCall("uxtheme\SetWindowTheme", "Ptr", hwndList, "Str", isDark ? "DarkMode_Explorer" : "Explorer", "Ptr", 0)
+                }
+            }
         } else if (ctrlType = "Hotkey") {
             DllCall("comctl32\SetWindowSubclass", "Ptr", ctrl.Hwnd, "Ptr", this.hkSubclassPtr, "Ptr", 1, "Ptr", 0)
             DllCall("InvalidateRect", "Ptr", ctrl.Hwnd, "Ptr", 0, "Int", 1)
@@ -842,6 +886,8 @@ class Theme {
                 ctrl.Opt(isDark ? ("+Background" UIConstants.DARK_SURFACE " c" UIConstants.DARK_TEXT) : ("+Background" UIConstants.LIGHT_SURFACE " c" UIConstants.LIGHT_TEXT))
             } else if (role = "tabMuted") {
                 ctrl.Opt(isDark ? ("+Background" UIConstants.DARK_SURFACE " c" UIConstants.DARK_TEXT_MUTED) : ("+Background" UIConstants.LIGHT_SURFACE " c" UIConstants.LIGHT_TEXT_MUTED))
+            } else if (role = "warning") {
+                ctrl.Opt(isDark ? ("+Background" UIConstants.DARK_BG " cF59E0B") : ("+Background" UIConstants.LIGHT_BG " cB45309"))
             } else if (role = "muted") {
                 ctrl.Opt(isDark ? ("+Background" UIConstants.DARK_BG " c" UIConstants.DARK_TEXT_MUTED) : ("+Background" UIConstants.LIGHT_BG " c" UIConstants.LIGHT_TEXT_MUTED))
             } else {
@@ -1460,6 +1506,185 @@ StaticFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
     if (uMsg == 0x000A) ; WM_ENABLE
         DllCall("InvalidateRect", "Ptr", hwnd, "Ptr", 0, "Int", 1)
     return res
+}
+
+GroupBoxFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
+    if (uMsg == 0x0082) { ; WM_NCDESTROY
+        DllCall("comctl32\RemoveWindowSubclass", "Ptr", hwnd, "Ptr", uIdSubclass, "Ptr", dwRefData)
+        return DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
+    }
+    if (uMsg == 0x0014) ; WM_ERASEBKGND
+        return 1
+    if (uMsg == 0x000F) { ; WM_PAINT
+        ps := Buffer(72, 0)
+        hdc := DllCall("BeginPaint", "Ptr", hwnd, "Ptr", ps, "Ptr")
+        hBrBg := 0
+        pGraphics := 0
+        pPen := 0
+        pPath := 0
+        oldFont := 0
+        try {
+            if (!hdc)
+                return 0
+            rc := Buffer(16, 0)
+            DllCall("GetClientRect", "Ptr", hwnd, "Ptr", rc)
+            w := NumGet(rc, 8, "Int"), h := NumGet(rc, 12, "Int")
+            if (w <= 2 || h <= 2)
+                return 0
+            ctrl := GuiCtrlFromHwnd(hwnd)
+            parentDark := (IsObject(ctrl) && IsObject(ctrl.Gui) && ctrl.Gui.HasOwnProp("_isDark")) ? ctrl.Gui._isDark : Theme.IsDarkMode()
+            inTab := (IsObject(ctrl) && ctrl.HasOwnProp("_inTab") && ctrl._inTab)
+            bgBgr := parentDark ? (inTab ? UIConstants.DARK_SURFACE_BGR : UIConstants.DARK_BG_BGR) : (inTab ? UIConstants.LIGHT_SURFACE_BGR : UIConstants.LIGHT_BG_BGR)
+            strokeArgb := parentDark ? 0xFF3D3D3D : 0xFFD4D4D4
+            txtBgr := parentDark ? UIConstants.DARK_TEXT_MUTED_BGR : UIConstants.LIGHT_TEXT_MUTED_BGR
+
+            hBrBg := DllCall("CreateSolidBrush", "UInt", bgBgr, "Ptr")
+            if (hBrBg)
+                DllCall("FillRect", "Ptr", hdc, "Ptr", rc, "Ptr", hBrBg)
+
+            txt := IsObject(ctrl) ? StrReplace(ctrl.Text, "&&", "&") : ""
+            hFont := Theme.GetFont(hwnd, 600)
+            oldFont := hFont ? DllCall("SelectObject", "Ptr", hdc, "Ptr", hFont, "Ptr") : 0
+            sz := Buffer(8, 0)
+            txtW := 0, txtH := 16
+            if (txt != "" && DllCall("GetTextExtentPoint32W", "Ptr", hdc, "WStr", txt, "Int", StrLen(txt), "Ptr", sz)) {
+                txtW := NumGet(sz, 0, "Int")
+                txtH := Max(12, NumGet(sz, 4, "Int"))
+            }
+            topY := Round(txtH / 2.0)
+
+            DllCall("gdiplus\GdipCreateFromHDC", "Ptr", hdc, "Ptr*", &pGraphics)
+            if (pGraphics) {
+                DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", pGraphics, "Int", 4)
+                pPath := Gdip.CreateRoundedRectPath(0.5, topY + 0.5, Max(2.0, w - 1.5), Max(2.0, h - topY - 1.5), 6.0)
+                if (pPath) {
+                    DllCall("gdiplus\GdipCreatePen1", "UInt", strokeArgb, "Float", 1.0, "Int", 2, "Ptr*", &pPen)
+                    if (pPen)
+                        DllCall("gdiplus\GdipDrawPath", "Ptr", pGraphics, "Ptr", pPen, "Ptr", pPath)
+                }
+            }
+
+            if (txt != "") {
+                lblRc := Buffer(16, 0)
+                padX := 10
+                NumPut("Int", padX - 4, lblRc, 0)
+                NumPut("Int", 0, lblRc, 4)
+                NumPut("Int", Min(w - 6, padX + txtW + 4), lblRc, 8)
+                NumPut("Int", txtH + 2, lblRc, 12)
+                if (hBrBg)
+                    DllCall("FillRect", "Ptr", hdc, "Ptr", lblRc, "Ptr", hBrBg)
+                tRc := Buffer(16, 0)
+                NumPut("Int", padX, tRc, 0)
+                NumPut("Int", 0, tRc, 4)
+                NumPut("Int", Min(w - 8, padX + txtW + 2), tRc, 8)
+                NumPut("Int", txtH + 2, tRc, 12)
+                DllCall("SetBkMode", "Ptr", hdc, "Int", 1)
+                DllCall("SetTextColor", "Ptr", hdc, "UInt", txtBgr)
+                DllCall("DrawTextW", "Ptr", hdc, "WStr", txt, "Int", -1, "Ptr", tRc, "UInt", 0x0824)
+            }
+            return 0
+        } finally {
+            if (pPen)
+                DllCall("gdiplus\GdipDeletePen", "Ptr", pPen)
+            if (pPath)
+                DllCall("gdiplus\GdipDeletePath", "Ptr", pPath)
+            if (pGraphics)
+                DllCall("gdiplus\GdipDeleteGraphics", "Ptr", pGraphics)
+            if (hdc && oldFont)
+                DllCall("SelectObject", "Ptr", hdc, "Ptr", oldFont, "Ptr")
+            if (hBrBg)
+                DllCall("DeleteObject", "Ptr", hBrBg)
+            DllCall("EndPaint", "Ptr", hwnd, "Ptr", ps)
+        }
+    }
+    return DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
+}
+
+HeaderFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
+    if (uMsg == 0x0082) { ; WM_NCDESTROY
+        DllCall("comctl32\RemoveWindowSubclass", "Ptr", hwnd, "Ptr", uIdSubclass, "Ptr", dwRefData)
+        return DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
+    }
+    if (uMsg == 0x0014) ; WM_ERASEBKGND
+        return 1
+    if (uMsg == 0x000F) { ; WM_PAINT
+        ps := Buffer(72, 0)
+        hdc := DllCall("BeginPaint", "Ptr", hwnd, "Ptr", ps, "Ptr")
+        hdcMem := 0, hbm := 0, obm := 0, hBrBg := 0, hPen := 0, oldPen := 0
+        try {
+            if (!hdc)
+                return 0
+            rc := Buffer(16, 0)
+            DllCall("GetClientRect", "Ptr", hwnd, "Ptr", rc)
+            w := NumGet(rc, 8, "Int"), h := NumGet(rc, 12, "Int")
+            if (w <= 0 || h <= 0)
+                return 0
+            hdcMem := DllCall("CreateCompatibleDC", "Ptr", hdc, "Ptr")
+            hbm := DllCall("CreateCompatibleBitmap", "Ptr", hdc, "Int", w, "Int", h, "Ptr")
+            if (!hdcMem || !hbm)
+                return 0
+            obm := DllCall("SelectObject", "Ptr", hdcMem, "Ptr", hbm, "Ptr")
+
+            lvCtrl := dwRefData ? GuiCtrlFromHwnd(dwRefData) : ""
+            parentDark := (IsObject(lvCtrl) && IsObject(lvCtrl.Gui) && lvCtrl.Gui.HasOwnProp("_isDark")) ? lvCtrl.Gui._isDark : Theme.IsDarkMode()
+            bgBgr := parentDark ? UIConstants.DARK_SURFACE_BGR : UIConstants.LIGHT_BG_BGR
+            sepBgr := parentDark ? UIConstants.DARK_BORDER_BGR : UIConstants.LIGHT_BORDER_BGR
+            txtBgr := parentDark ? UIConstants.DARK_TEXT_BGR : UIConstants.LIGHT_TEXT_BGR
+
+            hBrBg := DllCall("CreateSolidBrush", "UInt", bgBgr, "Ptr")
+            if (hBrBg)
+                DllCall("FillRect", "Ptr", hdcMem, "Ptr", rc, "Ptr", hBrBg)
+            hPen := DllCall("CreatePen", "Int", 0, "Int", 1, "UInt", sepBgr, "Ptr")
+            if (hPen)
+                oldPen := DllCall("SelectObject", "Ptr", hdcMem, "Ptr", hPen, "Ptr")
+
+            cnt := SendMessage(0x1200, 0, 0, hwnd) ; HDM_GETITEMCOUNT
+            hFont := Theme.GetFont(hwnd, 600)
+            itemRc := Buffer(16, 0)
+            txtBuf := Buffer(520, 0)
+            hdiSize := (A_PtrSize == 8) ? 72 : 48
+            hdi := Buffer(hdiSize, 0)
+            Loop cnt {
+                idx := A_Index - 1
+                if (!SendMessage(0x1207, idx, itemRc.Ptr, hwnd)) ; HDM_GETITEMRECT
+                    continue
+                ix := NumGet(itemRc, 0, "Int"), iy := NumGet(itemRc, 4, "Int")
+                ir := NumGet(itemRc, 8, "Int"), ib := NumGet(itemRc, 12, "Int")
+                DllCall("RtlZeroMemory", "Ptr", hdi.Ptr, "UPtr", hdiSize)
+                NumPut("UInt", 0x0002, hdi, 0) ; HDI_TEXT
+                NumPut("Ptr", txtBuf.Ptr, hdi, 8)
+                NumPut("Int", 256, hdi, 8 + (2 * A_PtrSize))
+                lbl := SendMessage(0x120B, idx, hdi.Ptr, hwnd) ? StrGet(txtBuf.Ptr, "UTF-16") : "" ; HDM_GETITEMW
+                if (lbl != "")
+                    DrawFluentControlText(hdcMem, lbl, ix + 6, iy, Max(1, (ir - ix) - 10), Max(1, ib - iy), hFont, txtBgr, 0x0824)
+                if (hPen) {
+                    DllCall("MoveToEx", "Ptr", hdcMem, "Int", ir - 1, "Int", iy + 3, "Ptr", 0)
+                    DllCall("LineTo", "Ptr", hdcMem, "Int", ir - 1, "Int", ib - 3)
+                }
+            }
+            if (hPen) {
+                DllCall("MoveToEx", "Ptr", hdcMem, "Int", 0, "Int", h - 1, "Ptr", 0)
+                DllCall("LineTo", "Ptr", hdcMem, "Int", w, "Int", h - 1)
+            }
+            DllCall("BitBlt", "Ptr", hdc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", hdcMem, "Int", 0, "Int", 0, "UInt", 0x00CC0020)
+            return 0
+        } finally {
+            if (hdcMem && oldPen)
+                DllCall("SelectObject", "Ptr", hdcMem, "Ptr", oldPen, "Ptr")
+            if (hPen)
+                DllCall("DeleteObject", "Ptr", hPen)
+            if (hBrBg)
+                DllCall("DeleteObject", "Ptr", hBrBg)
+            if (hdcMem && obm)
+                DllCall("SelectObject", "Ptr", hdcMem, "Ptr", obm)
+            if (hbm)
+                DllCall("DeleteObject", "Ptr", hbm)
+            if (hdcMem)
+                DllCall("DeleteDC", "Ptr", hdcMem)
+            DllCall("EndPaint", "Ptr", hwnd, "Ptr", ps)
+        }
+    }
+    return DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
 }
 
 GenerateHostUuid() {

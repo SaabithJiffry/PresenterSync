@@ -59,22 +59,23 @@ class OperatorConsole {
             Theme.ApplyToWindow(g)
             Theme.NamedWindows["PresenterSync - Live Operator Console"] := g
         }
-        g.SetFont("s9", "Segoe UI")
+        uiFont := IsSet(Theme) ? Theme.UiFont : "Segoe UI"
+        g.SetFont("s9", uiFont)
         this._gui := g
         c := Map()
         this._ctrls := c
 
         ; 1. Broadcast Telemetry Strip
-        g.SetFont("s10 Bold")
+        g.SetFont("s10 Bold", uiFont)
         c["hdrStatus"] := g.AddText("xm w640", "MIC: --  |  REC: IDLE  |  STREAM: OFF  |  OBS: --")
-        g.SetFont("s9 Norm")
-        c["obsStats"] := g.AddText("xm y+4 w640 c666666", "OBS Stats: -- fps | Render -- ms | Skipped 0")
+        g.SetFont("s9 Norm", uiFont)
+        c["obsStats"] := g.AddText("xm y+4 w640", "OBS Stats: -- fps | Render -- ms | Skipped 0")
 
         ; 2. Scene & Transition Row
         gbScenes := g.AddGroupBox("xm y+10 w640 h78", "Scenes & Studio Transition")
-        g.AddText("xp+12 yp+24 w55", "Program:")
+        lblProg := g.AddText("xp+12 yp+24 w55", "Program:")
         c["progDrop"] := g.AddDropDownList("x+6 yp-3 w140")
-        g.AddText("x+8 yp+3 w52", "Preview:")
+        lblPrev := g.AddText("x+8 yp+3 w52", "Preview:")
         c["prevDrop"] := g.AddDropDownList("x+6 yp-3 w140")
         c["btnTrans"] := g.AddButton("x+10 yp-1 w92 h26", "Transition")
         c["btnResetScene"] := g.AddButton("x+6 yp w102 h26", "Reset Scene")
@@ -127,8 +128,13 @@ class OperatorConsole {
         c["btnClose"].OnEvent("Click", (*) => this.Close())
 
         if (IsSet(Theme)) {
+            for _, gb in [gbScenes, gbLive, gbNudge, gbRoster]
+                Theme.RegisterControl(g, gb, "GroupBox")
             Theme.RegisterControl(g, c["hdrStatus"], "Text")
             Theme.RegisterControl(g, c["obsStats"], "Text", "muted")
+            Theme.RegisterControl(g, lblProg, "Text")
+            Theme.RegisterControl(g, lblPrev, "Text")
+            Theme.RegisterControl(g, c["tmrLbl"], "Text")
             Theme.RegisterControl(g, c["progDrop"], "DropDownList")
             Theme.RegisterControl(g, c["prevDrop"], "DropDownList")
             Theme.RegisterControl(g, c["nudgeIn"], "Edit")

@@ -831,6 +831,7 @@ StartWindowsSelfUpdateDownloadUI(updRes, targetExePath := "") {
     Theme.RegisterControl(updGui, lblStage, "Text", "muted")
 
     prgBar := updGui.Add("Progress", "w420 h18 Range0-100", 0)
+    Theme.RegisterControl(updGui, prgBar, "Progress")
     lblBytes := updGui.Add("Text", "w420", "0.0 MB...")
     Theme.RegisterControl(updGui, lblBytes, "Text", "muted")
 
@@ -940,7 +941,7 @@ ShowWindowsUpdateAvailableDialog(updRes, cfg := "") {
 
     lblNightlyWarn := dlg.Add("Text", "x20 y+8 w440" (isNightly ? "" : " Hidden"), "Warning: Nightly builds come from main commits (dist/), are not finalized stable releases, and some features may be incomplete or unstable.")
     lblNightlyWarn.SetFont("s8.5 w600 norm", Theme.UiFont)
-    lblNightlyWarn.Opt("cF59E0B")
+    Theme.RegisterControl(dlg, lblNightlyWarn, "Text", "warning")
     ddlChan.OnEvent("Change", (*) => (
         lblNightlyWarn.Visible := (ddlChan.Value == 2),
         IsObject(cfg) ? (cfg.UpdateChannel := (ddlChan.Value == 2 ? "Nightly" : "Stable"), cfg.Write("Settings", "UpdateChannel", cfg.UpdateChannel)) : 0

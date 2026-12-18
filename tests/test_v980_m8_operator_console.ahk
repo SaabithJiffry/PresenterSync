@@ -116,6 +116,24 @@ try {
     prevFp := OperatorConsole._lastSceneFp.Get("prog", "")
     OperatorConsole._SyncSceneDrop(OperatorConsole._ctrls["progDrop"], st.sceneList, "Main", "prog")
     AssertTrue(prevFp != "" && OperatorConsole._lastSceneFp["prog"] = prevFp, "P0-3: _SyncSceneDrop caches fingerprint and skips redundant rebuilds")
+
+    ; ---- M1.1 (#1) Dark/Light Theme Integrity: zero unregistered controls, GroupBox + ListView header themed ----
+    Theme.SetMode("Dark", true)
+    AssertTrue(OperatorConsole._gui._isDark == true && StrUpper(OperatorConsole._gui.BackColor) == StrUpper(UIConstants.DARK_BG), "M1.1: OperatorConsole applies Dark Mode BackColor")
+    unregCount := 0
+    gbRegCount := 0
+    for ctrl in OperatorConsole._gui {
+        if (!ctrl.HasOwnProp("_themeType") || ctrl._themeType = "")
+            unregCount++
+        if (ctrl.Type = "GroupBox" && ctrl.HasOwnProp("_themeType") && ctrl._themeType = "GroupBox")
+            gbRegCount++
+    }
+    AssertTrue(unregCount == 0, "M1.1: Every OperatorConsole control is registered with Theme (unregistered=" unregCount ")")
+    AssertTrue(gbRegCount == 4, "M1.1: All 4 OperatorConsole GroupBoxes use fluent GroupBox theming (count=" gbRegCount ")")
+    AssertTrue(Theme.gbSubclassPtr != 0 && Theme.hdrSubclassPtr != 0, "M1.1: Theme initializes GroupBox & ListView Header subclass procs")
+    Theme.SetMode("Light", true)
+    AssertTrue(OperatorConsole._gui._isDark == false && StrUpper(OperatorConsole._gui.BackColor) == StrUpper(UIConstants.LIGHT_BG), "M1.1: OperatorConsole switches cleanly to Light Mode")
+    Theme.SetMode("System", true)
     OperatorConsole.Close()
     ExecuteHostSessionTurnover(cfg, st, true)
     AssertTrue(!hb.pairedDevices.Has("guest-1") && hb.pairedDevices.Has("pin-1"), "P0-2: SessionTurnover revokes Ephemeral Guest while keeping Pinned Room")

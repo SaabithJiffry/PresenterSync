@@ -574,7 +574,7 @@ class SessionTimeline {
         Theme.RegisterControl(tlGui, lblCount, "Text", "muted")
 
         lv := tlGui.Add("ListView", "xm y+10 w660 h300 Grid", ["Timecode", "UTC Timestamp", "Category", "Event", "Details"])
-        Theme.RegisterControl(tlGui, lv, "Edit")
+        Theme.RegisterControl(tlGui, lv, "ListView")
         lv.ModifyCol(1, 76)
         lv.ModifyCol(2, 150)
         lv.ModifyCol(3, 82)

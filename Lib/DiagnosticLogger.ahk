@@ -238,10 +238,14 @@ class DiagnosticLogger {
         vGui := Gui("+Resize +MaximizeBox +MinSize640x420", "PresenterSync - Error & Diagnostic Log")
         vGui.MarginX := 12
         vGui.MarginY := 10
+        if (IsSet(Theme)) {
+            Theme.NamedWindows[winKey] := vGui
+            Theme.ApplyToWindow(vGui)
+        }
         vGui.SetFont("s9", "Consolas")
 
         edLog := vGui.Add("Edit", "w780 h460 ReadOnly Multi -Wrap HScroll VScroll", this.GetRecentLogTail(60000))
-        vGui.SetFont("s9", "Segoe UI")
+        vGui.SetFont("s9", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
         btnRefresh := vGui.Add("Button", "x12 y+10 w95 h28", "Refresh")
         btnCopy := vGui.Add("Button", "x+8 w95 h28", "Copy Log")
         btnOpenDir := vGui.Add("Button", "x+8 w125 h28", "Open Log Folder")
@@ -249,8 +253,6 @@ class DiagnosticLogger {
         btnClose := vGui.Add("Button", "x+8 w95 h28 Default", "Close")
 
         if (IsSet(Theme)) {
-            Theme.NamedWindows[winKey] := vGui
-            Theme.ApplyToWindow(vGui)
             Theme.RegisterControl(vGui, edLog, "Edit")
             for _, b in [btnRefresh, btnCopy, btnOpenDir, btnClear, btnClose]
                 Theme.RegisterControl(vGui, b, "Button")
