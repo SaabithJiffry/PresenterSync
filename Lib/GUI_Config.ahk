@@ -3292,6 +3292,29 @@ SetTrayCheck(itemText, enabled) {
         A_TrayMenu.Uncheck(itemText)
 }
 
+GetTestAlertCatalog() {
+    return [
+        { label: "Feed Frozen",         category: "feed_health",     accent: "F59E0B", msg: "[TEST] Feed Frozen — Main Camera static frame detected" },
+        { label: "Feed Corrupted",      category: "feed_health",     accent: "EF4444", msg: "[TEST] Feed Corrupted — Capture signal glitch detected" },
+        { label: "Mic Muted (Voice)",   category: "mic_muted_voice", accent: "F59E0B", msg: "[TEST] You're on mute — mic signal detected" },
+        { label: "Dead-Air Mic",        category: "dead_air_mic",    accent: "EF4444", msg: "[TEST] No mic audio signal while unmuted" },
+        { label: "Audio Clipping",      category: "audio_clipping",  accent: "EF4444", msg: "[TEST] Audio clipping detected — lower mic gain" },
+        { label: "Recording Paused",    category: "rec_reminder",    accent: "F59E0B", msg: "[TEST] OBS Recording is still paused while speaking" },
+        { label: "Stage Nudge",         category: "stage_nudges",    accent: "38BDF8", msg: "[TEST] Stage Nudge — 2 min left, wrap up cleanly" },
+        { label: "Stage Timer Warning", category: "stage_timer",     accent: "F59E0B", msg: "[TEST] Stage Timer — 04:59 remaining" }
+    ]
+}
+
+ResolveTestAlertSpec(alertLabel) {
+    needle := StrLower(Trim(String(alertLabel)))
+    cat := GetTestAlertCatalog()
+    for _, item in cat {
+        if (StrLower(item.label) = needle)
+            return item
+    }
+    return cat[1]
+}
+
 _BundleJsonUnescape(s) {
     return IsSet(UnescapeJsonStr) ? UnescapeJsonStr(s) : s
 }

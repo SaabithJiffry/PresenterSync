@@ -490,6 +490,21 @@ _EmitWatchdogAlert(cfg, state, diagCat, diagEvt, diagDetail, timelineMsg, banner
         ShowStageNudgeBanner(bannerMsg, accentHex, durationMs, sender)
 }
 
+; Strictly isolated [TEST] alert sandbox: uses the real capture-safe, Virtual-Desktop-aware,
+; single-monitor-clamped banner pipeline (3s auto-dismiss) without mutating OBS/HUD/Timeline state.
+TriggerTestAlertSandbox(cfg, state, alertLabel := "Feed Frozen", forwardToRemotes := true) {
+    spec := ResolveTestAlertSpec(alertLabel)
+    shown := false
+    if (IsSet(ShowStageNudgeBanner) && (!IsObject(state) || !state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners)) {
+        ShowStageNudgeBanner(spec.msg, spec.accent, 3000, "Test Sandbox")
+        shown := true
+    }
+    forwarded := 0
+    if (forwardToRemotes && IsSet(HostBridgeBroadcastTestAlert))
+        try forwarded := HostBridgeBroadcastTestAlert(spec.category, spec.msg, spec.accent, 3000)
+    return { ok: true, isTest: true, shown: shown, forwarded: forwarded, category: spec.category, message: spec.msg, accent: spec.accent, durationMs: 3000 }
+}
+
 _GetHudGuiPropNames(includeSecondary := true) {
     return includeSecondary
         ? ["MicGui", "SecondaryMicGui", "ChatGui", "ZoomRecGui", "RecGui", "VCamGui", "StudioGui", "FreezeGui", "SceneGui", "StreamGui", "BitrateGui"]

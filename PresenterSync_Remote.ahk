@@ -1598,6 +1598,14 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
         } else if (ev.kind = "obs_fallback_update") {
             if ((ev.HasOwnProp("hasObsFallback") && ev.hasObsFallback) || (ev.HasOwnProp("hasDirectObsPolicy") && ev.hasDirectObsPolicy))
                 _ApplyRemoteObsFallbackCreds(cfg, ev)
+        } else if (ev.kind = "test_alert") {
+            tCat := (ev.HasOwnProp("category") && ev.category != "") ? String(ev.category) : "stage_nudges"
+            if ((!state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners) && IsRemoteAlertCategoryAllowed(cfg, tCat)) {
+                tMsg := (ev.HasOwnProp("message") && ev.message != "") ? String(ev.message) : "[TEST] Alert Preview"
+                tAcc := (ev.HasOwnProp("accentHex") && ev.accentHex != "") ? String(ev.accentHex) : "F59E0B"
+                tDur := (ev.HasOwnProp("durationMs") && IsInteger(ev.durationMs) && ev.durationMs > 0) ? Min(6000, Integer(ev.durationMs)) : 3000
+                ShowStageNudgeBanner(tMsg, tAcc, tDur, "Test Sandbox")
+            }
         } else if (ev.kind = "stage_nudge") {
             if ((!state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners) && IsRemoteAlertCategoryAllowed(cfg, "stage_nudges"))
                 ShowStageNudgeBanner(ev.message, (ev.accentHex != "" ? ev.accentHex : "F59E0B"), 4500, ev.sender)
@@ -2986,6 +2994,8 @@ IsRemoteAlertCategoryAllowed(cfg, category) {
             return !cfg.HasOwnProp("AlertAudioClipping") || cfg.AlertAudioClipping
         case "rec_reminder":
             return !cfg.HasOwnProp("AlertRecReminder") || cfg.AlertRecReminder
+        case "stage_timer":
+            return !cfg.HasOwnProp("AlertStageTimer") || cfg.AlertStageTimer
         case "feed_health":
             return !cfg.HasOwnProp("AlertFeedHealth") || cfg.AlertFeedHealth
         case "version_mismatch":
@@ -5392,6 +5402,21 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     }
     chkAlertsMaster.OnEvent("Click", UpdateAlertChecks)
     UpdateAlertChecks()
+
+    ; #6 Test Alerts & Preview HUD Sandbox (isolated 3s [TEST] banner respecting alert toggles)
+    AddThemedCtrl(dlg, "Text", "xm w360 y+8", "Test Alerts Sandbox (3s isolated preview):")
+    remTestAlerts := ["Feed Frozen", "Feed Corrupted", "Mic Muted (Voice)", "Dead-Air Mic", "Audio Clipping", "Recording Paused", "Stage Nudge", "Stage Timer Warning"]
+    ddlRemTestAlert := AddThemedCtrl(dlg, "DropDownList", "xm w210 y+3 Choose1", remTestAlerts)
+    btnRemTestAlert := AddThemedCtrl(dlg, "Button", "x+8 yp-1 w142 h26", "Send Test Alert (3s)")
+    OnRemSendTestAlert(*) {
+        spec := ResolveTestAlertSpec(ddlRemTestAlert.Text)
+        if (!IsRemoteAlertCategoryAllowed(cfg, spec.category)) {
+            ShowStageNudgeBanner("[TEST] '" spec.label "' alert is currently disabled in [Alerts]", "64748B", 2400, "Test Sandbox")
+            return
+        }
+        ShowStageNudgeBanner(spec.msg, spec.accent, 3000, "Test Sandbox")
+    }
+    btnRemTestAlert.OnEvent("Click", OnRemSendTestAlert)
 
     ; Universal Screen-Capture Exclusion Toggle (live-synced across HUDs + ALL Remote windows)
     exclCapOn := (!cfg.HasOwnProp("ExcludeFromCapture") || cfg.ExcludeFromCapture)

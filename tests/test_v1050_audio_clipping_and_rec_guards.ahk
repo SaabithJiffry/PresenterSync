@@ -149,6 +149,26 @@ dec2 := ParseRelayEnvelope(enc2, cfg.InternetPairingCode, "")
 AssertTrue(IsObject(dec2) && dec2.ok && dec2.recReminderState = "paused_speaking", "#3: Relay envelope decodes recReminderState")
 AssertTrue(InStr(webHtml, 'id="recRemBanner"') && InStr(webHtml, "m.recReminderState"), "#3: WebRemoteUI includes recording reminder banner")
 
+; --- #6 Test Alerts & Preview HUD Sandbox ---
+cat := GetTestAlertCatalog()
+AssertTrue(cat.Length == 8, "#6: Test alert catalog has all 8 required alert types")
+st.isMuted := false
+st.obsRecState := 0
+st.deadMicWarn := false
+st.audioClippingWarn := false
+st.sceneFreezeState := "ok"
+st.recReminderState := "none"
+tlBefore := SessionTimeline.Entries.Length
+resT := TriggerTestAlertSandbox(cfg, st, "Audio Clipping", false)
+AssertTrue(resT.ok && resT.isTest && resT.durationMs == 3000 && InStr(resT.message, "[TEST]") && resT.category = "audio_clipping",
+    "#6: TriggerTestAlertSandbox returns isolated 3s [TEST] spec")
+AssertTrue(!st.isMuted && st.obsRecState == 0 && !st.deadMicWarn && !st.audioClippingWarn && st.sceneFreezeState = "ok" && st.recReminderState = "none",
+    "#6: Test alert sandbox NEVER mutates live OBS/HUD alert states")
+AssertTrue(SessionTimeline.Entries.Length == tlBefore, "#6: Test alert sandbox NEVER records auto-chapters or timeline faults")
+evTest := ParseHostBridgeWsEvent('{"type":"test_alert","category":"audio_clipping","message":"[TEST] Clip","accentHex":"EF4444","durationMs":3000,"isTest":true}')
+AssertTrue(IsObject(evTest) && evTest.kind = "test_alert" && evTest.category = "audio_clipping" && evTest.isTest == true && evTest.durationMs == 3000,
+    "#6: RemoteBridgeClient parses test_alert pulse cleanly")
+
 try FileDelete(tmpIni)
 try FileDelete(tmpIni ".bak")
 FileAppend("PASS=" passed " FAIL=" failed "`n", "*")

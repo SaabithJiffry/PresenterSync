@@ -2982,6 +2982,23 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         cfg.Write("Settings", "UpdateChannel", cfg.UpdateChannel)
     ))
 
+    ; #6 Test Alerts & Preview HUD Sandbox (isolated 3s [TEST] banner, zero state mutation)
+    ccGui.SetFont("s9 w600 norm", Theme.UiFont)
+    lblTestAlerts := ccGui.Add("Text", "x32 y467 w82 h22", "Test Alerts:")
+    Theme.RegisterControl(ccGui, lblTestAlerts, "Text", "tabText")
+    ccGui.SetFont("s9 w400 norm", Theme.UiFont)
+    testAlertNames := ["Feed Frozen", "Feed Corrupted", "Mic Muted (Voice)", "Dead-Air Mic", "Audio Clipping", "Recording Paused", "Stage Nudge", "Stage Timer Warning"]
+    ddlTestAlert := ccGui.Add("DropDownList", "x118 y463 w192 Choose1", testAlertNames)
+    Theme.RegisterControl(ccGui, ddlTestAlert, "DropDownList")
+    chkTestAlertRemotes := ccGui.Add("Checkbox", "x318 y466 w162 h22 Checked", "Forward to Remotes")
+    Theme.RegisterControl(ccGui, chkTestAlertRemotes, "Checkbox", "tabText")
+    btnSendTestAlert := ccGui.Add("Button", "x486 y462 w194 h28", "Send Test Alert (3s)")
+    Theme.RegisterControl(ccGui, btnSendTestAlert, "Button", "tabButton")
+    btnSendTestAlert.OnEvent("Click", (*) => (
+        resT := TriggerTestAlertSandbox(cfg, state, ddlTestAlert.Text, !!chkTestAlertRemotes.Value),
+        lblStatus.Value := "Sent 3s [TEST] " ddlTestAlert.Text " banner" (resT.forwarded > 0 ? " (+" resT.forwarded " remote(s))" : "") "."
+    ))
+
     tabs.UseTab()
 
     ; ==========================================================================
@@ -3313,6 +3330,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     WindowFit.RegisterAnchor(ccGui, btnPreFlightCC, {R: 1})
     WindowFit.RegisterAnchor(ccGui, btnExportBundleCC, {R: 1})
     WindowFit.RegisterAnchor(ccGui, btnImportBundleCC, {R: 1})
+    WindowFit.RegisterAnchor(ccGui, btnSendTestAlert, {R: 1})
     WindowFit.RegisterAnchor(ccGui, lblUpdNightlyWarn, {W: 1})
     ; Footer anchors
     WindowFit.RegisterAnchor(ccGui, lblStatus, {W: 1, B: 1})

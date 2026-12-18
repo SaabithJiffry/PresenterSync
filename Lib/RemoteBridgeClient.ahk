@@ -1449,6 +1449,8 @@ ParseHostBridgeWsEvent(rawText) {
         message: JsonCodec.GetStr(obj, "message"),
         sender: JsonCodec.GetStr(obj, "sender"),
         accentHex: JsonCodec.GetStr(obj, "accentHex"),
+        category: JsonCodec.GetStr(obj, "category"),
+        isTest: JsonCodec.GetBool(obj, "isTest", false),
         hostUuid: JsonCodec.GetStr(obj, "hostUuid"),
         hostName: JsonCodec.GetStr(obj, "hostName"),
         role: JsonCodec.GetStr(obj, "role"),
