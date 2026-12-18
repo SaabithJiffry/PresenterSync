@@ -523,6 +523,8 @@ class HostBridgeClient(
 
     fun sendResetActiveScene(source: String = "hud"): Boolean = sendDeviceAction("reset_active_scene", source)
 
+    fun sendResetStagedScene(source: String = "hud"): Boolean = sendDeviceAction("reset_staged_scene", source)
+
     fun sendToggleFreezeFilter(mode: String = "toggle", source: String = "hud"): Boolean {
         if (!authenticated) return false
         val ws = webSocket ?: return false

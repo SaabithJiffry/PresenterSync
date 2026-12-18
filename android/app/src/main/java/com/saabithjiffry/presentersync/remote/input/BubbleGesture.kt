@@ -33,7 +33,8 @@ enum class SceneGestureAction(
     NONE("none", "None (Ignore)", "Do nothing when this gesture happens"),
     TRANSITION_SCENE("transition_scene", "Transition Scene", "Trigger OBS Studio Mode or Scene Transition"),
     OPEN_SCENE_MENU("open_scene_menu", "Open Scene Quick Menu", "Open the floating Scene-Only Switcher menu"),
-    RESET_ACTIVE_SCENE("reset_active_scene", "Reset Active Source", "Deactivate & reactivate active video/media sources");
+    RESET_ACTIVE_SCENE("reset_active_scene", "Reset Active Source", "Deactivate & reactivate active video/media sources"),
+    RESET_STAGED_SCENE("reset_staged_scene", "Reset Staged Preview Scene", "Reset Studio Mode Preview sources (skips live Program sources)");
 
     companion object {
         fun fromRaw(raw: String?): SceneGestureAction {

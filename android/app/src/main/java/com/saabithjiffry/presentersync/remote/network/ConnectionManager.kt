@@ -2139,6 +2139,27 @@ class ConnectionManager(
             relayAction = { it.sendResetActiveScene() }
         )
 
+    fun sendResetStagedScene(source: String = "hud"): Boolean {
+        if (_uiState.value.isTallyOnly) {
+            _events.tryEmit(RemoteEvent.ToastMessage("Read-only Tally-Only role cannot reset staged OBS sources."))
+            return false
+        }
+        val st = _uiState.value
+        val prevSc = st.previewScene.trim()
+        val progSc = st.activeScene.trim()
+        if (!st.studioModeActive || prevSc.isEmpty() || prevSc.equals(progSc, ignoreCase = true)) {
+            _events.tryEmit(RemoteEvent.ToastMessage("Enable Studio Mode with a different Preview scene to reset staged sources"))
+            return false
+        }
+        return sendDirectorAction(
+            bridgeAction = { it.sendResetStagedScene(source) },
+            obsAction = { obs ->
+                obs.sendResetSceneSources(prevSc, configStore.current.sceneResetDelayMs.toLong(), excludeLiveProgramScene = progSc)
+            },
+            relayAction = { it.sendResetStagedScene() }
+        )
+    }
+
     fun sendToggleFreezeFilter(mode: String = "toggle", source: String = "hud"): Boolean {
         if (_uiState.value.isTallyOnly) {
             _events.tryEmit(RemoteEvent.ToastMessage("Read-only Tally-Only role cannot toggle Freeze Filter."))

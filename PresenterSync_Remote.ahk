@@ -2627,6 +2627,33 @@ SendRemoteResetActiveScene(cfg, state) {
     return false
 }
 
+SendRemoteResetStagedScene(cfg, state) {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    if (IsRemoteReadOnlyRole(cfg, state)) {
+        ShowCaptureSafeMicroToast("Read-only Tally role cannot reset OBS sources.", 2200)
+        return false
+    }
+    studioOn := state.HasOwnProp("studioModeActive") && state.studioModeActive
+    prevSc := state.HasOwnProp("previewScene") ? Trim(String(state.previewScene)) : (state.HasOwnProp("previewSceneName") ? Trim(String(state.previewSceneName)) : "")
+    progSc := state.HasOwnProp("activeScene") ? Trim(String(state.activeScene)) : ""
+    if (!studioOn || prevSc = "" || StrLower(prevSc) = StrLower(progSc)) {
+        ShowCaptureSafeMicroToast("Enable Studio Mode with a different Preview scene to reset staged sources", 2600)
+        return false
+    }
+    if (IsRemoteUsingInternetChannel(cfg, state))
+        return _SendRemoteRelayAction(cfg, state, "reset_staged_scene", "1")
+    if (IsRemoteUsingBridgeChannel(cfg, state))
+        return TrySendWsText(state.obsWs, BuildRemoteBridgeDeckJson(cfg, "reset_staged_scene"))
+    if (IsRemoteDirectObsReady(cfg, state)) {
+        if (state.HasOwnProp("sceneResetInProgress") && state.sceneResetInProgress)
+            return false
+        return _StartRecursiveObsSceneReset(cfg, state, prevSc, true, progSc)
+    }
+    ShowCaptureSafeMicroToast("Reset Staged Scene requires an active Bridge or Direct OBS connection.", 2200)
+    return false
+}
+
 _ShouldShowRemoteSceneHud(cfg, state) {
     if (!IsObject(cfg) || !IsObject(state))
         return false
@@ -3495,6 +3522,8 @@ ExecuteRemotePillGestureAction(cfg, state, pillKey, actionName, gestureKind := "
     }
     if (act = "ResetActiveScene")
         return SendRemoteResetActiveScene(cfg, state)
+    if (act = "ResetStagedScene")
+        return SendRemoteResetStagedScene(cfg, state)
     return false
 }
 
@@ -3518,6 +3547,8 @@ WM_REMOTE_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
     if (!cfg.HasOwnProp("EnableHudClickActions") || cfg.EnableHudClickActions) {
         if (isScene) {
             scMap := ResolvePillGestureMapping(cfg, "scene", "remote")
+            startProgSc := state.HasOwnProp("activeScene") ? state.activeScene : ""
+            startPrevSc := state.HasOwnProp("previewScene") ? state.previewScene : ""
             UpdateRemoteSceneHold(p, stg := 0) {
                 curH := state.HasOwnProp("sceneHoldProgress") ? Float(state.sceneHoldProgress) : 0.0
                 curS := state.HasOwnProp("sceneHoldStage") ? state.sceneHoldStage : 0
@@ -3527,7 +3558,8 @@ WM_REMOTE_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
                     ApplyRemoteSceneAppearance(cfg, state, true)
                 }
             }
-            scRes := WaitTwoStagePillGesture(startMX, startMY, downTick, scMap, UpdateRemoteSceneHold, UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
+            scRemCancelFn := () => ((state.HasOwnProp("activeScene") && state.activeScene != startProgSc) || (state.HasOwnProp("previewScene") && state.previewScene != startPrevSc))
+            scRes := WaitTwoStagePillGesture(startMX, startMY, downTick, scMap, UpdateRemoteSceneHold, UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS, 320, 4, scRemCancelFn)
             if (scRes.verdict = "long" || scRes.verdict = "very_long") {
                 CoordMode("Mouse", prevMouseMode)
                 act := (scRes.verdict = "very_long") ? scMap.veryLong : scMap.long

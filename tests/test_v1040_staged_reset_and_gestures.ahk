@@ -1,0 +1,113 @@
+#Requires AutoHotkey v2.0
+#SingleInstance Force
+
+global g_IsTestMode := true
+OnError((err, mode) => (FileAppend("RUNTIME ERROR: " err.Message " (" err.File ":" err.Line ")`n", "*"), ExitApp(2)))
+global g_TestPass := 0
+global g_TestFail := 0
+global g_TestErrors := []
+
+#Include ..\Lib\Gdip.ahk
+#Include ..\Lib\OBS_Network.ahk
+#Include ..\Lib\GUI_Config.ahk
+#Include ..\Lib\HudRenderer.ahk
+#Include ..\Lib\HostBridge.ahk
+
+class _MockWs {
+    sent := []
+    sendText(payload) {
+        this.sent.Push(payload)
+    }
+}
+
+AssertTrue(cond, label) {
+    global g_TestPass, g_TestFail, g_TestErrors
+    if (cond) {
+        g_TestPass += 1
+    } else {
+        g_TestFail += 1
+        g_TestErrors.Push("FAIL: " label)
+    }
+}
+
+AssertEq(actual, expected, label) {
+    AssertTrue(actual == expected, label " (expected=" expected ", actual=" actual ")")
+}
+
+Gdip.Startup()
+tmpIni := A_Temp "\presentersync_test_v1040_m4_" A_TickCount ".ini"
+if FileExist(tmpIni)
+    try FileDelete(tmpIni)
+
+cfg := Config(tmpIni)
+cfg.Load()
+cfg.EnableWS := true
+state := OverlayState(cfg)
+state.hudCfg := cfg
+ws := _MockWs()
+state.obsWs := ws
+state.obsConnected := true
+
+; 1. M4.1 Guardrail 1: Studio Mode OFF -> refuses cleanly, never resets Program
+state.studioModeActive := false
+state.currentSceneName := "Live Program"
+state.previewSceneName := "Staged Preview"
+AssertEq(ExecuteHostResetStagedScene(cfg, state), false, "Refuses staged reset when Studio Mode is OFF")
+AssertEq(state.lastStagedResetFailReason, "studio_mode_off", "Fail reason is studio_mode_off")
+AssertEq(ws.sent.Length, 0, "Zero OBS requests sent when Studio Mode is OFF")
+
+; 2. M4.1 Guardrail 1b: Preview == Program -> refuses cleanly
+state.studioModeActive := true
+state.currentSceneName := "Live Program"
+state.previewSceneName := "Live Program"
+AssertEq(ExecuteHostResetStagedScene(cfg, state), false, "Refuses staged reset when Preview equals Program")
+AssertEq(state.lastStagedResetFailReason, "preview_matches_program", "Fail reason is preview_matches_program")
+AssertEq(ws.sent.Length, 0, "Zero OBS requests sent when Preview == Program")
+
+; 3. M4.1 Guardrail 2: Studio Mode ON & Preview != Program -> crawls Program first & skips shared live source
+state.studioModeActive := true
+state.currentSceneName := "Live Program"
+state.previewSceneName := "Staged Preview"
+okStart := ExecuteHostResetStagedScene(cfg, state)
+AssertEq(okStart, true, "Starts staged reset when Studio Mode ON and Preview != Program")
+AssertEq(ws.sent.Length, 1, "Initial request crawls live Program first")
+AssertTrue(InStr(ws.sent[1], "ResetProgCrawl:") > 0 && InStr(ws.sent[1], '"sceneName":"Live Program"') > 0, "First crawl targets Live Program")
+
+tok := state._sceneResetCtx.token
+progResp := '{"op":7,"d":{"requestType":"GetSceneItemList","requestId":"ResetProgCrawl:' tok ':0:Live Program","requestStatus":{"result":true},"responseData":{"sceneItems":[{"sceneItemId":10,"sceneItemEnabled":true,"sourceName":"Shared Cam","sourceType":"OBS_SOURCE_TYPE_INPUT","inputKind":"dshow_input","isGroup":false},{"sceneItemId":11,"sceneItemEnabled":false,"sourceName":"Hidden On Prog","sourceType":"OBS_SOURCE_TYPE_INPUT","inputKind":"browser_source","isGroup":false}]}}}'
+_HandleObsSceneResetMessage(cfg, state, "ResetProgCrawl:" tok ":0:Live Program", progResp)
+AssertTrue(state._sceneResetCtx.protectedLiveSources.Has("shared cam"), "Enabled live Program source 'shared cam' added to protectedLiveSources")
+AssertTrue(!state._sceneResetCtx.protectedLiveSources.Has("hidden on prog"), "Disabled Program source is NOT falsely protected")
+AssertEq(ws.sent.Length, 2, "Second request crawls Staged Preview after Program crawl finishes")
+AssertTrue(InStr(ws.sent[2], "ResetSceneCrawl:") > 0 && InStr(ws.sent[2], '"sceneName":"Staged Preview"') > 0, "Second crawl targets Staged Preview")
+
+prevResp := '{"op":7,"d":{"requestType":"GetSceneItemList","requestId":"ResetSceneCrawl:' tok ':0:Staged Preview","requestStatus":{"result":true},"responseData":{"sceneItems":[{"sceneItemId":20,"sceneItemEnabled":true,"sourceName":"Shared Cam","sourceType":"OBS_SOURCE_TYPE_INPUT","inputKind":"dshow_input","isGroup":false},{"sceneItemId":21,"sceneItemEnabled":true,"sourceName":"Staged Deck Browser","sourceType":"OBS_SOURCE_TYPE_INPUT","inputKind":"browser_source","isGroup":false}]}}}'
+_HandleObsSceneResetMessage(cfg, state, "ResetSceneCrawl:" tok ":0:Staged Preview", prevResp)
+AssertEq(ws.sent.Length, 3, "Only Staged Deck Browser was reset (Shared Cam was skipped!)")
+AssertTrue(InStr(ws.sent[3], "Staged Deck Browser") > 0 && InStr(ws.sent[3], "refreshnocache") > 0, "Reset command targeted Staged Deck Browser")
+AssertTrue(InStr(ws.sent[3], "Shared Cam") == 0, "Shared Cam on live Program was NEVER touched")
+
+; 4. RBAC & opt-in defaults
+AssertEq(HostCompanionBridge.HasPermissionForCmd("Director", "reset_staged_scene"), true, "RBAC allows reset_staged_scene for Director")
+AssertEq(HostCompanionBridge.HasPermissionForCmd("Presenter", "reset_staged_scene"), true, "RBAC allows reset_staged_scene for Presenter")
+AssertEq(HostCompanionBridge.HasPermissionForCmd("Tally-Only", "reset_staged_scene"), false, "RBAC denies reset_staged_scene for Tally-Only")
+sceneAllowed := GetAllowedPillGestureActions("scene")
+hasStaged := false
+for _, a in sceneAllowed {
+    if (a = "ResetStagedScene")
+        hasStaged := true
+}
+AssertEq(hasStaged, true, "ResetStagedScene is available in Scene pill allowed actions")
+defs := GetDefaultPillGestures("primary")
+AssertEq(defs["SceneVeryLongPressAction"], "ResetActiveScene", "Default Scene Very-Long-Press remains ResetActiveScene (ResetStagedScene is opt-in)")
+
+if FileExist(tmpIni)
+    try FileDelete(tmpIni)
+
+summary := Format("PASS={} FAIL={}", g_TestPass, g_TestFail)
+if (g_TestFail > 0) {
+    for _, err in g_TestErrors
+        summary .= "`n" err
+}
+FileAppend(summary "`n", "*")
+ExitApp(g_TestFail > 0 ? 1 : 0)

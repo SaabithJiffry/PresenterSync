@@ -3401,7 +3401,7 @@ GetAllowedPillGestureActions(pillKind) {
         return ["Off", "StartRec", "PauseResumeRec", "StopRec", "ToggleRec"]
     if (pk = "freeze")
         return ["Off", "ToggleFreezeFilter", "EnableFreezeFilter", "DisableFreezeFilter"]
-    return ["Off", "TransitionScene", "OpenSceneMenu", "ResetActiveScene"]
+    return ["Off", "TransitionScene", "OpenSceneMenu", "ResetActiveScene", "ResetStagedScene"]
 }
 
 GetPillGestureDisplayLabel(actionId) {
@@ -3417,6 +3417,7 @@ GetPillGestureDisplayLabel(actionId) {
         "TransitionScene", "Transition Scene",
         "OpenSceneMenu", "Open Scene Switcher",
         "ResetActiveScene", "Reset Active OBS Source",
+        "ResetStagedScene", "Reset Staged Preview Scene",
         "ToggleFreezeFilter", "Toggle Freeze Filter",
         "EnableFreezeFilter", "Enable Freeze Filter",
         "DisableFreezeFilter", "Disable Freeze Filter"

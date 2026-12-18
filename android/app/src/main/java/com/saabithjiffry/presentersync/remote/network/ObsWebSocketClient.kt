@@ -69,9 +69,16 @@ class ObsWebSocketClient(
     private class RecursiveSceneResetCtx(
         val token: String,
         val targetScene: String,
-        val resetDelayMs: Long = 150L
+        val resetDelayMs: Long = 150L,
+        val excludeProgramScene: String = ""
     ) {
-        var pending: Int = 1
+        var phase: String = if (excludeProgramScene.isNotEmpty()) "program_crawl" else "target_crawl"
+        var programPending: Int = if (excludeProgramScene.isNotEmpty()) 1 else 0
+        val programVisited = HashSet<String>().apply {
+            if (excludeProgramScene.isNotEmpty()) add("scn:${excludeProgramScene.lowercase()}")
+        }
+        val protectedLiveSources = HashSet<String>()
+        var pending: Int = if (excludeProgramScene.isNotEmpty()) 0 else 1
         val visited = HashSet<String>().apply { add("scn:${targetScene.lowercase()}") }
         val toggleItems = ArrayList<ReenableSceneItem>()
         val dshowCandidates = ArrayList<ReenableSceneItem>()
@@ -355,7 +362,8 @@ class ObsWebSocketClient(
                         }
                     }
                     else -> when {
-                        reqId.startsWith("ResetSceneList:") || reqId.startsWith("ResetSceneCrawl:") ||
+                        reqId.startsWith("ResetSceneList:") || reqId.startsWith("ResetProgCrawl:") ||
+                            reqId.startsWith("ResetSceneCrawl:") ||
                             reqId.startsWith("ResetCheckDshow:") || reqId.startsWith("ResetVerifyDshow:") -> {
                             handleRecursiveSceneResetResponse(reqId, resultOk, respData)
                         }
@@ -583,13 +591,18 @@ class ObsWebSocketClient(
         return sentAny
     }
 
-    fun sendResetSceneSources(sceneName: String, resetDelayMs: Long = 150L): Boolean {
+    fun sendResetSceneSources(
+        sceneName: String,
+        resetDelayMs: Long = 150L,
+        excludeLiveProgramScene: String = ""
+    ): Boolean {
         val clean = sceneName.trim()
+        val exclProg = excludeLiveProgramScene.trim()
         if (clean.isEmpty() || !resetInFlight.compareAndSet(false, true)) return false
         val tok = resetSeq.incrementAndGet().toString()
         val safeDelayMs = resetDelayMs.coerceIn(50L, 1500L)
         synchronized(resetLock) {
-            activeResetCtx = RecursiveSceneResetCtx(tok, clean, safeDelayMs)
+            activeResetCtx = RecursiveSceneResetCtx(tok, clean, safeDelayMs, exclProg)
         }
         try {
             val watchdog = resetScheduler.schedule({
@@ -602,9 +615,15 @@ class ObsWebSocketClient(
             resetInFlight.set(false)
             return false
         }
-        val ok = sendRequest("GetSceneItemList", "ResetSceneCrawl:$tok:0:$clean", JSONObject().apply {
-            put("sceneName", clean)
-        })
+        val ok = if (exclProg.isNotEmpty()) {
+            sendRequest("GetSceneItemList", "ResetProgCrawl:$tok:0:$exclProg", JSONObject().apply {
+                put("sceneName", exclProg)
+            })
+        } else {
+            sendRequest("GetSceneItemList", "ResetSceneCrawl:$tok:0:$clean", JSONObject().apply {
+                put("sceneName", clean)
+            })
+        }
         if (!ok) {
             resetWatchdogFuture.getAndSet(null)?.cancel(false)
             synchronized(resetLock) { activeResetCtx = null }
@@ -676,7 +695,43 @@ class ObsWebSocketClient(
 
         val readyCtx: RecursiveSceneResetCtx? = synchronized(resetLock) {
             val ctx = activeResetCtx ?: return@synchronized null
-            if (reqId.startsWith("ResetSceneCrawl:")) {
+            if (reqId.startsWith("ResetProgCrawl:")) {
+                val parts = reqId.removePrefix("ResetProgCrawl:").split(":", limit = 3)
+                if (parts.size >= 3 && parts[0] == ctx.token) {
+                    ctx.programPending -= 1
+                    if (resultOk && respData != null) {
+                        val depth = parts[1].toIntOrNull() ?: 0
+                        val items = respData.optJSONArray("sceneItems") ?: JSONArray()
+                        for (i in 0 until items.length()) {
+                            val obj = items.optJSONObject(i) ?: continue
+                            if (!obj.optBoolean("sceneItemEnabled", true)) continue
+                            val srcName = obj.optString("sourceName", "").trim()
+                            val srcType = obj.optString("sourceType", "").trim()
+                            val isGrp = obj.optBoolean("isGroup", false)
+                            if (srcName.isNotEmpty()) ctx.protectedLiveSources.add(srcName.lowercase())
+                            if (isGrp && srcName.isNotEmpty()) {
+                                val vk = "grp:${srcName.lowercase()}"
+                                if (depth < 6 && ctx.programVisited.add(vk)) {
+                                    ctx.programPending += 1
+                                    sendRequest("GetGroupSceneItemList", "ResetProgCrawl:${ctx.token}:${depth + 1}:$srcName", JSONObject().put("sceneName", srcName))
+                                }
+                            } else if (srcType == "OBS_SOURCE_TYPE_SCENE" && srcName.isNotEmpty()) {
+                                val vk = "scn:${srcName.lowercase()}"
+                                if (depth < 6 && ctx.programVisited.add(vk)) {
+                                    ctx.programPending += 1
+                                    sendRequest("GetSceneItemList", "ResetProgCrawl:${ctx.token}:${depth + 1}:$srcName", JSONObject().put("sceneName", srcName))
+                                }
+                            }
+                        }
+                    }
+                    if (ctx.programPending <= 0 && ctx.phase == "program_crawl") {
+                        ctx.phase = "target_crawl"
+                        ctx.pending = 1
+                        sendRequest("GetSceneItemList", "ResetSceneCrawl:${ctx.token}:0:${ctx.targetScene}", JSONObject().put("sceneName", ctx.targetScene))
+                    }
+                }
+                return@synchronized null
+            } else if (reqId.startsWith("ResetSceneCrawl:")) {
                 val parts = reqId.removePrefix("ResetSceneCrawl:").split(":", limit = 3)
                 if (parts.size >= 3 && parts[0] == ctx.token) {
                     ctx.pending -= 1
@@ -706,6 +761,7 @@ class ObsWebSocketClient(
                                 }
                             } else if (id >= 0) {
                                 if (isProtectedAudioSource(srcName, inKind, targetMicName)) continue
+                                if (srcName.isNotEmpty() && ctx.protectedLiveSources.contains(srcName.lowercase())) continue
                                 when (classifyResetKind(inKind)) {
                                     "dshow" -> if (srcName.isNotEmpty()) {
                                         ctx.pending += 1

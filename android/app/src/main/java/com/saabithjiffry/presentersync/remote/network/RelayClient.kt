@@ -364,6 +364,8 @@ class RelayClient(
 
     fun sendResetActiveScene(): Boolean = publishPacket("reset_active_scene", "1")
 
+    fun sendResetStagedScene(): Boolean = publishPacket("reset_staged_scene", "1")
+
     fun sendToggleFreezeFilter(mode: String = "toggle"): Boolean {
         val clean = when (mode.trim().lowercase()) {
             "enable" -> "enable"

@@ -795,7 +795,7 @@ class HostCompanionBridge {
             || cmd = "ppt_next" || cmd = "ppt_prev" || cmd = "slide_start"
             || cmd = "timer_start" || cmd = "timer_pause" || cmd = "timer_reset"
             || cmd = "stage_nudge" || cmd = "add_bookmark"
-            || cmd = "switch_scene" || cmd = "transition_scene" || cmd = "reset_active_scene" || cmd = "toggle_freeze_filter"
+            || cmd = "switch_scene" || cmd = "transition_scene" || cmd = "reset_active_scene" || cmd = "reset_staged_scene" || cmd = "toggle_freeze_filter"
             || cmd = "presentation_pulse" || cmd = "reconcile_fallback_state")
     }
 
@@ -2651,6 +2651,14 @@ class HostCompanionBridge {
                     ok := ExecuteHostResetActiveScene(this.cfg, this.state)
                 failCode := (!ok && IsObject(this.state) && this.state.HasOwnProp("sceneResetInProgress") && this.state.sceneResetInProgress) ? "reset_in_progress" : "obs_offline"
                 this._QueueCmdResult(c, "reset_active_scene", ok, cmdId, ok ? "" : failCode)
+            case "reset_staged_scene":
+                ok := false
+                if (IsSet(ExecuteHostResetStagedScene))
+                    ok := ExecuteHostResetStagedScene(this.cfg, this.state)
+                failCode := (!ok && IsObject(this.state) && this.state.HasOwnProp("lastStagedResetFailReason") && this.state.lastStagedResetFailReason != "")
+                    ? this.state.lastStagedResetFailReason
+                    : ((!ok && IsObject(this.state) && this.state.HasOwnProp("sceneResetInProgress") && this.state.sceneResetInProgress) ? "reset_in_progress" : "obs_offline")
+                this._QueueCmdResult(c, "reset_staged_scene", ok, cmdId, ok ? "" : failCode)
             case "toggle_freeze_filter":
                 ok := false
                 fMode := StrLower(Trim(JsonCodec.GetStr(msgObj, "mode")))

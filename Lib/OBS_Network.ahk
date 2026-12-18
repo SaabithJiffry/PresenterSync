@@ -2109,6 +2109,8 @@ HandleHostRelayMessage(cfg, state, ws, rawMsg) {
             TriggerObsSceneTransition(cfg, state, true)
     } else if (pkt.cmd = "reset_active_scene") {
         ExecuteHostResetActiveScene(cfg, state)
+    } else if (pkt.cmd = "reset_staged_scene") {
+        ExecuteHostResetStagedScene(cfg, state)
     } else if (pkt.cmd = "toggle_freeze_filter") {
         fMode := StrLower(Trim(String(pkt.data)))
         if (fMode != "enable" && fMode != "disable")
@@ -3458,7 +3460,7 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
         else if (InStr(msg, '"requestId":"ResetActiveSceneList"') || InStr(msg, '"requestId": "ResetActiveSceneList"')) {
             _HandleResetActiveSceneItemList(cfg, state, msg)
         }
-        else if (RegExMatch(msg, '"requestId"\s*:\s*"(Reset(?:SceneCrawl|CheckDshow|VerifyDshow):[^"]+)"', &mRstId)) {
+        else if (RegExMatch(msg, '"requestId"\s*:\s*"(Reset(?:ProgCrawl|SceneCrawl|CheckDshow|VerifyDshow):[^"]+)"', &mRstId)) {
             _HandleObsSceneResetMessage(cfg, state, mRstId[1], msg)
         }
         else if (RegExMatch(msg, '"requestId"\s*:\s*"(Freeze(?:Crawl|CheckDshow|CheckMedia|Shot):[^"]+)"', &mFrzId)) {
@@ -3853,7 +3855,48 @@ _HandleObsSceneResetMessage(cfg, state, reqId, rawMsg) {
     statusOk := (IsObject(dObj) && dObj.Has("requestStatus") && (dObj["requestStatus"] is Map) && dObj["requestStatus"].Has("result")) ? !!dObj["requestStatus"]["result"] : true
     rd := (IsObject(dObj) && dObj.Has("responseData") && (dObj["responseData"] is Map)) ? dObj["responseData"] : ""
 
-    if (SubStr(reqId, 1, 16) = "ResetSceneCrawl:") {
+    if (SubStr(reqId, 1, 15) = "ResetProgCrawl:") {
+        rest := SubStr(reqId, 16)
+        parts := StrSplit(rest, ":",, 3)
+        if (parts.Length < 3 || parts[1] != ctx.token)
+            return true
+        ctx.programPending -= 1
+        if (statusOk && IsObject(rd) && rd.Has("sceneItems") && (rd["sceneItems"] is Array)) {
+            depth := IsInteger(parts[2]) ? Integer(parts[2]) : 0
+            for _, item in rd["sceneItems"] {
+                if (!IsObject(item) || !(item is Map))
+                    continue
+                if (!item.Has("sceneItemEnabled") || !item["sceneItemEnabled"])
+                    continue
+                srcName := item.Has("sourceName") ? Trim(String(item["sourceName"])) : ""
+                srcType := item.Has("sourceType") ? Trim(String(item["sourceType"])) : ""
+                isGrp := (item.Has("isGroup") && !!item["isGroup"])
+                if (srcName != "")
+                    ctx.protectedLiveSources[StrLower(srcName)] := true
+                if (isGrp && srcName != "") {
+                    vKey := "grp:" StrLower(srcName)
+                    if (depth < 6 && !ctx.programVisited.Has(vKey)) {
+                        ctx.programVisited[vKey] := true
+                        ctx.programPending += 1
+                        SendObsRequest(state.obsWs, "GetGroupSceneItemList", "ResetProgCrawl:" ctx.token ":" (depth + 1) ":" srcName, '{"sceneName":"' EscapeJsonStr(srcName) '"}')
+                    }
+                } else if (srcType = "OBS_SOURCE_TYPE_SCENE" && srcName != "") {
+                    vKey := "scn:" StrLower(srcName)
+                    if (depth < 6 && !ctx.programVisited.Has(vKey)) {
+                        ctx.programVisited[vKey] := true
+                        ctx.programPending += 1
+                        SendObsRequest(state.obsWs, "GetSceneItemList", "ResetProgCrawl:" ctx.token ":" (depth + 1) ":" srcName, '{"sceneName":"' EscapeJsonStr(srcName) '"}')
+                    }
+                }
+            }
+        }
+        if (ctx.programPending <= 0 && ctx.phase = "program_crawl") {
+            ctx.phase := "target_crawl"
+            ctx.pending := 1
+            SendObsRequest(state.obsWs, "GetSceneItemList", "ResetSceneCrawl:" ctx.token ":0:" ctx.targetScene, '{"sceneName":"' EscapeJsonStr(ctx.targetScene) '"}')
+        }
+        return true
+    } else if (SubStr(reqId, 1, 16) = "ResetSceneCrawl:") {
         rest := SubStr(reqId, 17)
         parts := StrSplit(rest, ":",, 3)
         if (parts.Length < 3 || parts[1] != ctx.token)
@@ -3888,6 +3931,8 @@ _HandleObsSceneResetMessage(cfg, state, reqId, rawMsg) {
                     }
                 } else if (itemId > 0) {
                     if (IsProtectedObsAudioSource(cfg, srcName, inKind))
+                        continue
+                    if (ctx.HasOwnProp("protectedLiveSources") && (ctx.protectedLiveSources is Map) && srcName != "" && ctx.protectedLiveSources.Has(StrLower(srcName)))
                         continue
                     resetKind := ClassifyObsSourceResetKind(inKind)
                     if (resetKind = "dshow" && srcName != "") {
@@ -3934,7 +3979,7 @@ _HandleObsSceneResetMessage(cfg, state, reqId, rawMsg) {
     return true
 }
 
-_StartRecursiveObsSceneReset(cfg, state, targetScene, isRemote := false) {
+_StartRecursiveObsSceneReset(cfg, state, targetScene, isRemote := false, excludeLiveProgramScene := "") {
     if (!IsObject(cfg) || !IsObject(state))
         return false
     if (state.HasOwnProp("sceneResetInProgress") && state.sceneResetInProgress)
@@ -3944,12 +3989,18 @@ _StartRecursiveObsSceneReset(cfg, state, targetScene, isRemote := false) {
         return false
     if (!isRemote && (!cfg.HasOwnProp("EnableWS") || !cfg.EnableWS))
         return false
+    exclProg := Trim(String(excludeLiveProgramScene))
     token := String(A_TickCount)
     ctx := {
         token: token,
         targetScene: sc,
         isRemote: isRemote,
-        pending: 1,
+        phase: (exclProg != "") ? "program_crawl" : "target_crawl",
+        excludeProgramScene: exclProg,
+        programPending: (exclProg != "") ? 1 : 0,
+        programVisited: (exclProg != "") ? Map("scn:" StrLower(exclProg), true) : Map(),
+        protectedLiveSources: Map(),
+        pending: (exclProg != "") ? 0 : 1,
         visited: Map("scn:" StrLower(sc), true),
         toggleItems: [],
         dshowCandidates: [],
@@ -3963,7 +4014,9 @@ _StartRecursiveObsSceneReset(cfg, state, targetScene, isRemote := false) {
     state.pendingSceneResetTarget := sc
     state._sceneResetCtx := ctx
     _ScheduleSceneResetWatchdog(state, sc)
-    ok := SendObsRequest(state.obsWs, "GetSceneItemList", "ResetSceneCrawl:" token ":0:" sc, '{"sceneName":"' EscapeJsonStr(sc) '"}')
+    ok := (exclProg != "")
+        ? SendObsRequest(state.obsWs, "GetSceneItemList", "ResetProgCrawl:" token ":0:" exclProg, '{"sceneName":"' EscapeJsonStr(exclProg) '"}')
+        : SendObsRequest(state.obsWs, "GetSceneItemList", "ResetSceneCrawl:" token ":0:" sc, '{"sceneName":"' EscapeJsonStr(sc) '"}')
     if (!ok) {
         _ClearSceneResetWatchdog(state)
         state.sceneResetInProgress := false
@@ -4041,6 +4094,29 @@ ExecuteHostResetActiveScene(cfg, state) {
     }
     targetScene := state.HasOwnProp("currentSceneName") ? Trim(String(state.currentSceneName)) : ""
     return _StartRecursiveObsSceneReset(cfg, state, targetScene, false)
+}
+
+; #5 Staged Scene Reset (Studio Mode Preview Only):
+; Guardrails: (1) refuses cleanly if Studio Mode is OFF or Preview == Program (NEVER resets live Program),
+;             (2) crawls live Program first and skips any shared source currently enabled on-air.
+ExecuteHostResetStagedScene(cfg, state) {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    if (state.HasOwnProp("sceneResetInProgress") && state.sceneResetInProgress) {
+        state.lastStagedResetFailReason := "reset_in_progress"
+        return false
+    }
+    studioOn := state.HasOwnProp("studioModeActive") && state.studioModeActive
+    prevSc := state.HasOwnProp("previewSceneName") ? Trim(String(state.previewSceneName)) : ""
+    progSc := state.HasOwnProp("currentSceneName") ? Trim(String(state.currentSceneName)) : ""
+    if (!studioOn || prevSc = "" || StrLower(prevSc) = StrLower(progSc)) {
+        state.lastStagedResetFailReason := !studioOn ? "studio_mode_off" : ((prevSc = "") ? "no_preview_scene" : "preview_matches_program")
+        if ((!IsSet(g_IsTestMode) || !g_IsTestMode) && IsSet(ShowCaptureSafeMicroToast))
+            try ShowCaptureSafeMicroToast("Enable Studio Mode with a different Preview scene to reset staged sources", 2600)
+        return false
+    }
+    state.lastStagedResetFailReason := ""
+    return _StartRecursiveObsSceneReset(cfg, state, prevSc, false, progSc)
 }
 
 ; ==============================================================================

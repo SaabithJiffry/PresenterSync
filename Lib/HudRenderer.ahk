@@ -4190,6 +4190,11 @@ ExecutePrimaryPillGestureAction(cfg, state, pillKey, actionName, gestureKind := 
             return ExecuteHostResetActiveScene(cfg, state)
         return false
     }
+    if (act = "ResetStagedScene") {
+        if (IsSet(ExecuteHostResetStagedScene))
+            return ExecuteHostResetStagedScene(cfg, state)
+        return false
+    }
     if (act = "ToggleFreezeFilter" || act = "EnableFreezeFilter" || act = "DisableFreezeFilter") {
         if (IsSet(ExecuteHostToggleFreezeFilter)) {
             mode := (act = "EnableFreezeFilter") ? "enable" : ((act = "DisableFreezeFilter") ? "disable" : "toggle")

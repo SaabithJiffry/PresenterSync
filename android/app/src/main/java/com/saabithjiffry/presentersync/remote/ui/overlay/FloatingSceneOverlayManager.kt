@@ -806,6 +806,12 @@ internal fun createScenePillGestureRecognizer(
                         Toast.makeText(context, "Resetting active scene sources...", Toast.LENGTH_SHORT).show()
                     }
                 }
+                SceneGestureAction.RESET_STAGED_SCENE -> {
+                    runCatching { view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+                    if (connectionManager.sendResetStagedScene("scene_hud")) {
+                        Toast.makeText(context, "Resetting staged Preview scene sources...", Toast.LENGTH_SHORT).show()
+                    }
+                }
             }
         }
     },
