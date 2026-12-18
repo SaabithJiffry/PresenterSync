@@ -1911,6 +1911,10 @@ class Config {
     AudioClippingThreshold := 0.98
     AudioClippingDurationMs := 2000
     AudioClippingCooldownMs := 30000
+    EnableRecPausedReminder := true
+    RecPausedReminderSec := 20
+    EnableNotRecordingReminder := false
+    NotRecordingReminderSec := 60
     FreezeMonitorEnabled := true
     FreezeMonitorMode := "Auto"
     FreezeCameraThresholdSec := 6
@@ -2250,6 +2254,10 @@ class Config {
         this.AudioClippingThreshold := Max(0.80, Min(1.00, this.ReadFloat("Settings", "AudioClippingThreshold", 0.98)))
         this.AudioClippingDurationMs := Max(500, Min(10000, this.ReadInt("Settings", "AudioClippingDurationMs", 2000)))
         this.AudioClippingCooldownMs := Max(5000, Min(120000, this.ReadInt("Settings", "AudioClippingCooldownMs", 30000)))
+        this.EnableRecPausedReminder := this.ReadBool("Settings", "EnableRecPausedReminder", true)
+        this.RecPausedReminderSec := Max(5, Min(300, this.ReadInt("Settings", "RecPausedReminderSec", 20)))
+        this.EnableNotRecordingReminder := this.ReadBool("Settings", "EnableNotRecordingReminder", false)
+        this.NotRecordingReminderSec := Max(15, Min(600, this.ReadInt("Settings", "NotRecordingReminderSec", 60)))
         this.ShowVoiceMeter := this.ReadBool("Settings", "ShowVoiceMeter", true)
         this.ShowRecTimer := this.ReadBool("Settings", "ShowRecTimer", true)
         this.ShowStreamHud := this.ReadBool("Settings", "ShowStreamHud", false)
@@ -2548,6 +2556,10 @@ class Config {
             { sec: "Settings", key: "AudioClippingThreshold", prop: "AudioClippingThreshold", kind: "float" },
             { sec: "Settings", key: "AudioClippingDurationMs", prop: "AudioClippingDurationMs", kind: "int" },
             { sec: "Settings", key: "AudioClippingCooldownMs", prop: "AudioClippingCooldownMs", kind: "int" },
+            { sec: "Settings", key: "EnableRecPausedReminder", prop: "EnableRecPausedReminder", kind: "bool" },
+            { sec: "Settings", key: "RecPausedReminderSec", prop: "RecPausedReminderSec", kind: "int" },
+            { sec: "Settings", key: "EnableNotRecordingReminder", prop: "EnableNotRecordingReminder", kind: "bool" },
+            { sec: "Settings", key: "NotRecordingReminderSec", prop: "NotRecordingReminderSec", kind: "int" },
             { sec: "Settings", key: "ShowVoiceMeter", prop: "ShowVoiceMeter", kind: "bool" },
             { sec: "Settings", key: "ShowRecTimer", prop: "ShowRecTimer", kind: "bool" },
             { sec: "Settings", key: "ShowStreamHud", prop: "ShowStreamHud", kind: "bool" },

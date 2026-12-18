@@ -95,6 +95,60 @@ webHtml := BuildWebRemoteHtml("10.4.1", 4456)
 AssertTrue(InStr(webHtml, 'id="clipBanner"') && InStr(webHtml, 'id="clipBadge"') && InStr(webHtml, "m.audioClippingWarn"),
     "#4: WebRemoteUI includes Audio Clipping banner and badge")
 
+; --- #3 Forgot to Record / Still Paused Safety Reminders ---
+; 8. Defaults: Paused-Too-Long ON (20s), Not-Recording OFF (60s)
+AssertTrue(cfg.EnableRecPausedReminder == true && cfg.RecPausedReminderSec == 20, "#3: Paused-Too-Long defaults ON at 20s")
+AssertTrue(cfg.EnableNotRecordingReminder == false && cfg.NotRecordingReminderSec == 60, "#3: Not-Recording defaults OFF at 60s")
+
+; 9. Paused-Too-Long triggers after >= 20s sustained speech on non-BRB scene and clears immediately on resume
+st.obsConnected := true
+st.obsRecState := 2 ; paused
+st.isMuted := false
+st.isStandby := false
+st.currentSceneName := "Main Camera"
+AssertTrue(EvaluateRecordingSafetyReminders(cfg, st, 0.25, 100000) = "none", "#3: Initial speech while paused does not trigger prematurely")
+AssertTrue(EvaluateRecordingSafetyReminders(cfg, st, 0.25, 115000) = "none", "#3: 15s speech (< 20s) does not trigger paused reminder")
+AssertTrue(EvaluateRecordingSafetyReminders(cfg, st, 0.25, 120500) = "paused_speaking" && st.recReminderState = "paused_speaking",
+    "#3: >=20s sustained speech while OBS recording paused triggers paused_speaking")
+
+; 10. Resuming OBS recording clears paused_speaking immediately
+st.obsRecState := 1
+AssertTrue(EvaluateRecordingSafetyReminders(cfg, st, 0.25, 121000) = "none" && st.recReminderState = "none",
+    "#3: Resuming recording clears paused_speaking immediately")
+
+; 11. BRB scene suppresses paused reminder cleanly
+st.obsRecState := 2
+st.isStandby := true
+EvaluateRecordingSafetyReminders(cfg, st, 0.25, 130000)
+AssertTrue(EvaluateRecordingSafetyReminders(cfg, st, 0.25, 160000) = "none", "#3: BRB standby suppresses paused reminder")
+st.isStandby := false
+
+; 12. Not-Recording guard stays silent when default OFF
+st.obsRecState := 0
+EvaluateRecordingSafetyReminders(cfg, st, 0.25, 200000)
+AssertTrue(EvaluateRecordingSafetyReminders(cfg, st, 0.25, 270000) = "none", "#3: Opt-in Not-Recording guard stays silent when OFF")
+
+; 13. Opt-in Not-Recording guard triggers after 60s and honors once-per-session ignore
+cfg.EnableNotRecordingReminder := true
+EvaluateRecordingSafetyReminders(cfg, st, 0.25, 300000)
+AssertTrue(EvaluateRecordingSafetyReminders(cfg, st, 0.25, 350000) = "none", "#3: 50s (< 60s) does not trigger not_recording")
+AssertTrue(EvaluateRecordingSafetyReminders(cfg, st, 0.25, 361000) = "not_recording" && st.recReminderState = "not_recording",
+    "#3: >=60s sustained speech triggers not_recording when opted in")
+st._notRecIgnoredSession := true
+AssertTrue(EvaluateRecordingSafetyReminders(cfg, st, 0.25, 430000) = "none", "#3: Ignore for Session suppresses further not_recording reminders")
+
+; 14. Protocol v2 HostBridge, RemoteBridgeClient, WAN Relay & WebRemoteUI propagation for recReminderState
+st.recReminderState := "paused_speaking"
+hbJson2 := hb._BuildMuteStateJson()
+AssertTrue(InStr(hbJson2, '"recReminderState":"paused_speaking"'), "#3: HostBridge serializes recReminderState")
+ev2 := ParseHostBridgeWsEvent(hbJson2)
+AssertTrue(IsObject(ev2) && ev2.recReminderState = "paused_speaking", "#3: RemoteBridgeClient parses recReminderState")
+relJson2 := FormatRelayStatePayload(cfg, st, "state", 2, 1700000010, "s2")
+enc2 := EncryptRelayPayload(relJson2, cfg.InternetPairingCode, "")
+dec2 := ParseRelayEnvelope(enc2, cfg.InternetPairingCode, "")
+AssertTrue(IsObject(dec2) && dec2.ok && dec2.recReminderState = "paused_speaking", "#3: Relay envelope decodes recReminderState")
+AssertTrue(InStr(webHtml, 'id="recRemBanner"') && InStr(webHtml, "m.recReminderState"), "#3: WebRemoteUI includes recording reminder banner")
+
 try FileDelete(tmpIni)
 try FileDelete(tmpIni ".bak")
 FileAppend("PASS=" passed " FAIL=" failed "`n", "*")

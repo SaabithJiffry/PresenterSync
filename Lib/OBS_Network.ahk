@@ -1320,6 +1320,7 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
     deadMic := (IsObject(state) && state.HasOwnProp("deadMicWarn") && state.deadMicWarn) ? true : false
     micNoSigSt := (IsObject(state) && state.HasOwnProp("micNoSignalState") && state.micNoSignalState != "") ? String(state.micNoSignalState) : (deadMic ? "no_signal" : "ok")
     clipWarn := (IsObject(state) && state.HasOwnProp("audioClippingWarn") && state.audioClippingWarn) ? true : false
+    recRemSt := (IsObject(state) && state.HasOwnProp("recReminderState") && state.recReminderState != "") ? String(state.recReminderState) : "none"
     micNoSigSince := (IsObject(state) && state.HasOwnProp("micNoSignalSinceMs") && IsInteger(state.micNoSignalSinceMs)) ? Max(0, Integer(state.micNoSignalSinceMs)) : 0
     sIdx := (IsObject(state) && state.HasOwnProp("slideIndex") && IsInteger(state.slideIndex)) ? Max(0, Integer(state.slideIndex)) : 0
     sTot := (IsObject(state) && state.HasOwnProp("slideTotal") && IsInteger(state.slideTotal)) ? Max(0, Integer(state.slideTotal)) : 0
@@ -1378,6 +1379,7 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
             . ',"micNoSignalState":"' EscapeJsonStr(micNoSigSt) '"'
             . ',"micNoSignalSinceMs":' micNoSigSince
             . ',"audioClippingWarn":' (clipWarn ? "true" : "false")
+            . ',"recReminderState":"' EscapeJsonStr(recRemSt) '"'
             . ',"slideIndex":' sIdx
             . ',"slideTotal":' sTot
             . ',"slideTitle":"' EscapeJsonStr(titleStr) '"'
@@ -1666,7 +1668,7 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             }
         }
 
-        hasTelemetry := (InStr(plain, '"recSeconds"') || InStr(plain, '"streamDropWarn"') || InStr(plain, '"voiceWhileMuted"') || InStr(plain, '"scenes"') || InStr(plain, '"activeScene"') || InStr(plain, '"osMicMutedDrift"') || InStr(plain, '"slideIndex"') || InStr(plain, '"unreadChatCount"') || InStr(plain, '"recSourceTag"') || InStr(plain, '"sceneFreezeState"') || InStr(plain, '"micNoSignalState"') || InStr(plain, '"audioClippingWarn"') || InStr(plain, '"studioModeActive"') || InStr(plain, '"streamState"'))
+        hasTelemetry := (InStr(plain, '"recSeconds"') || InStr(plain, '"streamDropWarn"') || InStr(plain, '"voiceWhileMuted"') || InStr(plain, '"scenes"') || InStr(plain, '"activeScene"') || InStr(plain, '"osMicMutedDrift"') || InStr(plain, '"slideIndex"') || InStr(plain, '"unreadChatCount"') || InStr(plain, '"recSourceTag"') || InStr(plain, '"sceneFreezeState"') || InStr(plain, '"micNoSignalState"') || InStr(plain, '"audioClippingWarn"') || InStr(plain, '"recReminderState"') || InStr(plain, '"studioModeActive"') || InStr(plain, '"streamState"'))
         hasMutedField := (InStr(plain, '"isMuted"') != 0)
         hasObsFb := (InStr(plain, '"obsFallback"') != 0)
         obsFbJson := hasObsFb ? _RelayExtractJsonObject(plain, "obsFallback") : ""
@@ -1724,6 +1726,7 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             deadMicWarn: _RelayJsonExtractBool(plain, "deadMicWarn", false),
             micNoSignalState: ((_mnss := _RelayJsonExtractStr(plain, "micNoSignalState")) != "" ? _mnss : (_RelayJsonExtractBool(plain, "deadMicWarn", false) ? "no_signal" : "ok")),
             audioClippingWarn: _RelayJsonExtractBool(plain, "audioClippingWarn", false),
+            recReminderState: ((_rrs := _RelayJsonExtractStr(plain, "recReminderState")) != "" ? _rrs : "none"),
             micNoSignalSinceMs: Max(0, _RelayJsonExtractInt(plain, "micNoSignalSinceMs", 0)),
             slideIndex: Max(0, _RelayJsonExtractInt(plain, "slideIndex", 0)),
             slideTotal: Max(0, _RelayJsonExtractInt(plain, "slideTotal", 0)),

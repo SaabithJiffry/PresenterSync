@@ -2061,7 +2061,7 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
         }
         prevDeadMic := cfg.HasOwnProp("EnableDeadMicWatchdog") ? !!cfg.EnableDeadMicWatchdog : true
         prevClip := cfg.HasOwnProp("EnableAudioClippingAlert") ? !!cfg.EnableAudioClippingAlert : true
-        for cProp in ["EnableCoreAudioFallback", "EnableOsMuteDriftWatchdog", "EnableForgottenRecordWatchdog", "EnableDeadMicWatchdog", "EnableAudioClippingAlert", "AutoRecordOnStreamDrop", "EnableLowDiskWatchdog", "AutoMuteOnLock", "AutoMuteOnMeetingEnd", "AutoMuteOnFirstObsConnect"] {
+        for cProp in ["EnableCoreAudioFallback", "EnableOsMuteDriftWatchdog", "EnableForgottenRecordWatchdog", "EnableDeadMicWatchdog", "EnableAudioClippingAlert", "EnableRecPausedReminder", "EnableNotRecordingReminder", "AutoRecordOnStreamDrop", "EnableLowDiskWatchdog", "AutoMuteOnLock", "AutoMuteOnMeetingEnd", "AutoMuteOnFirstObsConnect"] {
             if vals.HasOwnProp(cProp) {
                 cfg.%cProp% := !!vals.%cProp%
                 cfg.WriteBool("Settings", cProp, cfg.%cProp%)
@@ -2600,10 +2600,14 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
 
     chkAutoRecDrop := ccGui.Add("Checkbox", "x32 y338 w310 h24" (cfg.AutoRecordOnStreamDrop ? " Checked" : ""), "Auto-Start Local Backup Recording on Stream Drop")
     chkLowDisk := ccGui.Add("Checkbox", "x360 y338 w320 h24" (cfg.EnableLowDiskWatchdog ? " Checked" : ""), "Warn on Low Disk Space While Recording")
-    chkConfirmStopRec := ccGui.Add("Checkbox", "x32 y366 w420 h24" (cfg.ConfirmBeforeStopRecording ? " Checked" : ""), "Require 2nd-Tap Confirm (3s) Before Stopping Recording")
+    chkConfirmStopRec := ccGui.Add("Checkbox", "x32 y366 w236 h24" (cfg.ConfirmBeforeStopRecording ? " Checked" : ""), "2nd-Tap Confirm Stop Rec (3s)")
+    chkRecPausedRem := ccGui.Add("Checkbox", "x272 y366 w202 h24" ((!cfg.HasOwnProp("EnableRecPausedReminder") || cfg.EnableRecPausedReminder) ? " Checked" : ""), "Remind if Rec Still Paused")
+    chkNotRecRem := ccGui.Add("Checkbox", "x478 y366 w202 h24" ((cfg.HasOwnProp("EnableNotRecordingReminder") && cfg.EnableNotRecordingReminder) ? " Checked" : ""), "Remind if Not Recording")
     Theme.RegisterControl(ccGui, chkAutoRecDrop, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkLowDisk, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkConfirmStopRec, "Checkbox", "tabText")
+    Theme.RegisterControl(ccGui, chkRecPausedRem, "Checkbox", "tabText")
+    Theme.RegisterControl(ccGui, chkNotRecRem, "Checkbox", "tabText")
 
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
     Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y402 w180", "Freeze / Signal Monitor:"), "Text", "tabText")
@@ -3028,6 +3032,8 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         chkAutoRecDrop.Value := cfg.AutoRecordOnStreamDrop ? 1 : 0
         chkLowDisk.Value := cfg.EnableLowDiskWatchdog ? 1 : 0
         chkConfirmStopRec.Value := cfg.ConfirmBeforeStopRecording ? 1 : 0
+        chkRecPausedRem.Value := (!cfg.HasOwnProp("EnableRecPausedReminder") || cfg.EnableRecPausedReminder) ? 1 : 0
+        chkNotRecRem.Value := (cfg.HasOwnProp("EnableNotRecordingReminder") && cfg.EnableNotRecordingReminder) ? 1 : 0
         chkEnableWS.Value := cfg.EnableWS ? 1 : 0
         chkEnableZoom.Value := cfg.EnableZoom ? 1 : 0
         edObsPass.Value := cfg.obsPassword
@@ -3171,6 +3177,8 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
             AutoRecordOnStreamDrop: chkAutoRecDrop.Value,
             EnableLowDiskWatchdog: chkLowDisk.Value,
             ConfirmBeforeStopRecording: chkConfirmStopRec.Value,
+            EnableRecPausedReminder: chkRecPausedRem.Value,
+            EnableNotRecordingReminder: chkNotRecRem.Value,
             EnableWS: chkEnableWS.Value,
             EnableZoom: chkEnableZoom.Value,
             obsPassword: edObsPass.Value,

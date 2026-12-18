@@ -2373,6 +2373,216 @@ EvaluateAudioClippingWatchdog(cfg, state, peak, isArmed := true, nowTick := "") 
     return !!state.audioClippingWarn
 }
 
+DismissRecReminderBanner(state := "", *) {
+    if (!IsObject(state))
+        return
+    if (state.HasOwnProp("_recReminderBannerGui") && IsObject(state._recReminderBannerGui)) {
+        try state._recReminderBannerGui.Destroy()
+        state._recReminderBannerGui := ""
+    }
+}
+
+ShowRecReminderBanner(cfg, state, mode := "paused_speaking") {
+    if (!IsObject(state))
+        return false
+    isPaused := (mode = "paused_speaking")
+    if (state.HasOwnProp("_recReminderBannerGui") && IsObject(state._recReminderBannerGui)) {
+        try {
+            if (WinExist("ahk_id " state._recReminderBannerGui.Hwnd) && state._recReminderBannerMode = mode) {
+                if (IsSet(VirtualDesktopHelper))
+                    try VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(state._recReminderBannerGui.Hwnd)
+                try DllCall("user32\SetWindowPos", "Ptr", state._recReminderBannerGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+                return true
+            }
+        }
+        DismissRecReminderBanner(state)
+    }
+    bGui := ""
+    try {
+        bGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PresenterSyncRecReminderBanner")
+        if (IsSet(ApplyWindowCaptureAffinity))
+            ApplyWindowCaptureAffinity(bGui.Hwnd)
+        isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
+        bGui._isDark := isDark
+        bGui.BackColor := isDark ? "1E293B" : "FFFFFF"
+        fgHex := isDark ? "F8FAFC" : "0F172A"
+        bGui.MarginX := 14
+        bGui.MarginY := 10
+        bGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
+        bGui.Add("Text", "xm y8 cF59E0B", isPaused ? "RECORDING STILL PAUSED" : "OBS NOT RECORDING")
+        bGui.SetFont("s10 w600", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
+        msgTxt := isPaused
+            ? "OBS Recording is still paused while you are speaking"
+            : "OBS is not recording — start recording?"
+        bGui.Add("Text", "xm y+2 w430 c" fgHex, msgTxt)
+        if (isPaused) {
+            btnAct := bGui.Add("Button", "xm y+8 w136 h26", "Resume Recording")
+            btnAct.OnEvent("Click", (*) => (
+                state._recPausedDismissed := true,
+                state.recReminderState := "none",
+                (IsSet(ExecuteHostPauseRecord) ? ExecuteHostPauseRecord(cfg, state) : false),
+                DismissRecReminderBanner(state),
+                _NotifyHostTelemetryChanged(cfg, state)
+            ))
+            btnDismiss := bGui.Add("Button", "x+8 yp w96 h26", "Dismiss")
+            btnDismiss.OnEvent("Click", (*) => (
+                state._recPausedDismissed := true,
+                state.recReminderState := "none",
+                DismissRecReminderBanner(state),
+                _NotifyHostTelemetryChanged(cfg, state)
+            ))
+        } else {
+            btnAct := bGui.Add("Button", "xm y+8 w128 h26", "Start Recording")
+            btnAct.OnEvent("Click", (*) => (
+                state._notRecIgnoredSession := true,
+                state.recReminderState := "none",
+                (IsSet(ExecuteHostToggleRecord) ? ExecuteHostToggleRecord(cfg, state) : false),
+                DismissRecReminderBanner(state),
+                _NotifyHostTelemetryChanged(cfg, state)
+            ))
+            btnDismiss := bGui.Add("Button", "x+8 yp w136 h26", "Ignore for Session")
+            btnDismiss.OnEvent("Click", (*) => (
+                state._notRecIgnoredSession := true,
+                state.recReminderState := "none",
+                DismissRecReminderBanner(state),
+                _NotifyHostTelemetryChanged(cfg, state)
+            ))
+        }
+        if (IsSet(Theme)) {
+            Theme.RegisterControl(bGui, btnAct, "Button")
+            Theme.RegisterControl(bGui, btnDismiss, "Button")
+        }
+        bGui.Show("AutoSize NoActivate Hide")
+        if (IsSet(ClampPopupToMonitorWorkArea)) {
+            ClampPopupToMonitorWorkArea(bGui.Hwnd, state, 224, false)
+            DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
+            DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+        } else {
+            bGui.GetPos(, , &gw, &gh)
+            wa := GetActiveMonitorWorkArea(state)
+            xPos := wa.left + Round(((wa.right - wa.left) - gw) / 2)
+            yPos := wa.top + 224
+            bGui.Show("x" xPos " y" yPos " NoActivate")
+            WinSetAlwaysOnTop(1, "ahk_id " bGui.Hwnd)
+        }
+        state._recReminderBannerGui := bGui
+        state._recReminderBannerMode := mode
+        return true
+    } catch {
+        if (IsObject(bGui))
+            try bGui.Destroy()
+        return false
+    }
+}
+
+EvaluateRecordingSafetyReminders(cfg, state, peak, nowTick := "") {
+    if (!IsObject(cfg) || !IsObject(state))
+        return "none"
+    if (nowTick = "")
+        nowTick := A_TickCount
+    if (!state.HasOwnProp("recReminderState"))
+        state.recReminderState := "none"
+    if (!state.HasOwnProp("_recPausedSpeakSinceTick"))
+        state._recPausedSpeakSinceTick := 0
+    if (!state.HasOwnProp("_recPausedLastSpeakTick"))
+        state._recPausedLastSpeakTick := 0
+    if (!state.HasOwnProp("_recPausedDismissed"))
+        state._recPausedDismissed := false
+    if (!state.HasOwnProp("_notRecSpeakSinceTick"))
+        state._notRecSpeakSinceTick := 0
+    if (!state.HasOwnProp("_notRecLastSpeakTick"))
+        state._notRecLastSpeakTick := 0
+    if (!state.HasOwnProp("_notRecIgnoredSession"))
+        state._notRecIgnoredSession := false
+
+    prevMode := String(state.recReminderState)
+    obsConn := (state.HasOwnProp("obsConnected") && state.obsConnected)
+    obsRec := state.HasOwnProp("obsRecState") ? Integer(state.obsRecState) : 0
+    appMuted := (state.HasOwnProp("isMuted") && state.isMuted)
+    brbName := (cfg.HasOwnProp("StandbySceneName") && cfg.StandbySceneName != "") ? StrLower(Trim(String(cfg.StandbySceneName))) : "brb"
+    curSc := state.HasOwnProp("currentSceneName") ? StrLower(Trim(String(state.currentSceneName))) : ""
+    isBrb := (state.HasOwnProp("isStandby") && state.isStandby) || (curSc != "" && curSc = brbName)
+    speechFloor := 0.04
+    speaking := (IsNumber(peak) && Float(peak) >= speechFloor)
+
+    ; Reset per-pause dismissal whenever recording is no longer paused
+    if (obsRec != 2) {
+        state._recPausedSpeakSinceTick := 0
+        state._recPausedLastSpeakTick := 0
+        state._recPausedDismissed := false
+    }
+    if (obsRec != 0) {
+        state._notRecSpeakSinceTick := 0
+        state._notRecLastSpeakTick := 0
+    }
+
+    ; Guard 1: Paused-Too-Long (Default ON, 20s)
+    enPaused := (!cfg.HasOwnProp("EnableRecPausedReminder") || cfg.EnableRecPausedReminder)
+    pausedMs := (cfg.HasOwnProp("RecPausedReminderSec") && IsInteger(cfg.RecPausedReminderSec)) ? (Max(5, Min(300, Integer(cfg.RecPausedReminderSec))) * 1000) : 20000
+    if (enPaused && obsConn && obsRec == 2 && !appMuted && !isBrb) {
+        if (speaking) {
+            if (state._recPausedSpeakSinceTick = 0)
+                state._recPausedSpeakSinceTick := nowTick
+            state._recPausedLastSpeakTick := nowTick
+        } else if (state._recPausedSpeakSinceTick > 0 && (nowTick - state._recPausedLastSpeakTick) > 2500) {
+            state._recPausedSpeakSinceTick := 0
+        }
+        if (state._recPausedSpeakSinceTick > 0 && (nowTick - state._recPausedSpeakSinceTick) >= pausedMs && !state._recPausedDismissed) {
+            state.recReminderState := "paused_speaking"
+            if (prevMode != "paused_speaking") {
+                if (IsSet(DiagnosticLogger))
+                    try DiagnosticLogger.RecordBreadcrumb("Safety", "RecPausedReminder", "OBS recording paused while speaking >=" (pausedMs // 1000) "s")
+                if (IsSet(SessionTimeline) && (cfg is Config))
+                    try SessionTimeline.Record("Alert", "OBS Recording still paused while speaking", state)
+                if (!IsSet(g_IsTestMode) || !g_IsTestMode)
+                    ShowRecReminderBanner(cfg, state, "paused_speaking")
+                _NotifyHostTelemetryChanged(cfg, state)
+            }
+            return "paused_speaking"
+        }
+        if (prevMode = "paused_speaking" && state._recPausedDismissed) {
+            state.recReminderState := "none"
+            DismissRecReminderBanner(state)
+            _NotifyHostTelemetryChanged(cfg, state)
+        }
+        return state.recReminderState
+    }
+
+    ; Guard 2: Opt-In Not-Recording Reminder (Default OFF, 60s, once per session)
+    enNotRec := (cfg.HasOwnProp("EnableNotRecordingReminder") && cfg.EnableNotRecordingReminder)
+    notRecMs := (cfg.HasOwnProp("NotRecordingReminderSec") && IsInteger(cfg.NotRecordingReminderSec)) ? (Max(15, Min(600, Integer(cfg.NotRecordingReminderSec))) * 1000) : 60000
+    if (enNotRec && obsConn && obsRec == 0 && !appMuted && !isBrb && !state._notRecIgnoredSession) {
+        if (speaking) {
+            if (state._notRecSpeakSinceTick = 0)
+                state._notRecSpeakSinceTick := nowTick
+            state._notRecLastSpeakTick := nowTick
+        } else if (state._notRecSpeakSinceTick > 0 && (nowTick - state._notRecLastSpeakTick) > 2500) {
+            state._notRecSpeakSinceTick := 0
+        }
+        if (state._notRecSpeakSinceTick > 0 && (nowTick - state._notRecSpeakSinceTick) >= notRecMs) {
+            state.recReminderState := "not_recording"
+            if (prevMode != "not_recording") {
+                if (IsSet(DiagnosticLogger))
+                    try DiagnosticLogger.RecordBreadcrumb("Safety", "NotRecordingReminder", "OBS not recording while speaking >=" (notRecMs // 1000) "s")
+                if (IsSet(SessionTimeline) && (cfg is Config))
+                    try SessionTimeline.Record("Alert", "OBS is not recording while speaking", state)
+                if (!IsSet(g_IsTestMode) || !g_IsTestMode)
+                    ShowRecReminderBanner(cfg, state, "not_recording")
+                _NotifyHostTelemetryChanged(cfg, state)
+            }
+            return "not_recording"
+        }
+        return state.recReminderState
+    }
+
+    if (prevMode != "none") {
+        state.recReminderState := "none"
+        DismissRecReminderBanner(state)
+        _NotifyHostTelemetryChanged(cfg, state)
+    }
+    return "none"
+}
+
 SafetyWatchdogTick(cfg, state) {
     if (!IsObject(cfg) || !IsObject(state))
         return false
@@ -2428,6 +2638,7 @@ SafetyWatchdogTick(cfg, state) {
             effPeak := Float(state.obsMicPeak)
             state._obsMicPeakConsumed := true
             EvaluateDeadMicWatchdog(cfg, state, effPeak, true, nowTick)
+            EvaluateRecordingSafetyReminders(cfg, state, effPeak, nowTick)
             ; OBS InputVolumeMeters evaluates EvaluateAudioClippingWatchdog on 250ms cadence directly
         } else {
             rawWasapi := (IsSet(AudioMeter) && AudioMeter.HasMethod("GetRawPeak"))
@@ -2436,16 +2647,19 @@ SafetyWatchdogTick(cfg, state) {
             if (rawWasapi < 0.0) {
                 EvaluateDeadMicWatchdog(cfg, state, 0.0, false, nowTick)
                 EvaluateAudioClippingWatchdog(cfg, state, 0.0, false, nowTick)
+                EvaluateRecordingSafetyReminders(cfg, state, 0.0, nowTick)
             } else {
                 curPeak := state.HasOwnProp("voicePeak") ? Float(state.voicePeak) : 0.0
                 effPeak := Max(rawWasapi, curPeak)
                 EvaluateDeadMicWatchdog(cfg, state, effPeak, true, nowTick)
                 EvaluateAudioClippingWatchdog(cfg, state, effPeak, true, nowTick)
+                EvaluateRecordingSafetyReminders(cfg, state, effPeak, nowTick)
             }
         }
     } else {
         EvaluateDeadMicWatchdog(cfg, state, 0.0, false, nowTick)
         EvaluateAudioClippingWatchdog(cfg, state, 0.0, false, nowTick)
+        EvaluateRecordingSafetyReminders(cfg, state, 0.0, nowTick)
     }
     if (IsSet(CheckHostRelayKeepaliveWatchdog))
         CheckHostRelayKeepaliveWatchdog(cfg, state, nowTick)
@@ -2461,6 +2675,8 @@ UpdateSafetyWatchdogTimer(cfg, state) {
         || (!cfg.HasOwnProp("EnableLowDiskWatchdog") || cfg.EnableLowDiskWatchdog)
         || (!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
         || (!cfg.HasOwnProp("EnableAudioClippingAlert") || cfg.EnableAudioClippingAlert)
+        || (!cfg.HasOwnProp("EnableRecPausedReminder") || cfg.EnableRecPausedReminder)
+        || (cfg.HasOwnProp("EnableNotRecordingReminder") && cfg.EnableNotRecordingReminder)
         || (IsSet(ShouldEnableHostInternetRelay) && ShouldEnableHostInternetRelay(cfg))
     )
     if (enabled) {
