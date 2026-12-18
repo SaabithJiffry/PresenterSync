@@ -310,6 +310,22 @@ private val HELP_TOPICS = listOf(
         "Open http://<host-ip>:4456/ in any browser for tap-to-mute control, OLED Studio Podium, guarded 0.6s Long-Press Freeze Filter badge, Feed Frozen/Corrupted & No Mic Signal banners, 3-Tier Float HUD (Doc PiP / Popup / LAN Video PiP), authenticated slide preview, and Direct OBS :4455 fallback.",
         jumpAction = "connect",
         jumpLabel = "Open Connection Settings"
+    ),
+    HelpTopic(
+        "Floating HUD",
+        "Unified Floating Pill Styling, Independent [FRZ]/[Scene] Toggles & Quick Settings Tile",
+        "Harmonized Mute/Freeze/Scene pill styling, independent pill toggles, and 1-tap Android Quick Settings tile.",
+        "Open HUD Style to toggle Show Freeze Filter Pill and Show Active Scene Pill independently (all 4 combinations render flush with unified Light/Dark surfaces, corner style, 6-branch Snowflake icon, and amber/cyan hold rings). Add the 'PresenterSync HUD' Quick Settings tile in Android's shade to start/stop the Floating HUD in 1 tap with live status subtitle.",
+        jumpAction = "hud",
+        jumpLabel = "Open HUD Style"
+    ),
+    HelpTopic(
+        "Director Deck",
+        "Synced Stage Countdown Timer, 1-Tap Mark Edit Point, Pre-Flight & Audio/Rec Alerts",
+        "OLED Stage Countdown Timer, instant edit chapter markers, Pre-Flight readiness badge, and passive battery/net roster.",
+        "Podium Deck displays the synced Stage Countdown Timer (Normal / Amber <=5m / Red Pulse <=1m & Overtime) with Pause/+5m controls, a 1-tap Mark button for OBS/CSV edit chapters, Pre-Flight Readiness warnings, and Audio Clipping (0 dBFS) & Recording Paused/Not-Recording alerts. Passive battery & Wi-Fi/Cellular telemetry automatically reports to the Host Operator Console Roster with zero extra permissions.",
+        jumpAction = "status",
+        jumpLabel = "Open Status & Podium"
     )
 )
 

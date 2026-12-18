@@ -5313,9 +5313,9 @@ ShowRemoteAboutUI(cfg := "", state := "", *) {
     remCapsText := "Streamlined companion engineered for Smart Boards & secondary PCs.`r`n`r`n"
         . "WHAT REMOTE INCLUDES:`r`n"
         . "• Grouped Mic & Scene HUD: LIVE/MUTED core Mic pill (optional Scene HUD + 1-click Disable All Extra HUDs), 4-Gesture Indicator Selector (amber/cyan hold rings + drag safety), Staged Scene Reset, Virtual Desktop visibility, and 1-click Bring HUD to Front / Restart Pill.`r`n"
-        . "• Multi-Monitor Safety & Universal Privacy: Single-monitor alert clamping (zero extended-display bleed), Master + 5 per-category Alert toggles, automatic fullscreen-slide topmost watchdog, and live Universal 'Exclude HUDs & Windows from Screen Capture' toggle.`r`n"
-        . "• 1-Click QR, Bridge & Failover Parity: Single-click Tray open, Android-as-Bridge QR pairing, Gallery QR import, Classroom UDP :4457 scan, AES-256-GCM WAN Relay, Direct OBS :4455 failover w/ :4456 auto-repromotion, Touch Quick Deck, Timer, Stage Nudge, and Feed Corrupted / Dead-Air banners.`r`n"
-        . "• Clicker, RBAC & Always-Interactive Updater: Cough Hold (>= 350ms), Push-to-Talk, RBAC guardrails, 0.25x-5.0x scale, Dark/Light/System themes & Always-Interactive Dual-Channel Stable/Nightly SHA-256 updater."
+        . "• Multi-Monitor Safety & Universal Privacy: Single-monitor alert clamping (zero extended-display bleed), Master + 7 per-category Alert toggles (incl. Audio Clipping & Recording Reminders), optional Stage Countdown Timer banner, Test Alert Sandbox, automatic fullscreen-slide topmost watchdog, and live Universal 'Exclude HUDs & Windows from Screen Capture' toggle.`r`n"
+        . "• 1-Click QR, Bridge & Failover Parity: Single-click Tray open, Android-as-Bridge QR pairing, Gallery QR import, Classroom UDP :4457 scan, AES-256-GCM WAN Relay, Direct OBS :4455 failover w/ :4456 auto-repromotion, Touch Quick Deck, Synced Stage Timer, Stage Nudge, and Feed Corrupted / Dead-Air / Clipping banners.`r`n"
+        . "• Clicker, Portable JSON, RBAC & Always-Interactive Updater: Cough Hold (>= 350ms), Push-to-Talk, Zero-Secret JSON Settings Export/Import, RBAC guardrails, 0.25x-5.0x scale, Dark/Light/System themes & Always-Interactive Dual-Channel Stable/Nightly SHA-256 updater."
     edAboutCaps := AddHelpGuideEdit(aboutGui, 20, 214, 430, 214, remCapsText)
 
     aboutGui.SetFont("s9 w400 norm", Theme.UiFont)

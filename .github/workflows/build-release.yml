@@ -132,6 +132,11 @@ jobs:
             "tests\test_v1040_freeze_filter.ahk",
             "tests\test_v1040_staged_reset_and_gestures.ahk",
             "tests\test_v1041_ui_polish_capture_help.ahk",
+            "tests\test_v1050_layer2_zoom_hud.ahk",
+            "tests\test_v1050_audio_clipping_and_rec_guards.ahk",
+            "tests\test_v1050_search_export_preflight.ahk",
+            "tests\test_v1050_stage_timer_and_chapters.ahk",
+            "tests\test_v1050_roster_battery.ahk",
             "tests\test_master_suite.ahk"
           )
           foreach ($suite in $suites) {
