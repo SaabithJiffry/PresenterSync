@@ -217,12 +217,51 @@ AssertEq(mockWs.sent.Length, 1, "Sent 1 OBS request for 1 target")
 AssertTrue(InStr(mockWs.sent[1], "SetSourceFilterEnabled") > 0, "Request type is SetSourceFilterEnabled")
 AssertTrue(InStr(mockWs.sent[1], '"filterEnabled":true') > 0, "Toggled false -> true")
 
+; P0-2 regression: string modes "toggle" / "disable" / "enable" MUST unfreeze cleanly (not coerce to truthy!)
+okToggleOff := ExecuteHostToggleFreezeFilter(cfg, state, "toggle")
+AssertEq(okToggleOff, true, "P0-2: ExecuteHostToggleFreezeFilter('toggle') while frozen returns true")
+AssertEq(state.freezeFilterEnabled, false, "P0-2: 'toggle' while frozen flips state true -> false")
+AssertTrue(InStr(mockWs.sent[2], '"filterEnabled":false') > 0, "P0-2: 'toggle' sends filterEnabled:false")
+
+okEn := ExecuteHostToggleFreezeFilter(cfg, state, "enable")
+AssertEq(okEn, true, "P0-2: ExecuteHostToggleFreezeFilter('enable') returns true")
+AssertEq(state.freezeFilterEnabled, true, "P0-2: 'enable' sets freezeFilterEnabled=true")
+AssertTrue(InStr(mockWs.sent[3], '"filterEnabled":true') > 0, "P0-2: 'enable' sends filterEnabled:true")
+
+okDis := ExecuteHostToggleFreezeFilter(cfg, state, "disable")
+AssertEq(okDis, true, "P0-2: ExecuteHostToggleFreezeFilter('disable') returns true")
+AssertEq(state.freezeFilterEnabled, false, "P0-2: 'disable' sets freezeFilterEnabled=false")
+AssertTrue(InStr(mockWs.sent[4], '"filterEnabled":false') > 0, "P0-2: 'disable' sends filterEnabled:false")
+
+; P1-2 regression: Layer 4 194px right-flush clamp near left monitor edge (x=0) has 0px AnchorFromHwnd desync
+cfg.ShowRow3StudioSceneHud := true
+cfg.ShowFreezeHud := true
+cfg.ShowExtraHuds := true
+cfg.ShowText := true
+cfg.IndicatorScale := 1.0
+state.ComputeDimensions(cfg)
+state.StudioGui := { Hwnd: 1001 }
+state.FreezeGui := { Hwnd: 1002 }
+state.SceneGui := { Hwnd: 1003 }
+posLeft := ComputeHudLayout(state, 0, 200, cfg)
+AssertTrue(posLeft.studioX >= 0, "P1-2: Layer 4 clamps studioX >= 0 at left edge")
+ancStudio := AnchorFromHwnd(state, 1001, posLeft.studioX, posLeft.studioY)
+ancFreeze := AnchorFromHwnd(state, 1002, posLeft.freezeX, posLeft.freezeY)
+ancScene := AnchorFromHwnd(state, 1003, posLeft.sceneX, posLeft.sceneY)
+AssertEq(ancStudio.x, 0, "P1-2: AnchorFromHwnd(StudioGui) returns exact anchorX=0 when clamped at x=0 (0px jump)")
+AssertEq(ancFreeze.x, 0, "P1-2: AnchorFromHwnd(FreezeGui) returns exact anchorX=0 when clamped at x=0 (0px jump)")
+AssertEq(ancScene.x, 0, "P1-2: AnchorFromHwnd(SceneGui) returns exact anchorX=0 when clamped at x=0 (0px jump)")
+state.StudioGui := ""
+state.FreezeGui := ""
+state.SceneGui := ""
+
 ; Unavailable target returns false cleanly without sending
 state.freezeFilterAvailable := false
 state.freezeFilterTargets := []
+prevSentLen := mockWs.sent.Length
 okUnavail := ExecuteHostToggleFreezeFilter(cfg, state, "toggle")
 AssertEq(okUnavail, false, "ExecuteHostToggleFreezeFilter returns false when unavailable")
-AssertEq(mockWs.sent.Length, 1, "No OBS request sent when unavailable")
+AssertEq(mockWs.sent.Length, prevSentLen, "No OBS request sent when unavailable")
 
 ; 6. M3.2 Protocol v2: HostBridge RBAC, HostBridge & Relay serialization, and WebRemoteUI controls
 AssertEq(HostCompanionBridge.HasPermissionForCmd("Director", "toggle_freeze_filter"), true, "RBAC allows toggle_freeze_filter for Director")

@@ -242,6 +242,7 @@ EnsureFreezeState(state) {
             slideAdvanceTicks: [],
             remoteSlideTicks: [],
             lastRemoteHash: "",
+            remoteDeviceHashes: Map(),
             localChangeStreak: 0,
             pollInFlight: false,
             pollSeq: 0,
@@ -621,10 +622,15 @@ RecordRemotePresentationPulse(state, cfg, deviceId, screenHash := "", slideAdvan
         return false
     t := (nowTick != "") ? Integer(nowTick) : A_TickCount
     cleanHash := Trim(String(screenHash))
+    devKey := (Trim(String(deviceId)) != "") ? StrLower(Trim(String(deviceId))) : "_default"
+    if (!fst.HasOwnProp("remoteDeviceHashes") || !(fst.remoteDeviceHashes is Map))
+        fst.remoteDeviceHashes := Map()
     changed := false
     if (cleanHash != "") {
-        if (fst.lastRemoteHash != "" && cleanHash != fst.lastRemoteHash)
+        prevDevHash := fst.remoteDeviceHashes.Has(devKey) ? fst.remoteDeviceHashes[devKey] : ""
+        if (prevDevHash != "" && cleanHash != prevDevHash)
             changed := true
+        fst.remoteDeviceHashes[devKey] := cleanHash
         fst.lastRemoteHash := cleanHash
     }
     if (slideAdvance) {
@@ -919,6 +925,7 @@ ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
         bgHex := isDark ? "1E293B" : "FFFFFF"
         fgHex := isDark ? "F8FAFC" : "0F172A"
+        fGui._isDark := isDark
         fGui.BackColor := bgHex
         fGui.MarginX := 14
         fGui.MarginY := 10
@@ -932,6 +939,7 @@ ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
             IsSet(ExecuteHostResetActiveScene) ? ExecuteHostResetActiveScene(cfg, state) : false,
             HideSceneFreezeBanner(state)
         ))
+        btnStaticOk := ""
         if (!isLost && !isCorrupt && sourceName != "") {
             btnStaticOk := fGui.Add("Button", "x+8 yp w178 h26", "Mark as Slides (Static OK)")
             btnStaticOk.OnEvent("Click", (*) => (
@@ -945,6 +953,12 @@ ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
             fst.dismissedKey := fGui._freezeKey,
             HideSceneFreezeBanner(state)
         ))
+        if (IsSet(Theme)) {
+            Theme.RegisterControl(fGui, btnReset, "Button")
+            if (IsObject(btnStaticOk))
+                Theme.RegisterControl(fGui, btnStaticOk, "Button")
+            Theme.RegisterControl(fGui, btnDismiss, "Button")
+        }
         fGui.Show("AutoSize NoActivate Hide")
         if (IsSet(ClampPopupToMonitorWorkArea)) {
             ClampPopupToMonitorWorkArea(fGui.Hwnd, state, 84, false)

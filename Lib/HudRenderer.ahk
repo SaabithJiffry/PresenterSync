@@ -2171,6 +2171,7 @@ ShowMicNoSignalBanner(cfg, state) {
         if (IsSet(ApplyWindowCaptureAffinity))
             ApplyWindowCaptureAffinity(bGui.Hwnd, true)
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
+        bGui._isDark := isDark
         bGui.BackColor := isDark ? "1E293B" : "FFFFFF"
         fgHex := isDark ? "F8FAFC" : "0F172A"
         bGui.MarginX := 14
@@ -2190,6 +2191,10 @@ ShowMicNoSignalBanner(cfg, state) {
             state._deadMicDismissedEpisode := true,
             DismissMicNoSignalBanner(state)
         ))
+        if (IsSet(Theme)) {
+            Theme.RegisterControl(bGui, btnMute, "Button")
+            Theme.RegisterControl(bGui, btnDismiss, "Button")
+        }
         bGui.Show("AutoSize NoActivate Hide")
         if (IsSet(ClampPopupToMonitorWorkArea)) {
             ClampPopupToMonitorWorkArea(bGui.Hwnd, state, 148, false)
@@ -3065,6 +3070,7 @@ ComputeHudLayout(state, anchorX, anchorY, cfg := "") {
             }
         }
     }
+    state._row3ActualOffsetX := row3StartX - anchorX
     studioX := row3StartX
     freezeX := (stuW > 0) ? (studioX + stuW + r3Gap) : row3StartX
     sceneX := (frzW > 0) ? (freezeX + frzW + r3Gap) : (studioX + stuW + r3Gap)
@@ -3467,17 +3473,17 @@ AnchorFromHwnd(state, hwnd, X, Y) {
         X := X - state.recW - state.hudGap
         Y := Y + rzOff + r2Off
     } else if (IsObject(state.StudioGui) && hwnd == state.StudioGui.Hwnd) {
-        r3OffX := state.HasOwnProp("row3OffsetX") ? state.row3OffsetX : 0
+        r3OffX := state.HasOwnProp("_row3ActualOffsetX") ? state._row3ActualOffsetX : (state.HasOwnProp("row3OffsetX") ? state.row3OffsetX : 0)
         X := X - r3OffX
         Y := Y + rzOff + r2Off + r3Off
     } else if (state.HasOwnProp("FreezeGui") && IsObject(state.FreezeGui) && hwnd == state.FreezeGui.Hwnd) {
-        r3OffX := state.HasOwnProp("row3OffsetX") ? state.row3OffsetX : 0
+        r3OffX := state.HasOwnProp("_row3ActualOffsetX") ? state._row3ActualOffsetX : (state.HasOwnProp("row3OffsetX") ? state.row3OffsetX : 0)
         r3Gap := (state.HasOwnProp("row3Gap") && state.row3Gap > 0) ? state.row3Gap : state.hudGap
         stuW := state.HasOwnProp("studioW") ? state.studioW : 0
         X := X - r3OffX - (stuW > 0 ? (stuW + r3Gap) : 0)
         Y := Y + rzOff + r2Off + r3Off
     } else if (IsObject(state.SceneGui) && hwnd == state.SceneGui.Hwnd) {
-        r3OffX := state.HasOwnProp("row3OffsetX") ? state.row3OffsetX : 0
+        r3OffX := state.HasOwnProp("_row3ActualOffsetX") ? state._row3ActualOffsetX : (state.HasOwnProp("row3OffsetX") ? state.row3OffsetX : 0)
         r3Gap := (state.HasOwnProp("row3Gap") && state.row3Gap > 0) ? state.row3Gap : state.hudGap
         stuW := state.HasOwnProp("studioW") ? state.studioW : 0
         frzW := state.HasOwnProp("freezeW") ? state.freezeW : 0
@@ -3603,6 +3609,7 @@ ShowPrimaryVersionMismatchBanner(cfg, state, peerId, peerName, peerVer) {
         if (IsSet(ApplyWindowCaptureAffinity))
             ApplyWindowCaptureAffinity(vGui.Hwnd, true)
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
+        vGui._isDark := isDark
         vGui.BackColor := isDark ? "1E293B" : "FFFFFF"
         vGui.MarginX := 14, vGui.MarginY := 10
         vGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
@@ -3616,6 +3623,10 @@ ShowPrimaryVersionMismatchBanner(cfg, state, peerId, peerName, peerVer) {
         ))
         btnDis := vGui.Add("Button", "x+8 yp w100 h26", "Dismiss")
         btnDis.OnEvent("Click", (*) => HidePrimaryVersionMismatchBanner(state))
+        if (IsSet(Theme)) {
+            Theme.RegisterControl(vGui, btnUpd, "Button")
+            Theme.RegisterControl(vGui, btnDis, "Button")
+        }
         vGui.Show("AutoSize NoActivate Hide")
         if (IsSet(ClampPopupToMonitorWorkArea)) {
             ClampPopupToMonitorWorkArea(vGui.Hwnd, state, 24, true)
@@ -4326,42 +4337,7 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
             }
             secDragInitiated := true
         }
-        if (clickActionsEnabled && !dragInitiated) {
-        otherPillKey := ""
-        if (IsObject(state.ChatGui) && hwnd == state.ChatGui.Hwnd)
-            otherPillKey := "chat"
-        else if (state.HasOwnProp("ZoomRecGui") && IsObject(state.ZoomRecGui) && hwnd == state.ZoomRecGui.Hwnd)
-            otherPillKey := "zoomrec"
-        else if (IsObject(state.VCamGui) && hwnd == state.VCamGui.Hwnd)
-            otherPillKey := "vcam"
-        else if (IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd)
-            otherPillKey := "stream"
-        else if (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd)
-            otherPillKey := "bitrate"
-
-        if (otherPillKey != "") {
-            oMap := ResolvePillGestureMapping(cfg, otherPillKey, "primary")
-            oRes := WaitTwoStagePillGesture(startMX, startMY, downTick, oMap, "", UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
-            if (oRes.verdict = "long" || oRes.verdict = "very_long") {
-                CoordMode("Mouse", prevMouseMode)
-                act := (oRes.verdict = "very_long") ? oMap.veryLong : oMap.long
-                ExecutePrimaryPillGestureAction(cfg, state, otherPillKey, act, oRes.verdict)
-                return
-            }
-            if (oRes.verdict = "tap") {
-                CoordMode("Mouse", prevMouseMode)
-                DispatchPillTapWithDoubleTap(state, otherPillKey, oMap.single, oMap.double, (a, gk) => ExecutePrimaryPillGestureAction(cfg, state, otherPillKey, a, gk))
-                return
-            }
-            if (oRes.verdict = "cancel" || (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition)) {
-                CoordMode("Mouse", prevMouseMode)
-                return
-            }
-            dragInitiated := true
-        }
-    }
-
-    if (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition) {
+        if (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition) {
             KeyWait "LButton"
             CoordMode("Mouse", prevMouseMode)
             return
@@ -4504,42 +4480,7 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
                     ShowCaptureSafeMicroToast("No Freeze filter on active scene", UIConstants.TOOLTIP_DURATION_MS)
                 return
             }
-            if (clickActionsEnabled && !dragInitiated) {
-        otherPillKey := ""
-        if (IsObject(state.ChatGui) && hwnd == state.ChatGui.Hwnd)
-            otherPillKey := "chat"
-        else if (state.HasOwnProp("ZoomRecGui") && IsObject(state.ZoomRecGui) && hwnd == state.ZoomRecGui.Hwnd)
-            otherPillKey := "zoomrec"
-        else if (IsObject(state.VCamGui) && hwnd == state.VCamGui.Hwnd)
-            otherPillKey := "vcam"
-        else if (IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd)
-            otherPillKey := "stream"
-        else if (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd)
-            otherPillKey := "bitrate"
-
-        if (otherPillKey != "") {
-            oMap := ResolvePillGestureMapping(cfg, otherPillKey, "primary")
-            oRes := WaitTwoStagePillGesture(startMX, startMY, downTick, oMap, "", UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
-            if (oRes.verdict = "long" || oRes.verdict = "very_long") {
-                CoordMode("Mouse", prevMouseMode)
-                act := (oRes.verdict = "very_long") ? oMap.veryLong : oMap.long
-                ExecutePrimaryPillGestureAction(cfg, state, otherPillKey, act, oRes.verdict)
-                return
-            }
-            if (oRes.verdict = "tap") {
-                CoordMode("Mouse", prevMouseMode)
-                DispatchPillTapWithDoubleTap(state, otherPillKey, oMap.single, oMap.double, (a, gk) => ExecutePrimaryPillGestureAction(cfg, state, otherPillKey, a, gk))
-                return
-            }
-            if (oRes.verdict = "cancel" || (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition)) {
-                CoordMode("Mouse", prevMouseMode)
-                return
-            }
-            dragInitiated := true
-        }
-    }
-
-    if (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition) {
+            if (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition) {
                 CoordMode("Mouse", prevMouseMode)
                 return
             }

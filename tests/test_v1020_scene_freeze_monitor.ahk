@@ -378,6 +378,33 @@ AssertTrue(stPip.sceneFreezeState = "frozen" && stPip.sceneFreezeSource = "Slide
 EvaluateSecondarySlidesFreezeSample(cfg, stPip, "SlideScreen", MakeSampleLuma(88), false, 6500)
 AssertTrue(stPip.sceneFreezeState = "ok", "#11: PiP dual-slot auto-clears when Smartboard/Slides resumes updating")
 
+; P0-3 regression: HandleObsMessage dispatches FreezeShotSec:<token> to _HandleSceneFreezeObsMessage (never deadlocks ctx.pending!)
+stPipDisp := MakeMockState()
+fstDisp := EnsureFreezeState(stPipDisp)
+fstDisp.crawlCtx := {
+    token: "pip42",
+    scene: "PiP",
+    pending: 1,
+    bestTarget: { name: "Cam", kind: "camera", inputKind: "dshow_input", scene: "PiP", collapsed: false, rank: 1 },
+    secondaryTarget: { name: "SlideScreen", kind: "slides", inputKind: "monitor_capture", scene: "PiP", collapsed: false, rank: 2 },
+    deviceActive: true,
+    mediaStoppedUnexpected: false,
+    shotOk: false
+}
+HandleObsMessage(cfg, stPipDisp, "", '{"op":7,"d":{"requestType":"GetSourceScreenshot","requestId":"FreezeShotSec:pip42","requestStatus":{"result":true,"code":100},"responseData":{"imageData":"data:image/png;base64,AA=="}}}')
+AssertTrue(fstDisp.crawlCtx.pending == 0 && fstDisp.crawlCtx.HasOwnProp("secShotOk") && fstDisp.crawlCtx.secShotOk, "P0-3: HandleObsMessage routes FreezeShotSec:<token> cleanly without deadlocking PiP pending count")
+
+; P1-3 regression: Multi-remote devices maintain isolated per-device hashes (no cross-device hash ping-pong false stimulus)
+stMultiRem := MakeMockState()
+fstMR := EnsureFreezeState(stMultiRem)
+RecordRemotePresentationPulse(stMultiRem, cfgSl, "remote-A", "AAAA1111", false, 1000, 1000)
+RecordRemotePresentationPulse(stMultiRem, cfgSl, "remote-B", "BBBB2222", false, 1500, 1500)
+RecordRemotePresentationPulse(stMultiRem, cfgSl, "remote-A", "AAAA1111", false, 4000, 4000)
+RecordRemotePresentationPulse(stMultiRem, cfgSl, "remote-B", "BBBB2222", false, 4500, 4500)
+AssertTrue(fstMR.lastStimulusTick == 0, "P1-3: Two remotes with static screens do NOT ping-pong lastRemoteHash into false stimuli")
+RecordRemotePresentationPulse(stMultiRem, cfgSl, "remote-B", "CCCC3333", false, 7000, 7000)
+AssertTrue(fstMR.lastStimulusTick == 7000 && fstMR.lastStimulusType = "remote_hash_pulse", "P1-3: Genuine screen change on remote-B still triggers stimulus immediately")
+
 Gdip.Shutdown()
 FileAppend("SUMMARY: PASS=" pass " FAIL=" fail "`n", "*")
 ExitApp(fail > 0 ? 1 : 0)

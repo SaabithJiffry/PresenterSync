@@ -2443,10 +2443,36 @@ _CaptureRemoteScreenHash(targetW := 32, targetH := 18) {
     }
 }
 
+_IsRemotePresentingFullscreen() {
+    try {
+        fg := DllCall("user32\GetForegroundWindow", "Ptr")
+        if (!fg)
+            return false
+        cls := WinGetClass("ahk_id " fg)
+        if (cls = "screenClass" || cls = "PPTFrameClass")
+            return true
+        ttl := StrLower(WinGetTitle("ahk_id " fg))
+        if (InStr(ttl, "powerpoint slide show") || InStr(ttl, "smart notebook") || InStr(ttl, "whiteboard") || InStr(ttl, "canva") || InStr(ttl, "google slides"))
+            return true
+        rc := Buffer(16, 0)
+        if (DllCall("user32\GetWindowRect", "Ptr", fg, "Ptr", rc, "Int")) {
+            w := NumGet(rc, 8, "Int") - NumGet(rc, 0, "Int")
+            h := NumGet(rc, 12, "Int") - NumGet(rc, 4, "Int")
+            if (w >= A_ScreenWidth && h >= A_ScreenHeight && cls != "Progman" && cls != "WorkerW" && cls != "Shell_TrayWnd")
+                return true
+        }
+    }
+    return false
+}
+
 EmitRemotePresentationPulse(cfg, state, slideAdvance := false) {
     if (!IsObject(cfg) || !IsObject(state))
         return false
     if (!IsRemoteUsingBridgeChannel(cfg, state) || IsRemoteReadOnlyRole(cfg, state))
+        return false
+    isLocalSlide := cfg.HasOwnProp("SlideTargetMode") && cfg.SlideTargetMode = "Local"
+    ; Avoid hashing unrelated producer desktop apps when SlideTargetMode == "Host" unless fullscreen presentation/Smartboard is active
+    if (!slideAdvance && !isLocalSlide && !_IsRemotePresentingFullscreen())
         return false
     sh := _CaptureRemoteScreenHash()
     if (!slideAdvance && sh != "" && state.HasOwnProp("_lastSentScreenHash") && state._lastSentScreenHash = sh)
@@ -2874,6 +2900,7 @@ EvaluateRemoteVersionMismatchPrompt(cfg, state, hostVer) {
         if (IsSet(ApplyWindowCaptureAffinity))
             ApplyWindowCaptureAffinity(vGui.Hwnd, true)
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
+        vGui._isDark := isDark
         vGui.BackColor := isDark ? "1E293B" : "FFFFFF"
         vGui.MarginX := 14, vGui.MarginY := 10
         vGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
@@ -2890,6 +2917,10 @@ EvaluateRemoteVersionMismatchPrompt(cfg, state, hostVer) {
             state._dismissedVersionMismatchKey := pairKey,
             HideRemoteVersionMismatchBanner(state)
         ))
+        if (IsSet(Theme)) {
+            Theme.RegisterControl(vGui, btnUpd, "Button")
+            Theme.RegisterControl(vGui, btnDis, "Button")
+        }
         vGui.Show("AutoSize NoActivate Hide")
         if (IsSet(ClampPopupToMonitorWorkArea)) {
             ClampPopupToMonitorWorkArea(vGui.Hwnd, state, 24, true)
@@ -2972,6 +3003,7 @@ ShowRemoteFreezeBanner(cfg, state, alertState, sourceName := "", reason := "") {
             ApplyWindowCaptureAffinity(fGui.Hwnd, true)
         fGui._freezeKey := fKey
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
+        fGui._isDark := isDark
         fGui.BackColor := isDark ? "1E293B" : "FFFFFF"
         fGui.MarginX := 14, fGui.MarginY := 10
         fGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
@@ -2980,6 +3012,8 @@ ShowRemoteFreezeBanner(cfg, state, alertState, sourceName := "", reason := "") {
         fGui.Add("Text", "xm y+2 w420 c" (isDark ? "F8FAFC" : "0F172A"), bodyText)
         btnDis := fGui.Add("Button", "xm y+8 w96 h26", "Dismiss")
         btnDis.OnEvent("Click", (*) => (state._dismissedRemoteFreezeKey := fKey, HideRemoteFreezeBanner(state)))
+        if (IsSet(Theme))
+            Theme.RegisterControl(fGui, btnDis, "Button")
         fGui.Show("AutoSize NoActivate Hide")
         if (IsSet(ClampPopupToMonitorWorkArea))
             ClampPopupToMonitorWorkArea(fGui.Hwnd, state, 84, false)
@@ -3030,6 +3064,7 @@ ShowRemoteDeadMicBanner(cfg, state) {
         if (IsSet(ApplyWindowCaptureAffinity))
             ApplyWindowCaptureAffinity(bGui.Hwnd, true)
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
+        bGui._isDark := isDark
         bGui.BackColor := isDark ? "1E293B" : "FFFFFF"
         bGui.MarginX := 14, bGui.MarginY := 10
         bGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
@@ -3038,6 +3073,8 @@ ShowRemoteDeadMicBanner(cfg, state) {
         bGui.Add("Text", "xm y+2 w420 c" (isDark ? "F8FAFC" : "0F172A"), "Host mic is unmuted but no audio signal detected — check mic or transmitter")
         btnDis := bGui.Add("Button", "xm y+8 w96 h26", "Dismiss")
         btnDis.OnEvent("Click", (*) => HideRemoteDeadMicBanner(state))
+        if (IsSet(Theme))
+            Theme.RegisterControl(bGui, btnDis, "Button")
         bGui.Show("AutoSize NoActivate Hide")
         if (IsSet(ClampPopupToMonitorWorkArea))
             ClampPopupToMonitorWorkArea(bGui.Hwnd, state, 148, false)

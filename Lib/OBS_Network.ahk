@@ -3463,7 +3463,7 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
         else if (RegExMatch(msg, '"requestId"\s*:\s*"(Reset(?:ProgCrawl|SceneCrawl|CheckDshow|VerifyDshow):[^"]+)"', &mRstId)) {
             _HandleObsSceneResetMessage(cfg, state, mRstId[1], msg)
         }
-        else if (RegExMatch(msg, '"requestId"\s*:\s*"(Freeze(?:Crawl|CheckDshow|CheckMedia|Shot):[^"]+)"', &mFrzId)) {
+        else if (RegExMatch(msg, '"requestId"\s*:\s*"(Freeze(?:Crawl|CheckDshow|CheckMedia|ShotSec|Shot):[^"]+)"', &mFrzId)) {
             if (IsSet(_HandleSceneFreezeObsMessage))
                 _HandleSceneFreezeObsMessage(cfg, state, mFrzId[1], msg)
         }
@@ -4340,7 +4340,19 @@ ExecuteHostToggleFreezeFilter(cfg, state, desiredEnabled := "") {
         return false
 
     curOn := state.HasOwnProp("freezeFilterEnabled") && state.freezeFilterEnabled
-    targetOn := (desiredEnabled = "") ? !curOn : !!desiredEnabled
+    if (desiredEnabled = "") {
+        targetOn := !curOn
+    } else if (desiredEnabled is String) {
+        dLow := StrLower(Trim(desiredEnabled))
+        if (dLow = "" || dLow = "toggle")
+            targetOn := !curOn
+        else if (dLow = "disable" || dLow = "false" || dLow = "off" || dLow = "0")
+            targetOn := false
+        else
+            targetOn := true
+    } else {
+        targetOn := !!desiredEnabled
+    }
     sentAny := false
     for _, t in state.freezeFilterTargets {
         payload := '{"sourceName":"' EscapeJsonStr(t.source) '","filterName":"' EscapeJsonStr(t.filterName) '","filterEnabled":' (targetOn ? "true" : "false") '}'

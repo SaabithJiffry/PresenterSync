@@ -1142,7 +1142,7 @@ ShowWindowsUpdateAvailableDialog(updRes, cfg := "") {
         ? activeRes.primaryActionLabel
         : (isRollback ? ("Roll back to Stable v" activeRes.latest) : "Download && Install Now")
     resOk := (!activeRes.HasOwnProp("ok") || activeRes.ok)
-    primaryDisabled := (alreadyInst && !canSelfInstall) || (!resOk)
+    primaryDisabled := (alreadyInst && !canSelfInstall)
     primaryBtnText := canSelfInstall ? primaryLabel : (alreadyInst ? "Already Installed" : (!resOk ? "Retry Check" : "Open Release Page"))
     btnPrimary := dlg.Add("Button", "x20 y+14 w214 h34 Default" (primaryDisabled ? " Disabled" : ""), primaryBtnText)
     Theme.RegisterControl(dlg, btnPrimary, "Button", "accent")
@@ -1223,6 +1223,10 @@ ShowWindowsUpdateAvailableDialog(updRes, cfg := "") {
 
     OnPrimaryClick(*) {
         resSnap := activeRes
+        if (resSnap.HasOwnProp("ok") && !resSnap.ok) {
+            OnRecheckClick()
+            return
+        }
         isRbNow := (resSnap.HasOwnProp("rollbackAvailable") && resSnap.rollbackAvailable)
         isRiNow := (resSnap.HasOwnProp("reinstallAvailable") && resSnap.reinstallAvailable)
         canInstNow := (resSnap.HasOwnProp("assetUrl") && resSnap.assetUrl != "" && resSnap.HasOwnProp("sha256Url") && resSnap.sha256Url != "" && A_IsCompiled && (resSnap.updateAvailable || isRbNow || isRiNow))
