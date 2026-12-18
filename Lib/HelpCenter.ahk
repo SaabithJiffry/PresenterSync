@@ -115,7 +115,7 @@ GetRemoteHudAnatomyItems() {
             pillTitle: "Unified 4-Gesture Selector, Staged Reset & Cough Hold",
             tier: "PresenterSync Remote Quick Interaction (Mute + Optional Scene Pills)",
             summary: "Configure Single Tap, Double Tap, Long Press (600ms Amber), and Really Long Press (1400ms Cyan/Red) for both Mute and optional Scene pills via the compact Indicator Selector.",
-            states: "• Drag-Cancels-Gesture Safety: Moving > 3px cancels pending holds/taps cleanly.`r`n• Optional Staged Scene Reset: Bindable on Scene pill (Studio Mode only, never touches live Program sources).",
+            states: "• Drag-Cancels-Gesture Safety: Moving > 3px cancels pending holds/taps cleanly.`r`n• Optional Staged Scene Reset: Bindable on Scene pill (resets staged Preview scene only, never touches live Program sources).",
             actions: "• Configure via Remote Tray -> Indicator Appearance -> Configure HUD Gestures & Reset Delay...`r`n• Hold Mute Button >= 350ms when Cough / Push-to-Mute is enabled to mute temporarily until release.",
             configWhere: "• Remote Tray -> Pointer Controls -> Enable Cough / Push-to-Mute (Hold)`r`n• Remote Tray -> Indicator Appearance -> Configure HUD Gestures & Reset Delay..."
         },
