@@ -754,6 +754,24 @@ GetHelpKnowledgeBase() {
         "DIAGNOSTICS & SCREEN-SHARE PRIVACY`r`n`r`n• DiagnosticLogger (logs\\PresenterSync_ErrorLog.log): Captures 50-event rolling breadcrumbs, 5-section context snapshots, PERF_LAG (>120ms) warnings, and 5 MB log rotation—automatically scrubbing passwords, tokens, and pairing codes.`r`n• Screen-Share Capture Exclusion (ExcludeFromCapture / ExcludeSecondaryFromCapture): Applies Windows WDA_EXCLUDEFROMCAPTURE so floating HUD pills and Stage Nudges stay hidden from OBS Display/Window Capture and screen shares.",
         "diagnostic logger error log breadcrumbs redaction perf lag capture exclusion wda_excludefromcapture")
 
+    Add("feat-freeze-filter-hud", "Features", "Audio Routing & OBS Telemetry", "OBS Freeze Filter HUD, Alert Interlock & Companion Controls",
+        "Tray > HUD Panels & Visibility > Show Freeze Filter HUD (Row 4)", "Hold 0.6s / FreezeFilterHotkey", "OFF on fresh install (Opt-In)",
+        "Dynamically detects OBS Freeze Filters across the active scene and PiP sources, interlocks false 'Feed Frozen' alerts, and syncs across Primary, Android, and Web Remote.",
+        "OBS FREEZE FILTER HUD & INTERLOCK`r`n`r`n• Auto-Detection: Inspects active OBS Program scene and visible PiP sources for freeze_filter or freeze-named filters.`r`n• Compact Layer 4 Layout: Pairs [STD] [FRZ] [Scene] right-flush with the HUD stack (shows FROZEN / FRZ / NO FRZ); defaults OFF on fresh installs.`r`n• Guarded Control: Long-Press (~0.6s) toggles Freeze Filter cleanly with mid-hold scene-switch cancel and optional global FreezeFilterHotkey.`r`n• Alert Interlock: Suppresses Tier 2/3 'Feed Frozen' false alarms while Freeze Filter is intentionally ON while keeping Tier 1 Disconnected and Tier 1.5 Corrupted signal-loss alerts active.",
+        "freeze filter frz frozen interlock smartboard obs row 4 hud companion", 0, "cc:4")
+
+    Add("feat-staged-reset-gestures", "Features", "HUD & Appearance", "Staged Preview Scene Reset & Unified All-Pill 4-Gesture Selector",
+        "Control Center > HUD & Theme > Configure HUD Gestures & Reset Delay...", "Single / Double / Long / Very Long", "Safe Defaults + Opt-In Staged Reset",
+        "Configure all 4 gestures across every HUD pill via a compact Indicator Selector, including Studio-Mode-only Staged Preview Scene Reset.",
+        "STAGED SCENE RESET & UNIFIED ALL-PILL GESTURES`r`n`r`n• Unified Indicator Selector: Pick any HUD pill (all 10 pills on Primary; Mute & optional Scene on Windows Remote; Mute, Freeze, Scene & Recording on Android) to map Single Tap, Double Tap, Long Press (0.6s), and Really Long Press (1.4s) independently.`r`n• 0ms Fast Single-Tap: Single-tap executes synchronously with zero delay whenever Double Tap is Off.`r`n• Staged Preview Scene Reset (Opt-In): Assignable to the Scene pill—requires Studio Mode with a different Preview scene, refuses cleanly if Studio Mode is OFF (never touches live Program), and automatically skips any shared camera/capture source currently live on Program.",
+        "staged scene reset preview studio mode unified gestures indicator selector all pills", 0, "cc:4")
+
+    Add("feat-vdesk-topmost-alerts", "Features", "Safety Watchdogs & CLI", "Virtual Desktop Visibility, Topmost Pill Recovery & Remote Alert Controls",
+        "Tray > Bring HUD to Front / Restart Pill & Remote Connection > Alerts", "Automatic Watchdog + 1-Click Recovery", "Active on All Desktops",
+        "Keeps floating HUDs and sync alerts visible across Windows Virtual Desktops, prevents Monitor 2 popup bleed, and provides 1-click topmost HUD recovery.",
+        "VIRTUAL DESKTOPS, TOPMOST RECOVERY & REMOTE ALERTS`r`n`r`n• Virtual Desktop Visibility: Floating HUD pills and automated safety banners stay visible when switching Windows Virtual Desktops without flickering.`r`n• Zero Monitor Bleed: All notification banners and toasts clamp strictly inside the presenting monitor's DPI-aware work area.`r`n• Topmost Z-Order Recovery: Non-activating topmost watchdog keeps pills above fullscreen apps, paired with 1-click 'Bring HUD to Front / Restart Pill' (preserves live OBS/Bridge/Relay connections).`r`n• Remote Alert Controls: Windows Remote offers a Master Alert toggle plus 5 per-category toggles (Voice While Muted, Dead-Air Mic, Feed Health, Version Mismatch, Stage Nudges).",
+        "virtual desktop topmost bring hud to front restart pill monitor bleed remote alerts disable", 0, "cc:4")
+
     ; ==========================================================================
     ; 4. KEYBOARD & CLICKER SHORTCUTS
     ; ==========================================================================
