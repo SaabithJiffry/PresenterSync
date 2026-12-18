@@ -239,7 +239,7 @@ BuildTrayMenu(cfg, state) {
     LiveMenu.Add("Sync Engines", SyncMenu)
     LiveMenu.Add("Pop-Out / Focus Conferencing Window", (*) => FocusConferencingWindow(cfg))
     LiveMenu.Add()
-    LiveMenu.Add("Go Live 10-Second Rehearsal...", (*) => ShowPreFlightRehearsalDialog(cfg, state))
+    LiveMenu.Add("Pre-Flight Readiness Check...", (*) => (IsSet(ShowPreFlightReadinessDialog) ? ShowPreFlightReadinessDialog(cfg, state) : ShowPreFlightRehearsalDialog(cfg, state)))
     A_TrayMenu.Add("Live Controls", LiveMenu)
 
     ; 3. OBS DIRECTOR & STAGE

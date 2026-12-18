@@ -111,6 +111,58 @@ FileAppend('{"schemaVersion": 1, "app": "PresenterSync_Remote", "exportedAtUtc":
 badAppRes := ImportPreferencesJson(cfg2, st, remJsonPath, "PresenterSync")
 AssertTrue(!badAppRes.ok && InStr(badAppRes.error, "mismatch"), "#10: Cross-app mismatch (Remote -> Primary) rejected cleanly")
 
+; --- #1 1-Click Pre-Flight Readiness Check & preflightSummary ---
+pfReady := RunPreFlightReadinessChecks(cfg, st, {
+    obsConnected: true, isMuted: false, osMicMutedDrift: false, deadMicWarn: false, micPeak: 0.22,
+    freeMB: 25000, sceneFreezeState: "ok", freezeFilterAvailable: true, freezeFilterEnabled: false,
+    bridgeRunning: true, pairedCount: 2, excludeFromCapture: true
+})
+AssertTrue(pfReady.checks.Length == 6 && pfReady.overall = "ready" && pfReady.issueCount == 0 && pfReady.passCount == 6,
+    "#1: All-healthy Pre-Flight returns 6 PASS checks and overall=ready")
+
+pfWarn := RunPreFlightReadinessChecks(cfg, st, {
+    obsConnected: true, isMuted: true, osMicMutedDrift: false, deadMicWarn: false, micPeak: 0.15,
+    freeMB: 25000, sceneFreezeState: "ok", freezeFilterAvailable: true, freezeFilterEnabled: true, freezeFilterSource: "Cam 1",
+    bridgeRunning: true, pairedCount: 1, excludeFromCapture: false
+})
+AssertTrue(pfWarn.overall = "warn" && pfWarn.warnCount == 3 && pfWarn.failCount == 0,
+    "#1: Muted mic + Freeze Filter left ON + Capture Exclusion OFF produces 3 WARN checks")
+AssertTrue(pfWarn.checks[2].fixAction = "unmute_mic" && pfWarn.checks[4].fixAction = "unfreeze" && pfWarn.checks[6].fixAction = "enable_capture_excl",
+    "#1: Actionable warnings carry exact 1-click fix actions")
+
+pfFail := RunPreFlightReadinessChecks(cfg, st, {
+    obsConnected: false, isMuted: false, osMicMutedDrift: true, deadMicWarn: false, micPeak: 0.0,
+    freeMB: 300, sceneFreezeState: "frozen", sceneFreezeSource: "Main Cam",
+    bridgeRunning: false, pairedCount: 0, excludeFromCapture: true
+})
+AssertTrue(pfFail.overall = "fail" && pfFail.failCount == 4 && pfFail.checks[1].fixAction = "reconnect_obs" && pfFail.checks[2].fixAction = "fix_os_mute" && pfFail.checks[4].fixAction = "reset_source",
+    "#1: Critical failures carry Reconnect OBS, Fix OS Mute, and Reset Source 1-click fixes")
+
+; Additive preflightSummary over HostBridge, RemoteBridgeClient, WAN Relay, and WebRemoteUI
+st.obsConnected := true
+st.isMuted := false
+st.osMicMutedDrift := false
+st.deadMicWarn := false
+st.lowDiskMb := 12000
+st.sceneFreezeState := "ok"
+st.freezeFilterAvailable := true
+st.freezeFilterEnabled := true
+hb := HostCompanionBridge()
+hb.cfg := cfg
+hb.state := st
+hbJson := hb._BuildMuteStateJson()
+AssertTrue(InStr(hbJson, '"preflightSummary":{') && InStr(hbJson, '"overall":"warn"'), "#1: HostBridge broadcasts additive preflightSummary")
+evPf := ParseHostBridgeWsEvent(hbJson)
+AssertTrue(IsObject(evPf) && evPf.preflightOverall = "warn" && evPf.preflightIssueCount >= 1, "#1: RemoteBridgeClient parses preflightSummary")
+relJson := FormatRelayStatePayload(cfg, st, "state", 1, 1700000000, "s1")
+enc := EncryptRelayPayload(relJson, cfg.InternetPairingCode, "")
+dec := ParseRelayEnvelope(enc, cfg.InternetPairingCode, "")
+AssertTrue(IsObject(dec) && dec.ok && dec.preflightOverall = "warn" && dec.preflightIssueCount >= 1,
+    "#1: Relay envelope decodes preflightSummary",
+    "ok=" (IsObject(dec) ? dec.ok : "noObj") " overall=" (IsObject(dec) ? dec.preflightOverall : "") " cnt=" (IsObject(dec) ? dec.preflightIssueCount : "") " relHas=" InStr(relJson, "preflightSummary"))
+webHtml := BuildWebRemoteHtml("10.4.1", 4456)
+AssertTrue(InStr(webHtml, 'id="pfBadge"') && InStr(webHtml, "m.preflightSummary"), "#1: WebRemoteUI renders compact Pre-Flight readiness badge")
+
 try FileDelete(jsonPath)
 try FileDelete(injPath)
 try FileDelete(remJsonPath)

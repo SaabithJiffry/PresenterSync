@@ -3060,9 +3060,9 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     Theme.RegisterControl(ccGui, btnExportDiagCC, "Button", "tabButton")
     btnExportDiagCC.OnEvent("Click", (*) => ExportSanitizedDiagnostics(cfg, state, "", true))
 
-    btnPreFlightCC := ccGui.Add("Button", "x430 y354 w250 h30", "Go Live 10-Second Rehearsal...")
+    btnPreFlightCC := ccGui.Add("Button", "x430 y354 w250 h30", "Pre-Flight Readiness Check...")
     Theme.RegisterControl(ccGui, btnPreFlightCC, "Button", "tabButton")
-    btnPreFlightCC.OnEvent("Click", (*) => ShowPreFlightRehearsalDialog(cfg, state))
+    btnPreFlightCC.OnEvent("Click", (*) => (IsSet(ShowPreFlightReadinessDialog) ? ShowPreFlightReadinessDialog(cfg, state) : ShowPreFlightRehearsalDialog(cfg, state)))
 
     btnKioskPinCC := ccGui.Add("Button", "x32 y354 w220 h30", "Set / Clear Kiosk PIN...")
     Theme.RegisterControl(ccGui, btnKioskPinCC, "Button", "tabButton")

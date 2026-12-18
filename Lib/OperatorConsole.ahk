@@ -118,13 +118,15 @@ class OperatorConsole {
         c["btnObsFb"].OnEvent("Click", (*) => this._RosterAction("obsfb"))
 
         ; Footer
-        c["btnBookmark"] := g.AddButton("xm y+14 w125 h28", "Bookmark Moment")
+        c["btnPreFlight"] := g.AddButton("xm y+14 w104 h28", "Pre-Flight")
+        c["btnPreFlight"].OnEvent("Click", (*) => (IsSet(ShowPreFlightReadinessDialog) ? ShowPreFlightReadinessDialog(this._cfg, this._state) : 0))
+        c["btnBookmark"] := g.AddButton("x+6 yp w118 h28", "Mark Edit Point")
         c["btnBookmark"].OnEvent("Click", (*) => (IsSet(SessionTimeline) ? SessionTimeline.AddBookmark("Live Bookmark", this._state, "Operator") : 0, this.Refresh()))
-        c["btnFocusConf"] := g.AddButton("x+8 yp w125 h28", "Focus Meet/Zoom")
+        c["btnFocusConf"] := g.AddButton("x+6 yp w118 h28", "Focus Meet/Zoom")
         c["btnFocusConf"].OnEvent("Click", (*) => (IsSet(FocusConferencingWindow) ? FocusConferencingWindow(this._cfg) : 0))
-        c["btnTurnover"] := g.AddButton("x+8 yp w175 h28", "End Session / Next Class")
+        c["btnTurnover"] := g.AddButton("x+6 yp w164 h28", "End Session / Next Class")
         c["btnTurnover"].OnEvent("Click", (*) => (IsSet(ExecuteHostSessionTurnover) ? ExecuteHostSessionTurnover(this._cfg, this._state, true) : 0, this.Refresh()))
-        c["btnClose"] := g.AddButton("x+8 yp w100 h28", "Close")
+        c["btnClose"] := g.AddButton("x+6 yp w84 h28", "Close")
         c["btnClose"].OnEvent("Click", (*) => this.Close())
 
         if (IsSet(Theme)) {
@@ -140,7 +142,7 @@ class OperatorConsole {
             Theme.RegisterControl(g, c["nudgeIn"], "Edit")
             Theme.RegisterControl(g, c["inbox"], "Edit")
             Theme.RegisterControl(g, c["roster"], "ListView")
-            for _, bk in ["btnTrans", "btnResetScene", "btnMic", "btnRec", "btnBrb", "btnPanic", "btnTmr", "btnNudge", "btnFlash", "btnPauseDev", "btnRole", "btnObsFb", "btnBookmark", "btnFocusConf", "btnTurnover", "btnClose"]
+            for _, bk in ["btnTrans", "btnResetScene", "btnMic", "btnRec", "btnBrb", "btnPanic", "btnTmr", "btnNudge", "btnFlash", "btnPauseDev", "btnRole", "btnObsFb", "btnPreFlight", "btnBookmark", "btnFocusConf", "btnTurnover", "btnClose"]
                 Theme.RegisterControl(g, c[bk], "Button")
         }
 
@@ -161,10 +163,11 @@ class OperatorConsole {
             WindowFit.RegisterAnchor(g, c["btnPauseDev"], {B: 1})
             WindowFit.RegisterAnchor(g, c["btnRole"], {B: 1})
             WindowFit.RegisterAnchor(g, c["btnObsFb"], {B: 1})
-            WindowFit.RegisterAnchor(g, c["btnBookmark"], {FX: 0.0, FW: 0.25, B: 1})
-            WindowFit.RegisterAnchor(g, c["btnFocusConf"], {FX: 0.25, FW: 0.25, B: 1})
-            WindowFit.RegisterAnchor(g, c["btnTurnover"], {FX: 0.50, FW: 0.30, B: 1})
-            WindowFit.RegisterAnchor(g, c["btnClose"], {FX: 0.80, FW: 0.20, B: 1})
+            WindowFit.RegisterAnchor(g, c["btnPreFlight"], {FX: 0.0, FW: 0.17, B: 1})
+            WindowFit.RegisterAnchor(g, c["btnBookmark"], {FX: 0.17, FW: 0.20, B: 1})
+            WindowFit.RegisterAnchor(g, c["btnFocusConf"], {FX: 0.37, FW: 0.20, B: 1})
+            WindowFit.RegisterAnchor(g, c["btnTurnover"], {FX: 0.57, FW: 0.28, B: 1})
+            WindowFit.RegisterAnchor(g, c["btnClose"], {FX: 0.85, FW: 0.15, B: 1})
         }
 
         g.OnEvent("Close", (*) => (this.Close(), 0))

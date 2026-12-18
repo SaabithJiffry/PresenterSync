@@ -1341,6 +1341,7 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
     ffEn := (IsObject(state) && state.HasOwnProp("freezeFilterEnabled") && state.freezeFilterEnabled) ? true : false
     ffSrc := (IsObject(state) && state.HasOwnProp("freezeFilterSource")) ? String(state.freezeFilterSource) : ""
     ffName := (IsObject(state) && state.HasOwnProp("freezeFilterName")) ? String(state.freezeFilterName) : ""
+    pfSum := IsSet(BuildPreFlightSummary) ? BuildPreFlightSummary(cfg, state) : { overall: "ready", issueCount: 0, topIssue: "" }
 
     sceneList := _GetHostSceneListForRelay(state)
     studioAct := (IsObject(state) && state.HasOwnProp("studioModeActive") && state.studioModeActive) ? true : false
@@ -1394,6 +1395,7 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
             . ',"freezeFilterEnabled":' (ffEn ? "true" : "false")
             . ',"freezeFilterSource":"' EscapeJsonStr(ffSrc) '"'
             . ',"freezeFilterName":"' EscapeJsonStr(ffName) '"'
+            . ',"preflightSummary":{"overall":"' EscapeJsonStr(pfSum.overall) '","issueCount":' Integer(pfSum.issueCount) ',"topIssue":"' EscapeJsonStr(pfSum.topIssue) '"}'
             . ',"activeScene":"' EscapeJsonStr(activeScene) '"'
             . ',"scenes":' scJson '}'
     }
@@ -1672,6 +1674,7 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
         hasMutedField := (InStr(plain, '"isMuted"') != 0)
         hasObsFb := (InStr(plain, '"obsFallback"') != 0)
         obsFbJson := hasObsFb ? _RelayExtractJsonObject(plain, "obsFallback") : ""
+        pfJson := (InStr(plain, '"preflightSummary"') != 0) ? _RelayExtractJsonObject(plain, "preflightSummary") : ""
         return {
             ok: true,
             encrypted: true,
@@ -1743,7 +1746,10 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             freezeFilterAvailable: _RelayJsonExtractBool(plain, "freezeFilterAvailable", false),
             freezeFilterEnabled: _RelayJsonExtractBool(plain, "freezeFilterEnabled", false),
             freezeFilterSource: _RelayJsonExtractStr(plain, "freezeFilterSource"),
-            freezeFilterName: _RelayJsonExtractStr(plain, "freezeFilterName")
+            freezeFilterName: _RelayJsonExtractStr(plain, "freezeFilterName"),
+            preflightOverall: (pfJson != "" && (_pfo := _RelayJsonExtractStr(pfJson, "overall")) != "" ? _pfo : "ready"),
+            preflightIssueCount: (pfJson != "") ? _RelayJsonExtractInt(pfJson, "issueCount", 0) : 0,
+            preflightTopIssue: (pfJson != "") ? _RelayJsonExtractStr(pfJson, "topIssue") : ""
         }
     }
 

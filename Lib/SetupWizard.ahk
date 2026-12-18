@@ -1504,3 +1504,276 @@ ShowPreFlightRehearsalDialog(cfg, state := "", overrides := "") {
     return { shown: true, testMode: false, result: res, gui: pfGui }
 }
 
+; ==============================================================================
+; #1 (v10.5.0) 1-Click Pre-Flight Readiness Check (6 Live Gates + Inline 1-Click Fixes)
+; Strictly non-blocking (C4) — reads existing live telemetry only.
+; ==============================================================================
+RunPreFlightReadinessChecks(cfg, state := "", overrides := "") {
+    checks := []
+    obsPort := (IsObject(cfg) && cfg.HasOwnProp("ObsWsPort") && Integer(cfg.ObsWsPort) > 0) ? Integer(cfg.ObsWsPort) : 4455
+
+    ; 1. OBS WebSocket Connection
+    obsOk := !!_PreFlightOv(overrides, "obsConnected", IsObject(state) && state.HasOwnProp("obsConnected") ? state.obsConnected : false)
+    targetMic := _PreFlightOv(overrides, "targetMicName", IsObject(cfg) && cfg.HasOwnProp("targetMicName") ? cfg.targetMicName : "Mic/Aux")
+    if (!obsOk)
+        checks.Push({ id: "obs", name: "OBS WebSocket (:" obsPort ")", status: "FAIL", detail: "Disconnected — OBS Studio not reachable on :" obsPort ".", fixAction: "reconnect_obs", fixLabel: "Reconnect OBS" })
+    else
+        checks.Push({ id: "obs", name: "OBS WebSocket (:" obsPort ")", status: "PASS", detail: "Connected to OBS Studio WebSocket v5 (:" obsPort ").", fixAction: "", fixLabel: "" })
+
+    ; 2. Target Mic Status & Live Signal (Unmuted/Muted, OS Drift, Dead-Air, Peak)
+    isMuted := !!_PreFlightOv(overrides, "isMuted", IsObject(state) && state.HasOwnProp("isMuted") ? state.isMuted : false)
+    osDrift := !!_PreFlightOv(overrides, "osMicMutedDrift", IsObject(state) && state.HasOwnProp("osMicMutedDrift") ? state.osMicMutedDrift : false)
+    deadMic := !!_PreFlightOv(overrides, "deadMicWarn", IsObject(state) && state.HasOwnProp("deadMicWarn") ? state.deadMicWarn : false)
+    defaultPeak := (IsObject(state) && state.HasOwnProp("obsMicPeak") && IsNumber(state.obsMicPeak) && Float(state.obsMicPeak) >= 0) ? Float(state.obsMicPeak) : ((IsObject(state) && state.HasOwnProp("voicePeak")) ? Float(state.voicePeak) : 0.0)
+    if (defaultPeak <= 0 && IsSet(AudioMeter) && AudioMeter.HasMethod("GetPeak"))
+        try defaultPeak := Number(AudioMeter.GetPeak())
+    micPeak := Number(_PreFlightOv(overrides, "micPeak", defaultPeak))
+    if (osDrift)
+        checks.Push({ id: "mic", name: "Target Mic & Signal (" targetMic ")", status: "FAIL", detail: "Windows OS mic mute drift detected while OBS is LIVE.", fixAction: "fix_os_mute", fixLabel: "Fix OS Mute" })
+    else if (isMuted)
+        checks.Push({ id: "mic", name: "Target Mic & Signal (" targetMic ")", status: "WARN", detail: Format("Mic is currently MUTED (peak {:.0f}%).", micPeak * 100), fixAction: "unmute_mic", fixLabel: "Unmute Mic" })
+    else if (deadMic)
+        checks.Push({ id: "mic", name: "Target Mic & Signal (" targetMic ")", status: "WARN", detail: "No mic audio signal detected while unmuted (Dead-Air).", fixAction: "", fixLabel: "" })
+    else if (micPeak >= 0.03)
+        checks.Push({ id: "mic", name: "Target Mic & Signal (" targetMic ")", status: "PASS", detail: Format("Unmuted & healthy live signal ({:.0f}% peak).", micPeak * 100), fixAction: "", fixLabel: "" })
+    else
+        checks.Push({ id: "mic", name: "Target Mic & Signal (" targetMic ")", status: "PASS", detail: "Unmuted and ready (speak to verify live level).", fixAction: "", fixLabel: "" })
+
+    ; 3. Disk Space & Recording Readiness
+    freeMB := Number(_PreFlightOv(overrides, "freeMB", -1))
+    if (freeMB < 0) {
+        if (IsObject(state) && state.HasOwnProp("lowDiskMb") && IsNumber(state.lowDiskMb) && Integer(state.lowDiskMb) >= 0) {
+            freeMB := Number(state.lowDiskMb)
+        } else {
+            recDir := (IsObject(state) && state.HasOwnProp("recordDirectory") && Trim(String(state.recordDirectory)) != "") ? Trim(String(state.recordDirectory)) : A_ScriptDir
+            try freeMB := Number(DriveGetSpaceFree(recDir))
+            catch {
+                try freeMB := Number(DriveGetSpaceFree(SubStr(A_ScriptDir, 1, 3)))
+                catch
+                    freeMB := 4096
+            }
+        }
+    }
+    if (freeMB < 512)
+        checks.Push({ id: "disk", name: "Disk Space & Recording Drive", status: "FAIL", detail: Format("Critical low disk space: {} MB free (< 512 MB).", Round(freeMB)), fixAction: "", fixLabel: "" })
+    else if (freeMB < 2048)
+        checks.Push({ id: "disk", name: "Disk Space & Recording Drive", status: "WARN", detail: Format("Low disk space: {} MB free (< 2048 MB).", Round(freeMB)), fixAction: "", fixLabel: "" })
+    else
+        checks.Push({ id: "disk", name: "Disk Space & Recording Drive", status: "PASS", detail: Format("{} MB free — ready for recording.", Round(freeMB)), fixAction: "", fixLabel: "" })
+
+    ; 4. Active Scene Feed & Freeze Filter Status
+    frzSt := StrLower(Trim(String(_PreFlightOv(overrides, "sceneFreezeState", IsObject(state) && state.HasOwnProp("sceneFreezeState") ? state.sceneFreezeState : "ok"))))
+    frzSrc := String(_PreFlightOv(overrides, "sceneFreezeSource", IsObject(state) && state.HasOwnProp("sceneFreezeSource") ? state.sceneFreezeSource : ""))
+    ffAvail := !!_PreFlightOv(overrides, "freezeFilterAvailable", IsObject(state) && state.HasOwnProp("freezeFilterAvailable") ? state.freezeFilterAvailable : false)
+    ffEn := !!_PreFlightOv(overrides, "freezeFilterEnabled", IsObject(state) && state.HasOwnProp("freezeFilterEnabled") ? state.freezeFilterEnabled : false)
+    ffSrc := String(_PreFlightOv(overrides, "freezeFilterSource", IsObject(state) && state.HasOwnProp("freezeFilterSource") ? state.freezeFilterSource : ""))
+    if (frzSt = "frozen" || frzSt = "corrupted" || frzSt = "disconnected")
+        checks.Push({ id: "feed", name: "Active Scene Feed & Freeze", status: "FAIL", detail: "Scene feed " StrUpper(frzSt) (frzSrc != "" ? " (" frzSrc ")" : "") ".", fixAction: "reset_source", fixLabel: "Reset Source" })
+    else if (ffAvail && ffEn)
+        checks.Push({ id: "feed", name: "Active Scene Feed & Freeze", status: "WARN", detail: "Freeze Filter is currently left ON" (ffSrc != "" ? " on '" ffSrc "'" : "") ".", fixAction: "unfreeze", fixLabel: "Unfreeze" })
+    else
+        checks.Push({ id: "feed", name: "Active Scene Feed & Freeze", status: "PASS", detail: ffAvail ? "Active scene feed healthy; Freeze Filter armed (OFF)." : "Active scene feed healthy.", fixAction: "", fixLabel: "" })
+
+    ; 5. Connected Companion Roster
+    defaultBrRun := IsSet(g_HostCompanionBridge) && IsObject(g_HostCompanionBridge) && g_HostCompanionBridge.HasOwnProp("running") ? !!g_HostCompanionBridge.running : false
+    defaultPaired := (IsSet(g_HostCompanionBridge) && IsObject(g_HostCompanionBridge) && g_HostCompanionBridge.HasMethod("GetConnectedClientCount")) ? g_HostCompanionBridge.GetConnectedClientCount() : 0
+    brRun := !!_PreFlightOv(overrides, "bridgeRunning", defaultBrRun)
+    pCount := Integer(_PreFlightOv(overrides, "pairedCount", defaultPaired))
+    if (!brRun)
+        checks.Push({ id: "roster", name: "Connected Companion Roster", status: "WARN", detail: "HostBridge is paused/stopped (enable Remote Connections if needed).", fixAction: "", fixLabel: "" })
+    else if (pCount <= 0)
+        checks.Push({ id: "roster", name: "Connected Companion Roster", status: "PASS", detail: "HostBridge active — 0 remotes currently connected.", fixAction: "", fixLabel: "" })
+    else
+        checks.Push({ id: "roster", name: "Connected Companion Roster", status: "PASS", detail: "HostBridge active — " pCount " companion remote(s) online.", fixAction: "", fixLabel: "" })
+
+    ; 6. Capture Exclusion Status
+    exclOn := !!_PreFlightOv(overrides, "excludeFromCapture", (!IsObject(cfg) || !cfg.HasOwnProp("ExcludeFromCapture") || cfg.ExcludeFromCapture))
+    if (exclOn)
+        checks.Push({ id: "capture", name: "Capture Exclusion Status", status: "PASS", detail: "Universal Capture Exclusion is ON (HUDs & dialogs hidden from OBS/Zoom).", fixAction: "", fixLabel: "" })
+    else
+        checks.Push({ id: "capture", name: "Capture Exclusion Status", status: "WARN", detail: "Capture Exclusion is intentionally OFF (HUDs visible to capture).", fixAction: "enable_capture_excl", fixLabel: "Enable Exclusion" })
+
+    passCount := 0, warnCount := 0, failCount := 0
+    topFail := "", topWarn := ""
+    for _, chk in checks {
+        if (chk.status = "PASS") {
+            passCount += 1
+        } else if (chk.status = "WARN") {
+            warnCount += 1
+            if (topWarn = "")
+                topWarn := chk.name
+        } else {
+            failCount += 1
+            if (topFail = "")
+                topFail := chk.name
+        }
+    }
+    overall := (failCount > 0) ? "fail" : ((warnCount > 0) ? "warn" : "ready")
+    topIssue := (topFail != "") ? topFail : topWarn
+    return {
+        ok: (failCount == 0),
+        overall: overall,
+        issueCount: warnCount + failCount,
+        topIssue: topIssue,
+        passCount: passCount,
+        warnCount: warnCount,
+        failCount: failCount,
+        checks: checks
+    }
+}
+
+; Fast O(1) live summary for Protocol v2 HostBridge / WAN Relay broadcast (zero disk I/O on hot path)
+BuildPreFlightSummary(cfg, state := "") {
+    cachedDisk := (IsObject(state) && state.HasOwnProp("lowDiskMb") && IsNumber(state.lowDiskMb) && Integer(state.lowDiskMb) >= 0) ? Integer(state.lowDiskMb) : 8192
+    res := RunPreFlightReadinessChecks(cfg, state, { freeMB: cachedDisk })
+    return { overall: res.overall, issueCount: res.issueCount, topIssue: res.topIssue }
+}
+
+ExecutePreFlightFixAction(cfg, state, actionKey) {
+    act := StrLower(Trim(String(actionKey)))
+    switch act {
+        case "reconnect_obs":
+            if (IsObject(cfg)) {
+                cfg.EnableWS := true
+                try cfg.WriteBool("Settings", "EnableWS", true)
+            }
+            if (IsSet(SyncTelemetryBackendsFromConfig))
+                try SyncTelemetryBackendsFromConfig(cfg, state)
+            if (IsSet(ConnectObsWebSocket))
+                try ConnectObsWebSocket(cfg, state)
+            return true
+        case "unmute_mic":
+            if (IsSet(ExecuteHostRemoteSetMute))
+                return !!ExecuteHostRemoteSetMute(cfg, state, false)
+            return false
+        case "fix_os_mute":
+            if (IsSet(AudioMeter) && AudioMeter.HasMethod("SetMute"))
+                try AudioMeter.SetMute(false)
+            if (IsObject(state))
+                state.osMicMutedDrift := false
+            return true
+        case "reset_source":
+            if (IsSet(ExecuteHostResetActiveScene))
+                return !!ExecuteHostResetActiveScene(cfg, state)
+            return false
+        case "unfreeze":
+            if (IsSet(ExecuteHostToggleFreezeFilter))
+                return !!ExecuteHostToggleFreezeFilter(cfg, state, false)
+            return false
+        case "enable_capture_excl":
+            if (IsObject(cfg)) {
+                cfg.ExcludeFromCapture := true
+                try cfg.WriteBool("Settings", "ExcludeFromCapture", true)
+            }
+            if (IsSet(CaptureSafety))
+                try CaptureSafety.SyncGlobalCaptureExclusion(true, state, cfg)
+            return true
+    }
+    return false
+}
+
+ShowPreFlightReadinessDialog(cfg, state := "", overrides := "") {
+    res := RunPreFlightReadinessChecks(cfg, state, overrides)
+    if (IsSet(g_IsTestMode) && g_IsTestMode)
+        return { shown: false, testMode: true, result: res }
+
+    winTitle := "PresenterSync - Pre-Flight Readiness Check"
+    existing := Theme.FocusExistingWindow(winTitle)
+    if (IsObject(existing))
+        return { shown: true, testMode: false, result: res, gui: existing }
+
+    pfGui := Gui("+AlwaysOnTop +MaximizeBox", winTitle)
+    pfGui._closed := false
+    pfGui.MarginX := 16
+    pfGui.MarginY := 12
+    Theme.ApplyToWindow(pfGui)
+    Theme.NamedWindows[winTitle] := pfGui
+
+    pfGui.SetFont("s10.5 w700", Theme.UiFont)
+    lblHdr := pfGui.Add("Text", "xm w530", "1-Click Pre-Flight Readiness Check")
+    Theme.RegisterControl(pfGui, lblHdr, "Text")
+    pfGui.SetFont("s9 w400", Theme.UiFont)
+    lblSub := pfGui.Add("Text", "xm y+2 w530", "Instant live diagnostic pass across OBS, mic signal, disk, scene feed, companions & capture safety:")
+    Theme.RegisterControl(pfGui, lblSub, "Text", "muted")
+
+    rowCtrls := []
+    Loop 6 {
+        rIdx := A_Index
+        pfGui.SetFont("s9.5 w700", Theme.UiFont)
+        lblT := pfGui.Add("Text", "xm y+10 w388", "")
+        btnFix := pfGui.Add("Button", "x+8 yp-3 w132 h26 Hidden", "")
+        Theme.RegisterControl(pfGui, lblT, "Text")
+        Theme.RegisterControl(pfGui, btnFix, "Button")
+        pfGui.SetFont("s8.5 w400", Theme.UiFont)
+        lblD := pfGui.Add("Text", "xm+12 y+2 w516", "")
+        Theme.RegisterControl(pfGui, lblD, "Text", "muted")
+        rowCtrls.Push({ title: lblT, detail: lblD, fixBtn: btnFix, action: "" })
+    }
+
+    pfGui.SetFont("s9.5 w700", Theme.UiFont)
+    lblSummary := pfGui.Add("Text", "xm y+12 w530", "")
+    Theme.RegisterControl(pfGui, lblSummary, "Text", "accent")
+
+    RenderReadiness(r) {
+        for idx, chk in r.checks {
+            if (idx > rowCtrls.Length)
+                break
+            rc := rowCtrls[idx]
+            clr := (chk.status = "PASS") ? "10B981" : ((chk.status = "WARN") ? "F59E0B" : "EF4444")
+            rc.title.Opt("c" clr)
+            rc.title.Value := "[" chk.status "] " chk.name
+            rc.detail.Value := chk.detail
+            rc.action := chk.fixAction
+            if (chk.fixAction != "" && chk.fixLabel != "") {
+                rc.fixBtn.Text := chk.fixLabel
+                rc.fixBtn.Visible := true
+            } else {
+                rc.fixBtn.Visible := false
+            }
+        }
+        stTxt := (r.overall = "ready") ? "ALL CLEAR — READY TO GO LIVE" : ((r.overall = "warn") ? "WARNINGS DETECTED" : "ACTION REQUIRED")
+        lblSummary.Value := Format("{} PASS  |  {} WARN  |  {} FAIL  —  {}", r.passCount, r.warnCount, r.failCount, stTxt)
+    }
+    for idx, rc in rowCtrls {
+        rc.fixBtn.OnEvent("Click", ((slot, *) => (
+            (slot.action != "" ? ExecutePreFlightFixAction(cfg, state, slot.action) : 0),
+            RenderReadiness(RunPreFlightReadinessChecks(cfg, state, overrides))
+        )).Bind(rc))
+    }
+    RenderReadiness(res)
+
+    btnRerun := pfGui.Add("Button", "xm y+12 w130 h30", "Re-Run Check")
+    btnFixFw := pfGui.Add("Button", "x+8 yp w120 h30", "Fix Firewall")
+    btnClose := pfGui.Add("Button", "x+180 yp w90 h30 Default", "Close")
+    Theme.RegisterControl(pfGui, btnRerun, "Button", "accent")
+    Theme.RegisterControl(pfGui, btnFixFw, "Button")
+    Theme.RegisterControl(pfGui, btnClose, "Button")
+    btnRerun.OnEvent("Click", (*) => RenderReadiness(RunPreFlightReadinessChecks(cfg, state, overrides)))
+    btnFixFw.OnEvent("Click", (*) => (CreateHostBridgeFirewallRule(cfg.HasOwnProp("BridgePort") ? cfg.BridgePort : 4456), RenderReadiness(RunPreFlightReadinessChecks(cfg, state, overrides))))
+
+    ClosePf2(*) {
+        if (pfGui._closed)
+            return
+        pfGui._closed := true
+        Theme.UnregisterWindow(pfGui, winTitle)
+        pfGui.Destroy()
+    }
+    btnClose.OnEvent("Click", ClosePf2)
+    pfGui.OnEvent("Close", ClosePf2)
+    pfGui.OnEvent("Escape", ClosePf2)
+
+    WindowFit.RegisterAnchor(pfGui, lblHdr, {W: 1})
+    WindowFit.RegisterAnchor(pfGui, lblSub, {W: 1})
+    for _, rc in rowCtrls {
+        WindowFit.RegisterAnchor(pfGui, rc.title, {W: 1})
+        WindowFit.RegisterAnchor(pfGui, rc.fixBtn, {R: 1})
+        WindowFit.RegisterAnchor(pfGui, rc.detail, {W: 1})
+    }
+    WindowFit.RegisterAnchor(pfGui, lblSummary, {W: 1})
+    WindowFit.RegisterAnchor(pfGui, btnRerun, {B: 1})
+    WindowFit.RegisterAnchor(pfGui, btnFixFw, {B: 1})
+    WindowFit.RegisterAnchor(pfGui, btnClose, {R: 1, B: 1})
+    WindowFit.Show(pfGui, "AutoSize Center CaptureSafe")
+    return { shown: true, testMode: false, result: res, gui: pfGui }
+}
+

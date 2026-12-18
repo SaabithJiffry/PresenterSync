@@ -1391,6 +1391,10 @@ ParseHostBridgeWsEvent(rawText) {
     obsFallbackDirectObsAllowed := IsObject(obsFbMap)
         ? JsonCodec.GetBool(obsFbMap, "directObsAllowed", true)
         : (JsonCodec.HasKey(obj, "allowDirectObsFallback") ? JsonCodec.GetBool(obj, "allowDirectObsFallback", true) : true)
+    pfObj := (obj.Has("preflightSummary") && IsObject(obj["preflightSummary"])) ? obj["preflightSummary"] : ""
+    pfOverall := IsObject(pfObj) ? JsonCodec.GetStr(pfObj, "overall", "ready") : "ready"
+    pfIssues := IsObject(pfObj) ? JsonCodec.GetInt(pfObj, "issueCount", 0) : 0
+    pfTop := IsObject(pfObj) ? JsonCodec.GetStr(pfObj, "topIssue") : ""
     return {
         kind: t,
         protocolVersion: JsonCodec.GetInt(obj, "protocolVersion", 1),
@@ -1434,6 +1438,9 @@ ParseHostBridgeWsEvent(rawText) {
         deadMicWarn: JsonCodec.GetBool(obj, "deadMicWarn", false),
         audioClippingWarn: JsonCodec.GetBool(obj, "audioClippingWarn", false),
         recReminderState: JsonCodec.GetStr(obj, "recReminderState", "none"),
+        preflightOverall: pfOverall,
+        preflightIssueCount: pfIssues,
+        preflightTopIssue: pfTop,
         quickNudges: JsonCodec.GetStrArray(obj, "quickNudges"),
         activeScene: JsonCodec.GetStr(obj, "activeScene"),
         scenes: JsonCodec.GetStrArray(obj, "scenes"),
