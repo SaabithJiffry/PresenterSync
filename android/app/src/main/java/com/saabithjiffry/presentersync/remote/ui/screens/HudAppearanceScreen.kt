@@ -514,8 +514,8 @@ private fun FloatingBubbleGesturesCard(
                 onCheckedChange = { v -> configStore.update { it.copy(lockHudPosition = v) } }
             )
             ExplorerSettingToggleRow(
-                title = "Hide HUD from Screen Share / Capture",
-                subtitle = "Apply FLAG_SECURE so screen sharing, OBS capture, and screenshots exclude the floating HUD",
+                title = "Exclude HUDs & App Screens from Screen Capture",
+                subtitle = "Apply FLAG_SECURE so screen sharing, OBS capture, and screenshots exclude both floating HUDs and app screens/dialogs",
                 checked = cfg.hideFromScreenCapture,
                 onCheckedChange = { v -> configStore.update { it.copy(hideFromScreenCapture = v) } }
             )

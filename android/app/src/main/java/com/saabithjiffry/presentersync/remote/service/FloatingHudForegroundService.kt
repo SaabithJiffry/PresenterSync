@@ -287,6 +287,7 @@ class FloatingHudForegroundService : LifecycleService() {
                 sceneOverlayManager.setSuppressedForPodium(podiumActive)
                 overlayManager.showOrUpdate(cfg, conn)
                 sceneOverlayManager.showOrUpdate(cfg, conn)
+                toastBannerManager.syncSecureFlag(cfg.hideFromScreenCapture)
 
                 val snakeCfgKey = "${cfg.showIndicator}|${cfg.themeMode}|${cfg.hudColorPreset}|${cfg.opacityLevel}|${cfg.indicatorScale}|${cfg.hideFromScreenCapture}|${cfg.snakeHighScore}"
                 if (snakeCfgKey != lastSnakeCfgKey) {

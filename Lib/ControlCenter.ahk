@@ -2306,6 +2306,8 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
         }
     }
 
+    if (IsSet(CaptureSafety))
+        try CaptureSafety.SyncGlobalCaptureExclusion(cfg.HasOwnProp("ExcludeFromCapture") ? !!cfg.ExcludeFromCapture : true, state, cfg)
     if (IsSet(ApplyHostObsCredentialsChange))
         ApplyHostObsCredentialsChange(cfg, state, oldObsPw, oldObsMic)
     SyncTelemetryBackendsFromConfig(cfg, state)
@@ -2745,7 +2747,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     chkShowRow2 := ccGui.Add("Checkbox", "x32 y430 w310 h22" (cfg.ShowRow2RecChatHud ? " Checked" : ""), "Show OBS Rec && VCam HUD (Row 3)")
     chkShowRow3 := ccGui.Add("Checkbox", "x360 y430 w170 h22" (cfg.ShowRow3StudioSceneHud ? " Checked" : ""), "Studio && Scene (Row 4)")
     chkShowFreeze := ccGui.Add("Checkbox", "x534 y430 w148 h22" (cfg.ShowFreezeHud ? " Checked" : ""), "Freeze HUD (Row 4)")
-    chkExcludeCapture := ccGui.Add("Checkbox", "x32 y456 w310 h22" (cfg.ExcludeFromCapture ? " Checked" : ""), "Hide HUD from Screen Share / Capture")
+    chkExcludeCapture := ccGui.Add("Checkbox", "x32 y456 w324 h22" (cfg.ExcludeFromCapture ? " Checked" : ""), "Exclude HUDs && Windows from Screen Capture")
     chkExcludeSecCapture := ccGui.Add("Checkbox", "x360 y456 w320 h22" (cfg.ExcludeSecondaryFromCapture ? " Checked" : ""), "Hide Secondary Pill from Capture")
     chkShowZoomLayer := ccGui.Add("Checkbox", "x32 y480 w310 h22" (cfg.ShowZoomLayerHud ? " Checked" : ""), "Show Zoom Chat && Zoom Rec HUD (Row 2)")
     btnHudGestures := ccGui.Add("Button", "x360 y478 w320 h26", "Configure HUD Gestures && Reset Delay...")

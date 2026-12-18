@@ -190,9 +190,9 @@ class ArcadeVault {
         dlg.BackColor := "090B10"
         Theme.NamedWindows["SectorZTerminal"] := dlg
         if (IsSet(ProtectWindowFromCapture)) {
-            try ProtectWindowFromCapture(dlg.Hwnd, true)
+            try ProtectWindowFromCapture(dlg.Hwnd)
         } else if (IsSet(ApplyWindowCaptureAffinity)) {
-            try ApplyWindowCaptureAffinity(dlg.Hwnd, true)
+            try ApplyWindowCaptureAffinity(dlg.Hwnd)
         } else {
             try DllCall("SetWindowDisplayAffinity", "Ptr", dlg.Hwnd, "UInt", 0x11, "Int")
         }

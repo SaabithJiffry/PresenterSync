@@ -685,7 +685,7 @@ internal fun RemoteDashboardScreen(
     if (showKioskPinPrompt) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { showKioskPinPrompt = false },
-            properties = androidx.compose.ui.window.DialogProperties(securePolicy = androidx.compose.ui.window.SecureFlagPolicy.SecureOn),
+            properties = androidx.compose.ui.window.DialogProperties(securePolicy = resolveSecureFlagPolicy(cfg.hideFromScreenCapture)),
             title = { Text("Kiosk PIN Required") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -735,6 +735,7 @@ internal fun RemoteDashboardScreen(
 
     if (showQuickQrScanner) {
         QrScannerDialog(
+            hideFromScreenCapture = cfg.hideFromScreenCapture,
             onPayloadScanned = { payload ->
                 showQuickQrScanner = false
                 scope.launch {

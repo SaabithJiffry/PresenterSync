@@ -815,7 +815,7 @@ class Theme {
             isDark := this.IsDarkMode()
         this.ApplyMenuTheme(isDark)
         this.ApplyTitleBarTheme(guiObj.Hwnd, isDark)
-        shouldExclude := (excludeFromCapture != "") ? !!excludeFromCapture : true
+        shouldExclude := (excludeFromCapture != "") ? !!excludeFromCapture : (IsSet(CaptureSafety) ? CaptureSafety.IsGlobalExcludeEnabled() : true)
         if (IsSet(ProtectWindowFromCapture))
             try ProtectWindowFromCapture(guiObj.Hwnd, shouldExclude)
         try {
@@ -3389,7 +3389,7 @@ PromptKioskPinModal(promptText, title := "PresenterSync Kiosk Lock", allowEmpty 
     if (IsSet(ProtectWindowFromCapture)) {
         try ProtectWindowFromCapture(g.Hwnd)
     } else if (IsSet(ApplyWindowCaptureAffinity)) {
-        try ApplyWindowCaptureAffinity(g.Hwnd, true)
+        try ApplyWindowCaptureAffinity(g.Hwnd)
     }
     if (IsSet(WindowFit))
         WindowFit.Show(g, "AutoSize Center")

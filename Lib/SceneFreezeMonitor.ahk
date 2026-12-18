@@ -920,7 +920,7 @@ ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
     try {
         fGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PresenterSyncFreezeBanner")
         if (IsSet(ApplyWindowCaptureAffinity))
-            ApplyWindowCaptureAffinity(fGui.Hwnd, true)
+            ApplyWindowCaptureAffinity(fGui.Hwnd)
         fGui._freezeKey := alertState "|" sourceName "|" reason
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
         bgHex := isDark ? "1E293B" : "FFFFFF"

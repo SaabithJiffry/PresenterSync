@@ -106,6 +106,7 @@ fun QrScannerDialog(
     onPayloadScanned: (ParsedConnectionPayload) -> Unit = {},
     bridgeHandoffOnly: Boolean = false,
     onBridgeHandoffScanned: ((BridgeHandoffTarget) -> Unit)? = null,
+    hideFromScreenCapture: Boolean = true,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -173,7 +174,7 @@ fun QrScannerDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)
+        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = resolveSecureFlagPolicy(hideFromScreenCapture))
     ) {
         Surface(
             modifier = Modifier

@@ -301,7 +301,11 @@ class WindowFit {
                 g.Opt("+E0x02000000") ; WS_EX_COMPOSITED for flicker-free scroll/resize/tab painting
         }
         if (wantCaptureSafe) {
-            try DllCall("user32\SetWindowDisplayAffinity", "ptr", hwnd, "uint", 0x11)
+            if (IsSet(ProtectWindowFromCapture)) {
+                try ProtectWindowFromCapture(hwnd)
+            } else {
+                try DllCall("user32\SetWindowDisplayAffinity", "ptr", hwnd, "uint", 0x11)
+            }
         }
 
         showCmd := (!firstTime)

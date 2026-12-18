@@ -106,16 +106,34 @@ for _, k in ["MicGui", "SecondaryMicGui", "RecGui", "ChatGui", "StudioGui", "Sce
         try st.%k%.Destroy()
 }
 
-; 4. CaptureSafety OS-build fallback + Theme.ApplyToWindow auto-protection + secret-free TrayTips
+; 4. CaptureSafety OS-build fallback + Theme.ApplyToWindow universal live capture-exclusion parity + secret-free TrayTips
 AssertTrue(CaptureSafety.ResolveDesiredAffinity(true, 19041) == 0x11, "CaptureSafety resolves WDA_EXCLUDEFROMCAPTURE (0x11) on >=19041")
 AssertTrue(CaptureSafety.ResolveDesiredAffinity(true, 18363) == 0x01, "CaptureSafety falls back to WDA_MONITOR (0x01) on legacy <19041")
 AssertTrue(CaptureSafety.ResolveDesiredAffinity(false, 19041) == 0x00, "CaptureSafety resolves WDA_NONE (0x00) when exclude=false")
 
+; Universal OFF -> newly opened dialog inherits WDA_NONE (0x00); toggling ON updates open dialog live to 0x11
+dlgOff := Gui("+AlwaysOnTop -MinimizeBox -MaximizeBox", "CaptureSafetyThemeTestOff")
+Theme.ApplyToWindow(dlgOff)
+dlgOff.Show("x-32000 y-32000 w160 h60 NoActivate")
+affDlgOff := GetWinAffinity(dlgOff.Hwnd)
+AssertTrue(affDlgOff.ok && affDlgOff.aff == 0x00, "Theme.ApplyToWindow respects universal ExcludeFromCapture=false (0x00)")
+
+CaptureSafety.SyncGlobalCaptureExclusion(true)
+affDlgLiveOn := GetWinAffinity(dlgOff.Hwnd)
+AssertTrue(affDlgLiveOn.ok && affDlgLiveOn.aff == 0x11, "SyncGlobalCaptureExclusion(true) protects already-open dialog live (0x11)")
+
+CaptureSafety.SyncGlobalCaptureExclusion(false)
+affDlgLiveOff := GetWinAffinity(dlgOff.Hwnd)
+AssertTrue(affDlgLiveOff.ok && affDlgLiveOff.aff == 0x00, "SyncGlobalCaptureExclusion(false) unprotects already-open dialog live (0x00)")
+Theme.UnregisterWindow(dlgOff)
+dlgOff.Destroy()
+
+CaptureSafety.SetGlobalExclude(true)
 dlg := Gui("+AlwaysOnTop -MinimizeBox -MaximizeBox", "CaptureSafetyThemeTest")
 Theme.ApplyToWindow(dlg)
 dlg.Show("x-32000 y-32000 w160 h60 NoActivate")
 affDlg := GetWinAffinity(dlg.Hwnd)
-AssertTrue(affDlg.ok && affDlg.aff == 0x11, "Theme.ApplyToWindow automatically protects dialogs from capture (0x11)")
+AssertTrue(affDlg.ok && affDlg.aff == 0x11, "Theme.ApplyToWindow automatically protects dialogs when ExcludeFromCapture=true (0x11)")
 Theme.UnregisterWindow(dlg)
 dlg.Destroy()
 

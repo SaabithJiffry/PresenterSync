@@ -1436,7 +1436,7 @@ _RenderStageNudgeBannerNow(msgText, accentHex := "F59E0B", durationMs := 4500, s
     nGui := ""
     try {
         nGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x20 +E0x08000000", "PresenterSyncStageBanner")
-        ApplyWindowCaptureAffinity(nGui.Hwnd, true)
+        ApplyWindowCaptureAffinity(nGui.Hwnd)
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
         bgHex := isDark ? "1E293B" : "FFFFFF"
         fgHex := isDark ? "F8FAFC" : "0F172A"
@@ -2169,7 +2169,7 @@ ShowMicNoSignalBanner(cfg, state) {
     try {
         bGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PresenterSyncMicNoSignalBanner")
         if (IsSet(ApplyWindowCaptureAffinity))
-            ApplyWindowCaptureAffinity(bGui.Hwnd, true)
+            ApplyWindowCaptureAffinity(bGui.Hwnd)
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
         bGui._isDark := isDark
         bGui.BackColor := isDark ? "1E293B" : "FFFFFF"
@@ -2965,12 +2965,13 @@ ToggleHudAutoDodge(cfg, state := "", *) {
 }
 
 ; --- HUD CREATION, LAYOUT & STYLING ---
-ApplyWindowCaptureAffinity(hwnd, exclude := true) {
+ApplyWindowCaptureAffinity(hwnd, exclude := "") {
     if (!hwnd)
         return false
+    useExclude := (exclude = "") ? (IsSet(CaptureSafety) ? CaptureSafety.IsGlobalExcludeEnabled() : true) : !!exclude
     if (IsSet(ProtectWindowFromCapture))
-        return ProtectWindowFromCapture(hwnd, exclude)
-    try return !!DllCall("user32\SetWindowDisplayAffinity", "Ptr", hwnd, "UInt", exclude ? 0x00000011 : 0x00000000, "Int")
+        return ProtectWindowFromCapture(hwnd, useExclude)
+    try return !!DllCall("user32\SetWindowDisplayAffinity", "Ptr", hwnd, "UInt", useExclude ? 0x00000011 : 0x00000000, "Int")
     catch
         return false
 }
@@ -2979,6 +2980,10 @@ ApplyHudCaptureExclusion(cfg, state) {
     if (!IsObject(state))
         return
     exclPrim := (IsObject(cfg) && cfg.HasOwnProp("ExcludeFromCapture")) ? !!cfg.ExcludeFromCapture : true
+    if (IsSet(CaptureSafety)) {
+        CaptureSafety.SyncGlobalCaptureExclusion(exclPrim, state, cfg)
+        return
+    }
     exclSec := (IsObject(cfg) && cfg.HasOwnProp("ExcludeSecondaryFromCapture")) ? !!cfg.ExcludeSecondaryFromCapture : true
     for _, g in GetHudGuiList(state, false)
         ApplyWindowCaptureAffinity(g.Hwnd, exclPrim)
@@ -3628,7 +3633,7 @@ ShowPrimaryVersionMismatchBanner(cfg, state, peerId, peerName, peerVer) {
     try {
         vGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PresenterSyncVersionMismatchBanner")
         if (IsSet(ApplyWindowCaptureAffinity))
-            ApplyWindowCaptureAffinity(vGui.Hwnd, true)
+            ApplyWindowCaptureAffinity(vGui.Hwnd)
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
         vGui._isDark := isDark
         vGui.BackColor := isDark ? "1E293B" : "FFFFFF"

@@ -31,6 +31,7 @@ class FloatingToastBannerManager(
     private val handler = Handler(Looper.getMainLooper())
 
     private var bannerView: LinearLayout? = null
+    private var bannerParams: WindowManager.LayoutParams? = null
     private var attached = false
 
     private val dismissRunnable = Runnable { hide() }
@@ -154,8 +155,26 @@ class FloatingToastBannerManager(
             runCatching {
                 windowManager.addView(container, params)
                 bannerView = container
+                bannerParams = params
                 attached = true
                 handler.postDelayed(dismissRunnable, durationMs)
+            }
+        }
+    }
+
+    fun syncSecureFlag(hideFromScreenCapture: Boolean) {
+        handler.post {
+            val view = bannerView ?: return@post
+            val params = bannerParams ?: return@post
+            if (!attached) return@post
+            val hasSecure = (params.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+            if (hideFromScreenCapture != hasSecure) {
+                params.flags = if (hideFromScreenCapture) {
+                    params.flags or WindowManager.LayoutParams.FLAG_SECURE
+                } else {
+                    params.flags and WindowManager.LayoutParams.FLAG_SECURE.inv()
+                }
+                runCatching { windowManager.updateViewLayout(view, params) }
             }
         }
     }
@@ -170,6 +189,7 @@ class FloatingToastBannerManager(
             runCatching { windowManager.removeViewImmediate(bannerView) }
         }
         bannerView = null
+        bannerParams = null
         attached = false
     }
 }

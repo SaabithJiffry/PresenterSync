@@ -481,6 +481,7 @@ fun PointerSettingsScreen(
         CaptureClickerButtonDialog(
             currentKey = cfg.hwMuteHotkey,
             lastCaptured = lastCapturedKey,
+            hideFromScreenCapture = cfg.hideFromScreenCapture,
             onKeySelected = { keyCodeName ->
                 InAppKeyMonitor.captureNextKeyMode.set(false)
                 app.configStore.update { it.copy(hwMuteHotkey = keyCodeName) }
@@ -499,6 +500,7 @@ fun PointerSettingsScreen(
             initialExit = cfg.exitShortcut,
             lastCaptured = lastCapturedKey,
             formFactor = formFactor,
+            hideFromScreenCapture = cfg.hideFromScreenCapture,
             onSave = { t, e ->
                 app.configStore.update {
                     it.copy(
@@ -518,6 +520,7 @@ fun PointerSettingsScreen(
 private fun CaptureClickerButtonDialog(
     currentKey: String,
     lastCaptured: CapturedKeyEvent?,
+    hideFromScreenCapture: Boolean = true,
     onKeySelected: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -539,7 +542,7 @@ private fun CaptureClickerButtonDialog(
     val formFactor = rememberFormFactor(com.saabithjiffry.presentersync.remote.config.DeviceProfileMode.AUTO)
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)
+        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = resolveSecureFlagPolicy(hideFromScreenCapture))
     ) {
         Surface(
             modifier = Modifier
@@ -649,6 +652,7 @@ private fun EditShortcutsDialog(
     initialExit: String,
     lastCaptured: CapturedKeyEvent?,
     formFactor: ResolvedFormFactor,
+    hideFromScreenCapture: Boolean = true,
     onSave: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -674,7 +678,7 @@ private fun EditShortcutsDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)
+        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = resolveSecureFlagPolicy(hideFromScreenCapture))
     ) {
         Surface(
             modifier = Modifier

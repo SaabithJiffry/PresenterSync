@@ -821,6 +821,8 @@ class RemoteState {
 }
 
 AppConfig := RemoteConfig()
+if (IsSet(CaptureSafety))
+    CaptureSafety.SetGlobalExclude(AppConfig.ExcludeFromCapture)
 Theme.Init(AppConfig.ThemeMode)
 AppState := RemoteState(AppConfig)
 DiagnosticLogger.BindContext(AppConfig, AppState)
@@ -2898,7 +2900,7 @@ EvaluateRemoteVersionMismatchPrompt(cfg, state, hostVer) {
     try {
         vGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PresenterSyncRemoteVersionMismatch")
         if (IsSet(ApplyWindowCaptureAffinity))
-            ApplyWindowCaptureAffinity(vGui.Hwnd, true)
+            ApplyWindowCaptureAffinity(vGui.Hwnd)
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
         vGui._isDark := isDark
         vGui.BackColor := isDark ? "1E293B" : "FFFFFF"
@@ -3000,7 +3002,7 @@ ShowRemoteFreezeBanner(cfg, state, alertState, sourceName := "", reason := "") {
     try {
         fGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PresenterSyncRemoteFreezeBanner")
         if (IsSet(ApplyWindowCaptureAffinity))
-            ApplyWindowCaptureAffinity(fGui.Hwnd, true)
+            ApplyWindowCaptureAffinity(fGui.Hwnd)
         fGui._freezeKey := fKey
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
         fGui._isDark := isDark
@@ -3062,7 +3064,7 @@ ShowRemoteDeadMicBanner(cfg, state) {
     try {
         bGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PresenterSyncRemoteDeadMicBanner")
         if (IsSet(ApplyWindowCaptureAffinity))
-            ApplyWindowCaptureAffinity(bGui.Hwnd, true)
+            ApplyWindowCaptureAffinity(bGui.Hwnd)
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
         bGui._isDark := isDark
         bGui.BackColor := isDark ? "1E293B" : "FFFFFF"
@@ -3909,14 +3911,18 @@ RefreshRemoteHudAppearance(cfg, state) {
     }
 
     ApplyHudClickThroughStyle(cfg, state)
-    excl := cfg.HasOwnProp("ExcludeFromCapture") ? cfg.ExcludeFromCapture : true
-    if (IsObject(state.MicGui))
-        ApplyWindowCaptureAffinity(state.MicGui.Hwnd, excl)
-    if (IsObject(state.SceneGui))
-        ApplyWindowCaptureAffinity(state.SceneGui.Hwnd, excl)
-    if (state.HasOwnProp("quickDeckGui") && IsObject(state.quickDeckGui)) {
-        try if (WinExist("ahk_id " state.quickDeckGui.Hwnd))
-            ApplyWindowCaptureAffinity(state.quickDeckGui.Hwnd, excl)
+    excl := cfg.HasOwnProp("ExcludeFromCapture") ? !!cfg.ExcludeFromCapture : true
+    if (IsSet(CaptureSafety)) {
+        CaptureSafety.SyncGlobalCaptureExclusion(excl, state, cfg)
+    } else {
+        if (IsObject(state.MicGui))
+            ApplyWindowCaptureAffinity(state.MicGui.Hwnd, excl)
+        if (IsObject(state.SceneGui))
+            ApplyWindowCaptureAffinity(state.SceneGui.Hwnd, excl)
+        if (state.HasOwnProp("quickDeckGui") && IsObject(state.quickDeckGui)) {
+            try if (WinExist("ahk_id " state.quickDeckGui.Hwnd))
+                ApplyWindowCaptureAffinity(state.quickDeckGui.Hwnd, excl)
+        }
     }
     UpdateAutoDodgeTimer(cfg, state)
     UpdateRemoteIdleDimTimer(cfg, state)
@@ -4331,7 +4337,7 @@ BuildRemoteTrayMenu(cfg, state) {
     _AddRemoteCheckedMenuItem(BehaviorMenu, "Auto-Dodge HUD on Hover", ToggleHudAutoDodge.Bind(cfg, state), cfg.HudAutoDodge)
     _AddRemoteCheckedMenuItem(BehaviorMenu, "Auto-Dim HUD When Idle (10s)", (*) => ToggleHudOptionAndRebuild(cfg, state, "EnableIdleAutoDim", "Appearance", RefreshRemoteHudAppearance, BuildRemoteTrayMenu), cfg.EnableIdleAutoDim)
     _AddRemoteCheckedMenuItem(BehaviorMenu, "Lock Pill Position", (*) => ToggleHudOptionAndRebuild(cfg, state, "LockHudPosition", "Appearance", RefreshRemoteHudAppearance, BuildRemoteTrayMenu), cfg.LockHudPosition)
-    _AddRemoteCheckedMenuItem(BehaviorMenu, "Hide HUD from Screen Share / Capture", (*) => ToggleHudOptionAndRebuild(cfg, state, "ExcludeFromCapture", "Appearance", RefreshRemoteHudAppearance, BuildRemoteTrayMenu), cfg.ExcludeFromCapture)
+    _AddRemoteCheckedMenuItem(BehaviorMenu, "Exclude HUDs && Windows from Screen Capture", (*) => ToggleHudOptionAndRebuild(cfg, state, "ExcludeFromCapture", "Appearance", RefreshRemoteHudAppearance, BuildRemoteTrayMenu), cfg.ExcludeFromCapture)
     BehaviorMenu.Add("Configure HUD Gestures && Reset Delay...", (*) => ShowHudGestureSettingsUI(cfg, state, "remote"))
     VisModeMenu := Menu()
     for _, vMode in ["Always", "MutedOrAlert", "CornerTallyDot"]
@@ -5035,7 +5041,7 @@ ShowRemoteBridgePairDialog(cfg, state, onAppliedFn := "") {
     if (IsObject(bDlgRes.existing))
         return bDlgRes.existing
     bDlg := bDlgRes.gui
-    try ApplyWindowCaptureAffinity(bDlg.Hwnd, true)
+    try ApplyWindowCaptureAffinity(bDlg.Hwnd)
     bDlg._hBmp := 0
     bDlg._cntFn := ""
     bDlg._closed := false
@@ -5352,6 +5358,19 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     }
     chkAlertsMaster.OnEvent("Click", UpdateAlertChecks)
     UpdateAlertChecks()
+
+    ; Universal Screen-Capture Exclusion Toggle (live-synced across HUDs + ALL Remote windows)
+    exclCapOn := (!cfg.HasOwnProp("ExcludeFromCapture") || cfg.ExcludeFromCapture)
+    chkExcludeCapture := AddThemedCtrl(dlg, "Checkbox", "xm w360 y+8" (exclCapOn ? " Checked" : ""), "Exclude HUDs && Windows from Screen Capture")
+    lblExcludeHint := AddThemedCtrl(dlg, "Text", "xm w360 y+2", "Disable to make floating HUDs and all Remote windows visible to OBS/Zoom/screen recording.", "Text", "muted")
+    OnRemoteExcludeToggle(*) {
+        cfg.ExcludeFromCapture := !!chkExcludeCapture.Value
+        try cfg.WriteBool("Appearance", "ExcludeFromCapture", cfg.ExcludeFromCapture)
+        if (IsSet(CaptureSafety))
+            CaptureSafety.SyncGlobalCaptureExclusion(cfg.ExcludeFromCapture, state, cfg)
+        try BuildRemoteTrayMenu(cfg, state)
+    }
+    chkExcludeCapture.OnEvent("Click", OnRemoteExcludeToggle)
 
     UpdateModeFields(*) {
         isInternet := (ddlNetMode.Value == 2)
@@ -5688,6 +5707,10 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
         cfg.AlertFeedHealth := !!chkAlertFeed.Value
         cfg.AlertVersionMismatch := !!chkAlertVer.Value
         cfg.AlertStageNudges := !!chkAlertNudges.Value
+        cfg.ExcludeFromCapture := !!chkExcludeCapture.Value
+        cfg.WriteBool("Appearance", "ExcludeFromCapture", cfg.ExcludeFromCapture)
+        if (IsSet(CaptureSafety))
+            CaptureSafety.SyncGlobalCaptureExclusion(cfg.ExcludeFromCapture, state, cfg)
         cfg.WriteBool("Alerts", "EnableAlertNotifications", cfg.EnableAlertNotifications)
         cfg.WriteBool("Alerts", "AlertMicMutedVoice", cfg.AlertMicMutedVoice)
         cfg.WriteBool("Appearance", "EnableVoiceWhileMutedAlert", cfg.EnableVoiceWhileMutedAlert)
@@ -5738,6 +5761,8 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     WindowFit.RegisterAnchor(dlg, chkAlertFeed, {FX: 0.0, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, chkAlertVer, {FX: 0.5, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, chkAlertNudges, {W: 1})
+    WindowFit.RegisterAnchor(dlg, chkExcludeCapture, {W: 1})
+    WindowFit.RegisterAnchor(dlg, lblExcludeHint, {W: 1})
     WindowFit.RegisterAnchor(dlg, statusTxt, {W: 1})
     WindowFit.RegisterAnchor(dlg, btnTest, {FX: 0.0, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, btnGuide, {FX: 0.5, FW: 0.5})

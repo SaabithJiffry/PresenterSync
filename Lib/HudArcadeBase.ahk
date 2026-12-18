@@ -335,7 +335,7 @@ class HudArcadeBase {
             surf.hwnd := g.Hwnd
             surf.exStyle := DllCall("GetWindowLongPtr", "Ptr", g.Hwnd, "Int", -20, "Ptr")
             if (IsSet(ApplyWindowCaptureAffinity)) {
-                try ApplyWindowCaptureAffinity(g.Hwnd, true)
+                try ApplyWindowCaptureAffinity(g.Hwnd)
             } else {
                 try DllCall("SetWindowDisplayAffinity", "Ptr", g.Hwnd, "UInt", 0x11, "Int")
             }

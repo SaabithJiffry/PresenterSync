@@ -14,7 +14,9 @@ class CaptureSafety {
     static LastFailureCount := 0
     static LastErrorCode := 0
     static LastMode := ""
+    static GlobalExcludeEnabled := true
     static ProtectedWindows := Map()
+    static TrackedWindows := Map()
     static _MicroToastGui := ""
     static _MicroToastTimerFn := ""
 
@@ -34,23 +36,48 @@ class CaptureSafety {
         return (build >= this.MIN_EXCLUSION_BUILD) ? this.WDA_EXCLUDEFROMCAPTURE : this.WDA_MONITOR
     }
 
-    static ProtectWindow(hwnd, exclude := true, osBuildOverride := "") {
+    static _PruneDeadTrackedWindows() {
+        if (this.TrackedWindows.Count <= 48)
+            return
+        dead := []
+        for h, _ in this.TrackedWindows {
+            if (!DllCall("user32\IsWindow", "Ptr", h, "Int"))
+                dead.Push(h)
+        }
+        for h in dead
+            try this.TrackedWindows.Delete(h)
+    }
+
+    static IsGlobalExcludeEnabled() {
+        return !!this.GlobalExcludeEnabled
+    }
+
+    static SetGlobalExclude(exclude) {
+        this.GlobalExcludeEnabled := !!exclude
+        return this.GlobalExcludeEnabled
+    }
+
+    static ProtectWindow(hwnd, exclude := "", osBuildOverride := "") {
         if (!hwnd)
             return false
-        desired := this.ResolveDesiredAffinity(exclude, osBuildOverride)
+        useExclude := (exclude = "") ? !!this.GlobalExcludeEnabled : !!exclude
+        desired := this.ResolveDesiredAffinity(useExclude, osBuildOverride)
         applied := desired
         ok := false
         try ok := !!DllCall("user32\SetWindowDisplayAffinity", "Ptr", hwnd, "UInt", desired, "Int")
         catch
             ok := false
 
-        if (!ok && exclude && desired == this.WDA_EXCLUDEFROMCAPTURE) {
+        if (!ok && useExclude && desired == this.WDA_EXCLUDEFROMCAPTURE) {
             try ok := !!DllCall("user32\SetWindowDisplayAffinity", "Ptr", hwnd, "UInt", this.WDA_MONITOR, "Int")
             catch
                 ok := false
             if (ok)
                 applied := this.WDA_MONITOR
         }
+
+        this.TrackedWindows[hwnd] := { exclude: useExclude, applied: applied, tick: A_TickCount }
+        this._PruneDeadTrackedWindows()
 
         if (!ok) {
             this.LastFailureCount += 1
@@ -62,12 +89,92 @@ class CaptureSafety {
             return false
         }
 
-        this.LastMode := (!exclude ? "none" : (applied == this.WDA_EXCLUDEFROMCAPTURE ? "exclude" : "monitor_fallback"))
-        if (exclude)
+        this.LastMode := (!useExclude ? "none" : (applied == this.WDA_EXCLUDEFROMCAPTURE ? "exclude" : "monitor_fallback"))
+        if (useExclude)
             this.ProtectedWindows[hwnd] := { exclude: true, applied: applied, tick: A_TickCount }
         else if (this.ProtectedWindows.Has(hwnd))
             this.ProtectedWindows.Delete(hwnd)
         return true
+    }
+
+    ; Live universal sync: updates GlobalExcludeEnabled and immediately applies WDA_EXCLUDEFROMCAPTURE / WDA_NONE
+    ; across ALL tracked windows, open Theme dialogs, micro-toasts, alert banners, popovers, and HUD pills.
+    static SyncGlobalCaptureExclusion(exclude, state := "", cfg := "") {
+        en := !!exclude
+        this.GlobalExcludeEnabled := en
+        targets := Map()
+        dead := []
+        for h, _ in this.TrackedWindows {
+            if (DllCall("user32\IsWindow", "Ptr", h, "Int"))
+                targets[h] := true
+            else
+                dead.Push(h)
+        }
+        for h in dead
+            try this.TrackedWindows.Delete(h)
+
+        if (IsSet(Theme) && IsObject(Theme.OpenWindows)) {
+            for h, gObj in Theme.OpenWindows {
+                if (h && DllCall("user32\IsWindow", "Ptr", h, "Int"))
+                    targets[h] := true
+            }
+        }
+        if (IsObject(this._MicroToastGui)) {
+            try if (this._MicroToastGui.Hwnd && DllCall("user32\IsWindow", "Ptr", this._MicroToastGui.Hwnd, "Int"))
+                targets[this._MicroToastGui.Hwnd] := true
+        }
+        global g_StageNudgeGui
+        if (IsSet(g_StageNudgeGui) && IsObject(g_StageNudgeGui)) {
+            try if (g_StageNudgeGui.Hwnd && DllCall("user32\IsWindow", "Ptr", g_StageNudgeGui.Hwnd, "Int"))
+                targets[g_StageNudgeGui.Hwnd] := true
+        }
+
+        secHwnd := 0
+        if (IsObject(state)) {
+            if (IsSet(GetHudGuiList)) {
+                try {
+                    for _, g in GetHudGuiList(state, false) {
+                        if (IsObject(g) && g.Hwnd && DllCall("user32\IsWindow", "Ptr", g.Hwnd, "Int"))
+                            targets[g.Hwnd] := true
+                    }
+                }
+            } else {
+                for _, prop in ["MicGui", "SceneGui"] {
+                    if (state.HasOwnProp(prop) && IsObject(state.%prop%)) {
+                        try if (state.%prop%.Hwnd && DllCall("user32\IsWindow", "Ptr", state.%prop%.Hwnd, "Int"))
+                            targets[state.%prop%.Hwnd] := true
+                    }
+                }
+            }
+            for _, prop in ["quickDeckGui", "_deadMicBannerGui", "_activeVersionMismatchGui", "_streamPopoverGui"] {
+                if (state.HasOwnProp(prop) && IsObject(state.%prop%)) {
+                    try if (state.%prop%.Hwnd && DllCall("user32\IsWindow", "Ptr", state.%prop%.Hwnd, "Int"))
+                        targets[state.%prop%.Hwnd] := true
+                }
+            }
+            if (state.HasOwnProp("_freezeState") && IsObject(state._freezeState) && state._freezeState.HasOwnProp("activeGui") && IsObject(state._freezeState.activeGui)) {
+                try if (state._freezeState.activeGui.Hwnd && DllCall("user32\IsWindow", "Ptr", state._freezeState.activeGui.Hwnd, "Int"))
+                    targets[state._freezeState.activeGui.Hwnd] := true
+            }
+            if (state.HasOwnProp("SecondaryMicGui") && IsObject(state.SecondaryMicGui)) {
+                try if (state.SecondaryMicGui.Hwnd && DllCall("user32\IsWindow", "Ptr", state.SecondaryMicGui.Hwnd, "Int"))
+                    secHwnd := state.SecondaryMicGui.Hwnd
+            }
+        }
+
+        updated := 0
+        for h, _ in targets {
+            if (secHwnd && h == secHwnd)
+                continue
+            if (this.ProtectWindow(h, en))
+                updated += 1
+        }
+        if (secHwnd) {
+            exclSec := (IsObject(cfg) && cfg.HasOwnProp("ExcludeSecondaryFromCapture")) ? !!cfg.ExcludeSecondaryFromCapture : en
+            if (this.ProtectWindow(secHwnd, exclSec))
+                updated += 1
+        }
+        return updated
     }
 
     static VerifyHudProtection(hwnds, expectedExclude := true, osBuildOverride := "") {
@@ -310,7 +417,7 @@ class CaptureSafety {
         }
     }
 
-    static ShowMicroToast(text, durationMs := 1800, anchorHwnd := 0, exclude := true) {
+    static ShowMicroToast(text, durationMs := 1800, anchorHwnd := 0, exclude := "") {
         txt := Trim(String(text))
         if (txt = "") {
             this.HideMicroToast()
@@ -322,7 +429,8 @@ class CaptureSafety {
             if (!IsObject(this._MicroToastGui)) {
                 this._MicroToastGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x80000 +E0x00000020 -DPIScale", "PresenterSync MicroToast")
             }
-            this.ProtectWindow(this._MicroToastGui.Hwnd, exclude)
+            useExcl := (exclude = "") ? !!this.GlobalExcludeEnabled : !!exclude
+            this.ProtectWindow(this._MicroToastGui.Hwnd, useExcl)
 
             w := 240, h := 34
             if (IsSet(Gdip)) {
@@ -375,8 +483,8 @@ class CaptureSafety {
     }
 }
 
-ProtectWindowFromCapture(hwnd, exclude := true, osBuildOverride := "") => CaptureSafety.ProtectWindow(hwnd, exclude, osBuildOverride)
-ShowCaptureSafeMicroToast(text, durationMs := 1800, anchorHwnd := 0, exclude := true) => CaptureSafety.ShowMicroToast(text, durationMs, anchorHwnd, exclude)
+ProtectWindowFromCapture(hwnd, exclude := "", osBuildOverride := "") => CaptureSafety.ProtectWindow(hwnd, exclude, osBuildOverride)
+ShowCaptureSafeMicroToast(text, durationMs := 1800, anchorHwnd := 0, exclude := "") => CaptureSafety.ShowMicroToast(text, durationMs, anchorHwnd, exclude)
 HideCaptureSafeMicroToast(*) => CaptureSafety.HideMicroToast()
 ClampPopupToMonitorWorkArea(hwnd, anchorState := "", yOffsetPx := 24, bottomAlign := false) => CaptureSafety.ClampPopupToMonitorWorkArea(hwnd, anchorState, yOffsetPx, bottomAlign)
 
@@ -467,8 +575,8 @@ class VirtualDesktopHelper {
             DllCall("user32\ShowWindow", "Ptr", hwnd, "Int", 0) ; SW_HIDE
             DllCall("user32\ShowWindow", "Ptr", hwnd, "Int", 4) ; SW_SHOWNOACTIVATE
             DllCall("user32\SetWindowPos", "Ptr", hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213) ; HWND_TOPMOST | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
-            if (CaptureSafety.ProtectedWindows.Has(hwnd))
-                CaptureSafety.ProtectWindow(hwnd, true)
+            if (CaptureSafety.TrackedWindows.Has(hwnd))
+                CaptureSafety.ProtectWindow(hwnd, CaptureSafety.GlobalExcludeEnabled)
         }
         return true
     }

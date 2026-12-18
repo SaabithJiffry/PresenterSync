@@ -101,10 +101,11 @@ fun ConnectionSettingsDialog(
     onDismiss: () -> Unit,
     onSaved: () -> Unit
 ) {
+    val liveCfg by configStore.config.collectAsStateWithLifecycle()
     val formFactor = rememberFormFactor(initialConfig.deviceProfileMode)
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)
+        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = resolveSecureFlagPolicy(liveCfg.hideFromScreenCapture))
     ) {
         Surface(
             modifier = Modifier
@@ -139,6 +140,7 @@ fun ConnectionSettingsForm(
     onSaved: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val liveCfg by configStore.config.collectAsStateWithLifecycle()
 
     var networkMode by remember(initialConfig) { mutableStateOf(initialConfig.networkMode) }
     var sessionCodeInput by remember(initialConfig) { mutableStateOf(initialConfig.sessionPairingCode) }
@@ -435,6 +437,7 @@ fun ConnectionSettingsForm(
 
             KioskPinManagementCard(
                 currentPin = currentKioskPin,
+                hideFromScreenCapture = liveCfg.hideFromScreenCapture,
                 onUpdatePin = { newPin ->
                     val cleanPin = newPin.trim()
                     currentKioskPin = cleanPin
@@ -447,7 +450,7 @@ fun ConnectionSettingsForm(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         ConnectionDialogActionFooter(
-            initialConfig = initialConfig,
+            initialConfig = liveCfg,
             formFactor = formFactor,
             networkMode = networkMode,
             hostAddress = hostAddress,
@@ -492,6 +495,7 @@ fun ConnectionSettingsForm(
 
     if (showQrScanner) {
         QrScannerDialog(
+            hideFromScreenCapture = liveCfg.hideFromScreenCapture,
             onPayloadScanned = { payload ->
                 showQrScanner = false
                 validationError = null
@@ -523,6 +527,7 @@ fun ConnectionSettingsForm(
     if (showBridgeRelayScanner) {
         QrScannerDialog(
             bridgeHandoffOnly = true,
+            hideFromScreenCapture = liveCfg.hideFromScreenCapture,
             onBridgeHandoffScanned = { target ->
                 showBridgeRelayScanner = false
                 pendingBridgeTarget = target
@@ -535,7 +540,7 @@ fun ConnectionSettingsForm(
     if (targetToConfirm != null) {
         AlertDialog(
             onDismissRequest = { if (!bridgeRelaySending) pendingBridgeTarget = null },
-            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            properties = DialogProperties(securePolicy = resolveSecureFlagPolicy(liveCfg.hideFromScreenCapture)),
             title = { Text("Pair Windows Remote?") },
             text = {
                 Text(
@@ -596,7 +601,7 @@ fun ConnectionSettingsForm(
     if (fbMsg != null) {
         AlertDialog(
             onDismissRequest = { bridgeRelayFallback = null },
-            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            properties = DialogProperties(securePolicy = resolveSecureFlagPolicy(liveCfg.hideFromScreenCapture)),
             title = { Text("Windows Remote Unreachable") },
             text = { Text(fbMsg) },
             confirmButton = {
@@ -998,6 +1003,7 @@ private fun ManualNetworkSettingsSection(
 @Composable
 private fun KioskPinManagementCard(
     currentPin: String,
+    hideFromScreenCapture: Boolean = true,
     onUpdatePin: (String) -> Unit
 ) {
     var showPinDialog by remember { mutableStateOf(false) }
@@ -1047,7 +1053,7 @@ private fun KioskPinManagementCard(
     if (showPinDialog) {
         AlertDialog(
             onDismissRequest = { showPinDialog = false },
-            properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+            properties = DialogProperties(securePolicy = resolveSecureFlagPolicy(hideFromScreenCapture)),
             title = { Text(if (currentPin.isBlank()) "Set Kiosk PIN" else "Change or Clear Kiosk PIN") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1171,7 +1177,11 @@ private fun ConnectionDialogActionFooter(
                     hostPortStr = hostPortStr
                 )
             }
-            SharePairingQrDialog(shareUri = shareUri, onDismiss = { showShareQrDialog = false })
+            SharePairingQrDialog(
+                shareUri = shareUri,
+                hideFromScreenCapture = initialConfig.hideFromScreenCapture,
+                onDismiss = { showShareQrDialog = false }
+            )
         }
 
         if (statusText.isNotEmpty()) {
@@ -1265,6 +1275,7 @@ private fun BatteryOptimizationWarningCard(context: Context) {
 @Composable
 private fun SharePairingQrDialog(
     shareUri: String,
+    hideFromScreenCapture: Boolean = true,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -1314,7 +1325,7 @@ private fun SharePairingQrDialog(
     }
     AlertDialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        properties = DialogProperties(securePolicy = resolveSecureFlagPolicy(hideFromScreenCapture)),
         title = { Text("Share Pairing QR") },
         text = {
             Column(

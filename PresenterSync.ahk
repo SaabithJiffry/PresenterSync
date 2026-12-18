@@ -129,6 +129,8 @@ A_IconTip := "PresenterSync v" UIConstants.APP_VERSION
 
 ; === CONFIGURATION & STATE ===
 AppConfig := Config()
+if (IsSet(CaptureSafety))
+    CaptureSafety.SetGlobalExclude(AppConfig.ExcludeFromCapture)
 Theme.Init(AppConfig.ThemeMode)
 
 ; 1. First-run / missing shortcut setup: Audio Routing Mode + shortcuts
@@ -310,7 +312,7 @@ BuildTrayMenu(cfg, state) {
     _AddCheckedMenuItem(BehaviorMenu, "Click-Through HUD (Hold Alt)", ToggleHudClickThrough.Bind(cfg, state), cfg.HudClickThrough)
     _AddCheckedMenuItem(BehaviorMenu, "Auto-Dodge HUD on Hover", ToggleHudAutoDodge.Bind(cfg, state), cfg.HudAutoDodge)
     BehaviorMenu.Add()
-    _AddCheckedMenuItem(BehaviorMenu, "Hide HUD from Screen Share / Capture", (*) => ToggleHudOptionAndRebuild(cfg, state, "ExcludeFromCapture", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh), cfg.ExcludeFromCapture)
+    _AddCheckedMenuItem(BehaviorMenu, "Exclude HUDs && Windows from Screen Capture", (*) => ToggleHudOptionAndRebuild(cfg, state, "ExcludeFromCapture", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh), cfg.ExcludeFromCapture)
     _AddCheckedMenuItem(BehaviorMenu, "Hide Secondary Pill from Capture", (*) => ToggleHudOptionAndRebuild(cfg, state, "ExcludeSecondaryFromCapture", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh), cfg.ExcludeSecondaryFromCapture)
     AppearanceMenu.Add("Behavior && Capture Safety", BehaviorMenu)
 

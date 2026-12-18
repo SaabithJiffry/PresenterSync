@@ -316,7 +316,7 @@ fun HelpCenterDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)
+        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = resolveSecureFlagPolicy(cfg.hideFromScreenCapture))
     ) {
         Surface(
             modifier = Modifier

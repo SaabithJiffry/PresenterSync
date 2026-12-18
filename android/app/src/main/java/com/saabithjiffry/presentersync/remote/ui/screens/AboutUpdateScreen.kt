@@ -129,6 +129,7 @@ fun AboutUpdateDialog(
 
     if (showTerminalDialog) {
         PasscodeTerminalDialog(
+            hideFromScreenCapture = cfg.hideFromScreenCapture,
             onDismiss = { showTerminalDialog = false },
             onUnlocked = { showTerminalDialog = false }
         )
@@ -136,7 +137,7 @@ fun AboutUpdateDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = SecureFlagPolicy.SecureOn)
+        properties = DialogProperties(usePlatformDefaultWidth = false, securePolicy = resolveSecureFlagPolicy(cfg.hideFromScreenCapture))
     ) {
         Surface(
             modifier = Modifier
@@ -693,6 +694,7 @@ fun AboutUpdateDialog(
 
 @Composable
 private fun PasscodeTerminalDialog(
+    hideFromScreenCapture: Boolean = true,
     onDismiss: () -> Unit,
     onUnlocked: () -> Unit
 ) {
@@ -711,7 +713,7 @@ private fun PasscodeTerminalDialog(
 
     Dialog(
         onDismissRequest = onDismiss,
-        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn)
+        properties = DialogProperties(securePolicy = resolveSecureFlagPolicy(hideFromScreenCapture))
     ) {
         Surface(
             modifier = Modifier
@@ -792,6 +794,7 @@ internal fun UpdateInstallProgressBody(
     installState: UpdateInstallState,
     result: UpdateCheckResult?
 ) {
+    val cfg by app.configStore.config.collectAsStateWithLifecycle()
     when (installState) {
         UpdateInstallState.Checking -> {
             Row(
@@ -909,7 +912,7 @@ internal fun UpdateInstallProgressBody(
             if (showConfirmDialog) {
                 AlertDialog(
                     onDismissRequest = { showConfirmDialog = false },
-                    properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+                    properties = DialogProperties(securePolicy = resolveSecureFlagPolicy(cfg.hideFromScreenCapture)),
                     title = { Text("Guided Rollback to v${installState.version}") },
                     text = {
                         Text(

@@ -123,7 +123,7 @@ internal fun buildPodiumSceneChipModels(
 }
 
 internal fun resolvePodiumScenePickerSecurePolicy(hideFromScreenCapture: Boolean): SecureFlagPolicy =
-    if (hideFromScreenCapture) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
+    resolveSecureFlagPolicy(hideFromScreenCapture)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

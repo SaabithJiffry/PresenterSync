@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.saabithjiffry.presentersync.remote.PresenterSyncRemoteApp
 import com.saabithjiffry.presentersync.remote.config.RemoteConfig
@@ -25,6 +26,9 @@ import com.saabithjiffry.presentersync.remote.input.InAppKeyMonitor
 import com.saabithjiffry.presentersync.remote.input.KeyAction
 import com.saabithjiffry.presentersync.remote.service.FloatingHudForegroundService
 import com.saabithjiffry.presentersync.remote.ui.theme.PresenterSyncTheme
+internal fun resolveSecureFlagPolicy(hideFromScreenCapture: Boolean): SecureFlagPolicy =
+    if (hideFromScreenCapture) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
+
 class MainActivity : ComponentActivity() {
 
     private var pendingDeepLink by mutableStateOf<Pair<Long, String>?>(null)

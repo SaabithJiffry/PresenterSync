@@ -332,6 +332,20 @@ class FloatingSceneOverlayManager(
             params.flags = desired
             runCatching { windowManager.updateViewLayout(view, params) }
         }
+        val mv = quickMenuView
+        val mp = quickMenuParams
+        if (mv != null && mp != null) {
+            val wantSecure = currentConfig.hideFromScreenCapture
+            val hasSecure = (mp.flags and WindowManager.LayoutParams.FLAG_SECURE) != 0
+            if (wantSecure != hasSecure) {
+                mp.flags = if (wantSecure) {
+                    mp.flags or WindowManager.LayoutParams.FLAG_SECURE
+                } else {
+                    mp.flags and WindowManager.LayoutParams.FLAG_SECURE.inv()
+                }
+                runCatching { windowManager.updateViewLayout(mv, mp) }
+            }
+        }
     }
 
     private fun updateDimensionsAndPosition() {
