@@ -12,6 +12,7 @@ global g_TestErrors := []
 #Include ..\Lib\GUI_Config.ahk
 #Include ..\Lib\HudRenderer.ahk
 #Include ..\Lib\HostBridge.ahk
+#Include ..\Lib\ControlCenter.ahk
 
 class _MockWs {
     sent := []
@@ -100,6 +101,50 @@ for _, a in sceneAllowed {
 AssertEq(hasStaged, true, "ResetStagedScene is available in Scene pill allowed actions")
 defs := GetDefaultPillGestures("primary")
 AssertEq(defs["SceneVeryLongPressAction"], "ResetActiveScene", "Default Scene Very-Long-Press remains ResetActiveScene (ResetStagedScene is opt-in)")
+
+; 5. M4.2 Unified 10-Pill Primary & 2-Pill Remote Declarative Gesture Registry
+primSpecs := GetAllPillGestureSpecs("primary")
+remSpecs := GetAllPillGestureSpecs("remote")
+AssertEq(primSpecs.Length, 10, "Primary registry exposes all 10 HUD pills")
+AssertEq(remSpecs.Length, 2, "Windows Remote registry exposes lean 2 pills (Mute + Scene, NO Freeze pill)")
+AssertEq(remSpecs[1].key, "mic", "Remote spec 1 is mic")
+AssertEq(remSpecs[2].key, "scene", "Remote spec 2 is scene")
+
+; Verify Stream pill preserves Single Tap = ToggleStreamPopover and Double = Off (0ms bypass!)
+strmMap := ResolvePillGestureMapping(cfg, "stream", "primary")
+AssertEq(strmMap.single, "ToggleStreamPopover", "Stream pill defaults Single Tap to ToggleStreamPopover")
+AssertEq(strmMap.double, "Off", "Stream pill defaults Double Tap to Off for 0ms popover latency")
+brMap := ResolvePillGestureMapping(cfg, "bitrate", "primary")
+AssertEq(brMap.single, "ToggleStreamPopover", "Bitrate pill defaults Single Tap to ToggleStreamPopover")
+
+; Verify Studio & Freeze pills guard destructive/mode changes behind 0.6s Long Press
+stuMap := ResolvePillGestureMapping(cfg, "studio", "primary")
+AssertEq(stuMap.single, "Off", "Studio pill Single Tap defaults Off")
+AssertEq(stuMap.long, "ToggleStudioMode", "Studio pill Long Press defaults ToggleStudioMode")
+frzMap := ResolvePillGestureMapping(cfg, "freeze", "primary")
+AssertEq(frzMap.single, "Off", "Freeze pill Single Tap defaults Off")
+AssertEq(frzMap.long, "ToggleFreezeFilter", "Freeze pill Long Press defaults ToggleFreezeFilter")
+
+; Verify ZoomRec reliable-only hooks
+zrAllowed := GetAllowedPillGestureActions("zoomrec")
+AssertTrue(zrAllowed.Length == 5, "ZoomRec exposes 5 reliable actions (Off, FocusConfApp, ToggleConfRec, PauseConfRec, OpenQuickMenu)")
+
+; Verify primary gesture dispatch for ToggleStudioMode & ToggleVCam
+ws.sent := []
+state.studioModeActive := false
+AssertEq(ExecutePrimaryPillGestureAction(cfg, state, "studio", "ToggleStudioMode"), true, "ExecutePrimaryPillGestureAction dispatches ToggleStudioMode")
+AssertTrue(ws.sent.Length == 1 && InStr(ws.sent[1], "SetStudioModeEnabled") > 0, "ToggleStudioMode sends SetStudioModeEnabled")
+ws.sent := []
+AssertEq(ExecutePrimaryPillGestureAction(cfg, state, "vcam", "ToggleVCam"), true, "ExecutePrimaryPillGestureAction dispatches ToggleVCam")
+AssertTrue(ws.sent.Length == 1 && InStr(ws.sent[1], "ToggleVirtualCam") > 0, "ToggleVCam sends ToggleVirtualCam")
+
+; Verify Compact Indicator-Selector Settings UI creates cleanly for both Primary & Remote
+dlgPrim := ShowHudGestureSettingsUI(cfg, state, "primary")
+AssertTrue(IsObject(dlgPrim) && dlgPrim.Hwnd != 0, "ShowHudGestureSettingsUI('primary') constructs cleanly")
+try dlgPrim.Destroy()
+dlgRem := ShowHudGestureSettingsUI(cfg, state, "remote")
+AssertTrue(IsObject(dlgRem) && dlgRem.Hwnd != 0, "ShowHudGestureSettingsUI('remote') constructs cleanly")
+try dlgRem.Destroy()
 
 if FileExist(tmpIni)
     try FileDelete(tmpIni)

@@ -4202,16 +4202,87 @@ ExecutePrimaryPillGestureAction(cfg, state, pillKey, actionName, gestureKind := 
         }
         return false
     }
+    if (act = "FocusConfApp") {
+        if (pillKey = "chat")
+            SyncChatState(cfg, state, 0)
+        if (IsSet(GetConferencingWindowSpec)) {
+            confSpec := GetConferencingWindowSpec(cfg.HasOwnProp("ConferencingApp") ? cfg.ConferencingApp : "Zoom")
+            if (confSpec != "" && WinExist(confSpec)) {
+                try WinActivate(confSpec)
+                return true
+            }
+        }
+        return false
+    }
+    if (act = "ClearUnreadChat") {
+        SyncChatState(cfg, state, 0)
+        return true
+    }
+    if (act = "ToggleConfRec" || act = "PauseConfRec") {
+        ; Reliable-only Zoom conferencing hooks (requires live Zoom window)
+        if (IsSet(GetConferencingWindowSpec)) {
+            confSpec := GetConferencingWindowSpec(cfg.HasOwnProp("ConferencingApp") ? cfg.ConferencingApp : "Zoom")
+            if (confSpec != "" && WinExist(confSpec)) {
+                try {
+                    WinActivate(confSpec)
+                    if (WinWaitActive(confSpec, , 0.25))
+                        Send(act = "ToggleConfRec" ? "!r" : "!p")
+                    return true
+                }
+            }
+        }
+        return false
+    }
+    if (act = "OpenQuickMenu") {
+        if (!IsSet(g_IsTestMode) || !g_IsTestMode)
+            SetTimer((*) => A_TrayMenu.Show(), -1)
+        return true
+    }
+    if (act = "ToggleVCam" || act = "StartVCam" || act = "StopVCam") {
+        wantOn := (act = "StartVCam") ? true : ((act = "StopVCam") ? false : !state.vcamActive)
+        if (cfg.EnableWS && state.obsConnected && IsObject(state.obsWs)) {
+            if (act = "ToggleVCam")
+                return SendObsRequest(state.obsWs, "ToggleVirtualCam", "ClickToggleVCam")
+            return SendObsRequest(state.obsWs, wantOn ? "StartVirtualCam" : "StopVirtualCam", "ClickSetVCam")
+        }
+        SyncVCamState(cfg, state, wantOn)
+        return true
+    }
+    if (act = "ToggleStudioMode" || act = "EnableStudioMode" || act = "DisableStudioMode") {
+        nextStudio := (act = "EnableStudioMode") ? true : ((act = "DisableStudioMode") ? false : !state.studioModeActive)
+        if (cfg.EnableWS && state.obsConnected && IsObject(state.obsWs))
+            return SendObsRequest(state.obsWs, "SetStudioModeEnabled", "ClickToggleStudio", '{"studioModeEnabled":' (nextStudio ? "true" : "false") '}')
+        SyncStudioState(cfg, state, nextStudio)
+        return true
+    }
+    if (act = "ToggleStreamPopover") {
+        if ((!IsSet(g_IsTestMode) || !g_IsTestMode) || (state.HasOwnProp("_allowTestPopover") && state._allowTestPopover))
+            ToggleStreamDetailsPopover(cfg, state)
+        return true
+    }
+    if (act = "StartStream" || act = "StopStream") {
+        if (cfg.EnableWS && state.obsConnected && IsObject(state.obsWs))
+            return SendObsRequest(state.obsWs, act, "Click" act)
+        return false
+    }
     return false
 }
 
 WM_LBUTTONDBLCLK(state, wParam, lParam, msg, hwnd) {
     if (!IsObject(state))
         return
-    if ((state.HasOwnProp("StreamGui") && IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd) || (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd))
-        return 0
-    if (state.HasOwnProp("hudCfg") && IsObject(state.hudCfg) && IsHudHwnd(state, hwnd))
-        return WM_LBUTTONDOWN(state.hudCfg, state, wParam, lParam, msg, hwnd)
+    if (state.HasOwnProp("hudCfg") && IsObject(state.hudCfg)) {
+        if (state.HasOwnProp("StreamGui") && IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd) {
+            if (ResolvePillGestureAction(state.hudCfg, "stream", "double", "primary") = "Off")
+                return 0
+        }
+        if (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd) {
+            if (ResolvePillGestureAction(state.hudCfg, "bitrate", "double", "primary") = "Off")
+                return 0
+        }
+        if (IsHudHwnd(state, hwnd))
+            return WM_LBUTTONDOWN(state.hudCfg, state, wParam, lParam, msg, hwnd)
+    }
 }
 
 WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
@@ -4255,7 +4326,42 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
             }
             secDragInitiated := true
         }
-        if (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition) {
+        if (clickActionsEnabled && !dragInitiated) {
+        otherPillKey := ""
+        if (IsObject(state.ChatGui) && hwnd == state.ChatGui.Hwnd)
+            otherPillKey := "chat"
+        else if (state.HasOwnProp("ZoomRecGui") && IsObject(state.ZoomRecGui) && hwnd == state.ZoomRecGui.Hwnd)
+            otherPillKey := "zoomrec"
+        else if (IsObject(state.VCamGui) && hwnd == state.VCamGui.Hwnd)
+            otherPillKey := "vcam"
+        else if (IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd)
+            otherPillKey := "stream"
+        else if (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd)
+            otherPillKey := "bitrate"
+
+        if (otherPillKey != "") {
+            oMap := ResolvePillGestureMapping(cfg, otherPillKey, "primary")
+            oRes := WaitTwoStagePillGesture(startMX, startMY, downTick, oMap, "", UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
+            if (oRes.verdict = "long" || oRes.verdict = "very_long") {
+                CoordMode("Mouse", prevMouseMode)
+                act := (oRes.verdict = "very_long") ? oMap.veryLong : oMap.long
+                ExecutePrimaryPillGestureAction(cfg, state, otherPillKey, act, oRes.verdict)
+                return
+            }
+            if (oRes.verdict = "tap") {
+                CoordMode("Mouse", prevMouseMode)
+                DispatchPillTapWithDoubleTap(state, otherPillKey, oMap.single, oMap.double, (a, gk) => ExecutePrimaryPillGestureAction(cfg, state, otherPillKey, a, gk))
+                return
+            }
+            if (oRes.verdict = "cancel" || (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition)) {
+                CoordMode("Mouse", prevMouseMode)
+                return
+            }
+            dragInitiated := true
+        }
+    }
+
+    if (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition) {
             KeyWait "LButton"
             CoordMode("Mouse", prevMouseMode)
             return
@@ -4326,25 +4432,32 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
     }
 
     if (clickActionsEnabled && IsObject(state.StudioGui) && hwnd == state.StudioGui.Hwnd) {
-        UpdateStudioHold(p) {
+        stMap := ResolvePillGestureMapping(cfg, "studio", "primary")
+        UpdateStudioHold(p, stg := 0) {
             if (p != state.studioHoldProgress) {
                 state.studioHoldProgress := p
                 ApplyStudioAppearance(cfg, state)
             }
         }
-        verdict := WaitStudioLongPress(startMX, startMY, downTick, UpdateStudioHold)
-        if (verdict != "drag") {
+        stRes := WaitTwoStagePillGesture(startMX, startMY, downTick, stMap, UpdateStudioHold, UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
+        if (stRes.verdict = "long" || stRes.verdict = "very_long") {
             CoordMode("Mouse", prevMouseMode)
-            if (verdict = "toggle") {
-                nextStudio := !state.studioModeActive
-                if (cfg.EnableWS && state.obsConnected && IsObject(state.obsWs))
-                    SendObsRequest(state.obsWs, "SetStudioModeEnabled", "ClickToggleStudio", '{"studioModeEnabled":' (nextStudio ? "true" : "false") '}')
-                else
-                    SyncStudioState(cfg, state, nextStudio)
-            } else {
+            act := (stRes.verdict = "very_long") ? stMap.veryLong : stMap.long
+            ExecutePrimaryPillGestureAction(cfg, state, "studio", act, stRes.verdict)
+            return
+        }
+        if (stRes.verdict = "tap") {
+            CoordMode("Mouse", prevMouseMode)
+            if (stMap.single = "Off" && stMap.double = "Off") {
                 if (IsSet(ShowCaptureSafeMicroToast))
                     ShowCaptureSafeMicroToast("Hold Studio pill (0.6s) to toggle Studio Mode", UIConstants.TOOLTIP_DURATION_MS)
+            } else {
+                DispatchPillTapWithDoubleTap(state, "studio", stMap.single, stMap.double, (a, gk) => ExecutePrimaryPillGestureAction(cfg, state, "studio", a, gk))
             }
+            return
+        }
+        if (stRes.verdict = "cancel" || (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition)) {
+            CoordMode("Mouse", prevMouseMode)
             return
         }
         dragInitiated := true
@@ -4391,7 +4504,42 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
                     ShowCaptureSafeMicroToast("No Freeze filter on active scene", UIConstants.TOOLTIP_DURATION_MS)
                 return
             }
-            if (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition) {
+            if (clickActionsEnabled && !dragInitiated) {
+        otherPillKey := ""
+        if (IsObject(state.ChatGui) && hwnd == state.ChatGui.Hwnd)
+            otherPillKey := "chat"
+        else if (state.HasOwnProp("ZoomRecGui") && IsObject(state.ZoomRecGui) && hwnd == state.ZoomRecGui.Hwnd)
+            otherPillKey := "zoomrec"
+        else if (IsObject(state.VCamGui) && hwnd == state.VCamGui.Hwnd)
+            otherPillKey := "vcam"
+        else if (IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd)
+            otherPillKey := "stream"
+        else if (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd)
+            otherPillKey := "bitrate"
+
+        if (otherPillKey != "") {
+            oMap := ResolvePillGestureMapping(cfg, otherPillKey, "primary")
+            oRes := WaitTwoStagePillGesture(startMX, startMY, downTick, oMap, "", UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
+            if (oRes.verdict = "long" || oRes.verdict = "very_long") {
+                CoordMode("Mouse", prevMouseMode)
+                act := (oRes.verdict = "very_long") ? oMap.veryLong : oMap.long
+                ExecutePrimaryPillGestureAction(cfg, state, otherPillKey, act, oRes.verdict)
+                return
+            }
+            if (oRes.verdict = "tap") {
+                CoordMode("Mouse", prevMouseMode)
+                DispatchPillTapWithDoubleTap(state, otherPillKey, oMap.single, oMap.double, (a, gk) => ExecutePrimaryPillGestureAction(cfg, state, otherPillKey, a, gk))
+                return
+            }
+            if (oRes.verdict = "cancel" || (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition)) {
+                CoordMode("Mouse", prevMouseMode)
+                return
+            }
+            dragInitiated := true
+        }
+    }
+
+    if (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition) {
                 CoordMode("Mouse", prevMouseMode)
                 return
             }
@@ -4465,6 +4613,41 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
             return
         }
         dragInitiated := true
+    }
+
+    if (clickActionsEnabled && !dragInitiated) {
+        otherPillKey := ""
+        if (IsObject(state.ChatGui) && hwnd == state.ChatGui.Hwnd)
+            otherPillKey := "chat"
+        else if (state.HasOwnProp("ZoomRecGui") && IsObject(state.ZoomRecGui) && hwnd == state.ZoomRecGui.Hwnd)
+            otherPillKey := "zoomrec"
+        else if (IsObject(state.VCamGui) && hwnd == state.VCamGui.Hwnd)
+            otherPillKey := "vcam"
+        else if (IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd)
+            otherPillKey := "stream"
+        else if (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd)
+            otherPillKey := "bitrate"
+
+        if (otherPillKey != "") {
+            oMap := ResolvePillGestureMapping(cfg, otherPillKey, "primary")
+            oRes := WaitTwoStagePillGesture(startMX, startMY, downTick, oMap, "", UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
+            if (oRes.verdict = "long" || oRes.verdict = "very_long") {
+                CoordMode("Mouse", prevMouseMode)
+                act := (oRes.verdict = "very_long") ? oMap.veryLong : oMap.long
+                ExecutePrimaryPillGestureAction(cfg, state, otherPillKey, act, oRes.verdict)
+                return
+            }
+            if (oRes.verdict = "tap") {
+                CoordMode("Mouse", prevMouseMode)
+                DispatchPillTapWithDoubleTap(state, otherPillKey, oMap.single, oMap.double, (a, gk) => ExecutePrimaryPillGestureAction(cfg, state, otherPillKey, a, gk))
+                return
+            }
+            if (oRes.verdict = "cancel" || (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition)) {
+                CoordMode("Mouse", prevMouseMode)
+                return
+            }
+            dragInitiated := true
+        }
     }
 
     if (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition) {

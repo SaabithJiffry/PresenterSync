@@ -1854,10 +1854,34 @@ class Config {
     RemoteInfoHotkey := "None"
     ResetSceneHotkey := ""
     FreezeFilterHotkey := ""
+    ChatSingleTapAction := "FocusConfApp"
+    ChatDoubleTapAction := "Off"
+    ChatLongPressAction := "Off"
+    ChatVeryLongPressAction := "Off"
+    ZoomRecSingleTapAction := "FocusConfApp"
+    ZoomRecDoubleTapAction := "Off"
+    ZoomRecLongPressAction := "Off"
+    ZoomRecVeryLongPressAction := "Off"
+    VCamSingleTapAction := "ToggleVCam"
+    VCamDoubleTapAction := "Off"
+    VCamLongPressAction := "Off"
+    VCamVeryLongPressAction := "Off"
+    StudioSingleTapAction := "Off"
+    StudioDoubleTapAction := "Off"
+    StudioLongPressAction := "ToggleStudioMode"
+    StudioVeryLongPressAction := "Off"
     FreezeSingleTapAction := "Off"
     FreezeDoubleTapAction := "Off"
     FreezeLongPressAction := "ToggleFreezeFilter"
     FreezeVeryLongPressAction := "Off"
+    StreamSingleTapAction := "ToggleStreamPopover"
+    StreamDoubleTapAction := "Off"
+    StreamLongPressAction := "Off"
+    StreamVeryLongPressAction := "Off"
+    BitrateSingleTapAction := "ToggleStreamPopover"
+    BitrateDoubleTapAction := "Off"
+    BitrateLongPressAction := "Off"
+    BitrateVeryLongPressAction := "Off"
     SceneResetDelayMs := 150
     GestureConfigVersion := 0
     MicSingleTapAction := "ToggleMute"
@@ -2171,10 +2195,16 @@ class Config {
         this.FreezeFilterHotkey := Trim(this.Read("Settings", "FreezeFilterHotkey", ""))
         if (StrLower(this.FreezeFilterHotkey) = "none")
             this.FreezeFilterHotkey := ""
-        this.FreezeSingleTapAction := NormalizePillGestureAction("freeze", this.Read("Gestures", "FreezeSingleTapAction", "Off"), "Off")
-        this.FreezeDoubleTapAction := NormalizePillGestureAction("freeze", this.Read("Gestures", "FreezeDoubleTapAction", "Off"), "Off")
-        this.FreezeLongPressAction := NormalizePillGestureAction("freeze", this.Read("Gestures", "FreezeLongPressAction", "ToggleFreezeFilter"), "ToggleFreezeFilter")
-        this.FreezeVeryLongPressAction := NormalizePillGestureAction("freeze", this.Read("Gestures", "FreezeVeryLongPressAction", "Off"), "Off")
+        for _, _pSpec in GetAllPillGestureSpecs("primary") {
+            if (_pSpec.key = "mic" || _pSpec.key = "rec" || _pSpec.key = "scene")
+                continue
+            _pPref := _pSpec.prefix
+            _pDefs := GetDefaultPillGestureForKey(_pSpec.key, "primary")
+            this.%_pPref "SingleTapAction"% := NormalizePillGestureAction(_pSpec.key, this.Read("Gestures", _pPref "SingleTapAction", _pDefs.single), _pDefs.single)
+            this.%_pPref "DoubleTapAction"% := NormalizePillGestureAction(_pSpec.key, this.Read("Gestures", _pPref "DoubleTapAction", _pDefs.double), _pDefs.double)
+            this.%_pPref "LongPressAction"% := NormalizePillGestureAction(_pSpec.key, this.Read("Gestures", _pPref "LongPressAction", _pDefs.long), _pDefs.long)
+            this.%_pPref "VeryLongPressAction"% := NormalizePillGestureAction(_pSpec.key, this.Read("Gestures", _pPref "VeryLongPressAction", _pDefs.veryLong), _pDefs.veryLong)
+        }
         this.EnableRemoteConnections := this.ReadBool("Settings", "EnableRemoteConnections", true)
         this.IncludeVirtualAdapters := this.ReadBool("Settings", "IncludeVirtualAdapters", false)
         this.SuspendHotkey := this.Read("Settings", "SuspendHotkey", "^!+F12")
@@ -3393,14 +3423,65 @@ IsAppVersionMismatch(verA, verB) {
     return (nA != nB)
 }
 
+GetAllPillGestureSpecs(surface := "primary") {
+    surf := StrLower(Trim(String(surface)))
+    if (surf = "remote") {
+        return [
+            { key: "mic", prefix: "Mic", label: "Mute Pill (Remote)", hint: "All gestures default to Off on Windows Remote (opt-in only). Drag always cancels hold." },
+            { key: "scene", prefix: "Scene", label: "Scene Pill (Optional)", hint: "Reset Staged Preview Scene requires Studio Mode and skips live Program sources." }
+        ]
+    }
+    return [
+        { key: "mic", prefix: "Mic", label: "Layer 1: Mic / Mute Pill", hint: "Single Tap toggles mute (0ms when Double Tap is Off). Drag always cancels hold." },
+        { key: "chat", prefix: "Chat", label: "Layer 2: Zoom Chat Pill", hint: "Focus conferencing window or clear unread chat count safely." },
+        { key: "zoomrec", prefix: "ZoomRec", label: "Layer 2: Zoom Recording Pill", hint: "Reliable Zoom hooks only (Focus / Start-Stop / Pause Rec via active Zoom window)." },
+        { key: "rec", prefix: "Rec", label: "Layer 3: OBS Recording Pill", hint: "Pause/Resume safely ignores when OBS is idle; keep Stop on Long/Really Long Press." },
+        { key: "vcam", prefix: "VCam", label: "Layer 3: OBS Virtual Camera Pill", hint: "Toggle, start, or stop OBS Virtual Camera." },
+        { key: "studio", prefix: "Studio", label: "Layer 4: Studio Mode Pill", hint: "Default 0.6s Long Press guards against accidental Studio Mode toggles." },
+        { key: "freeze", prefix: "Freeze", label: "Layer 4: OBS Freeze Filter Pill", hint: "Default 0.6s Long Press toggles active Freeze Filter; mid-hold scene switch cancels." },
+        { key: "scene", prefix: "Scene", label: "Layer 4: OBS Scene Pill", hint: "Reset Staged Preview Scene requires Studio Mode and skips live Program sources." },
+        { key: "stream", prefix: "Stream", label: "Layer 5: OBS Stream Pill", hint: "Keep Single Tap on Stream Popover; place Start/Stop Stream on Long/Really Long Press." },
+        { key: "bitrate", prefix: "Bitrate", label: "Layer 5: Live Bitrate Pill", hint: "Single Tap opens/closes the live Streaming Telemetry details popover." }
+    ]
+}
+
+GetPillGesturePrefix(pillKind) {
+    static mapPref := Map(
+        "mic", "Mic",
+        "chat", "Chat",
+        "zoomrec", "ZoomRec",
+        "rec", "Rec",
+        "vcam", "VCam",
+        "studio", "Studio",
+        "freeze", "Freeze",
+        "scene", "Scene",
+        "stream", "Stream",
+        "bitrate", "Bitrate"
+    )
+    pk := StrLower(Trim(String(pillKind)))
+    return mapPref.Has(pk) ? mapPref[pk] : "Scene"
+}
+
 GetAllowedPillGestureActions(pillKind) {
     pk := StrLower(Trim(String(pillKind)))
     if (pk = "mic")
         return ["Off", "ToggleMute", "MuteOnly", "UnmuteOnly", "ResetActiveScene"]
+    if (pk = "chat")
+        return ["Off", "FocusConfApp", "ClearUnreadChat", "OpenQuickMenu"]
+    if (pk = "zoomrec")
+        return ["Off", "FocusConfApp", "ToggleConfRec", "PauseConfRec", "OpenQuickMenu"]
     if (pk = "rec")
         return ["Off", "StartRec", "PauseResumeRec", "StopRec", "ToggleRec"]
+    if (pk = "vcam")
+        return ["Off", "ToggleVCam", "StartVCam", "StopVCam"]
+    if (pk = "studio")
+        return ["Off", "ToggleStudioMode", "EnableStudioMode", "DisableStudioMode"]
     if (pk = "freeze")
         return ["Off", "ToggleFreezeFilter", "EnableFreezeFilter", "DisableFreezeFilter"]
+    if (pk = "stream")
+        return ["Off", "ToggleStreamPopover", "StartStream", "StopStream"]
+    if (pk = "bitrate")
+        return ["Off", "ToggleStreamPopover"]
     return ["Off", "TransitionScene", "OpenSceneMenu", "ResetActiveScene", "ResetStagedScene"]
 }
 
@@ -3410,17 +3491,31 @@ GetPillGestureDisplayLabel(actionId) {
         "ToggleMute", "Toggle Mute",
         "MuteOnly", "Mute Mic Only",
         "UnmuteOnly", "Unmute Mic Only",
-        "StartRec", "Start Recording",
+        "FocusConfApp", "Focus Conferencing Window",
+        "ClearUnreadChat", "Clear Unread Chat Badge",
+        "ToggleConfRec", "Toggle Zoom Recording (Alt+R)",
+        "PauseConfRec", "Pause / Resume Zoom Rec (Alt+P)",
+        "OpenQuickMenu", "Open Tray Quick Menu",
+        "StartRec", "Start OBS Recording",
         "PauseResumeRec", "Pause / Resume Rec (Active Only)",
-        "StopRec", "Stop Recording",
+        "StopRec", "Stop OBS Recording",
         "ToggleRec", "Start / Pause Recording",
+        "ToggleVCam", "Toggle Virtual Camera",
+        "StartVCam", "Start Virtual Camera",
+        "StopVCam", "Stop Virtual Camera",
+        "ToggleStudioMode", "Toggle Studio Mode",
+        "EnableStudioMode", "Enable Studio Mode",
+        "DisableStudioMode", "Disable Studio Mode",
         "TransitionScene", "Transition Scene",
         "OpenSceneMenu", "Open Scene Switcher",
         "ResetActiveScene", "Reset Active OBS Source",
         "ResetStagedScene", "Reset Staged Preview Scene",
         "ToggleFreezeFilter", "Toggle Freeze Filter",
         "EnableFreezeFilter", "Enable Freeze Filter",
-        "DisableFreezeFilter", "Disable Freeze Filter"
+        "DisableFreezeFilter", "Disable Freeze Filter",
+        "ToggleStreamPopover", "Toggle Stream Telemetry Popover",
+        "StartStream", "Start OBS Stream",
+        "StopStream", "Stop OBS Stream"
     )
     return labels.Has(actionId) ? labels[actionId] : actionId
 }
@@ -3436,6 +3531,28 @@ NormalizePillGestureAction(pillKind, rawVal, defaultVal := "Off") {
     return defaultVal
 }
 
+GetDefaultPillGestureForKey(pillKind, surface := "primary") {
+    surf := StrLower(Trim(String(surface)))
+    if (surf = "remote")
+        return { single: "Off", double: "Off", long: "Off", veryLong: "Off" }
+    pk := StrLower(Trim(String(pillKind)))
+    if (pk = "mic")
+        return { single: "ToggleMute", double: "Off", long: "Off", veryLong: "Off" }
+    if (pk = "chat" || pk = "zoomrec")
+        return { single: "FocusConfApp", double: "Off", long: "Off", veryLong: "Off" }
+    if (pk = "rec")
+        return { single: "Off", double: "Off", long: "PauseResumeRec", veryLong: "StopRec" }
+    if (pk = "vcam")
+        return { single: "ToggleVCam", double: "Off", long: "Off", veryLong: "Off" }
+    if (pk = "studio")
+        return { single: "Off", double: "Off", long: "ToggleStudioMode", veryLong: "Off" }
+    if (pk = "freeze")
+        return { single: "Off", double: "Off", long: "ToggleFreezeFilter", veryLong: "Off" }
+    if (pk = "stream" || pk = "bitrate")
+        return { single: "ToggleStreamPopover", double: "Off", long: "Off", veryLong: "Off" }
+    return { single: "Off", double: "Off", long: "TransitionScene", veryLong: "ResetActiveScene" }
+}
+
 GetDefaultPillGestures(surface := "primary") {
     surf := StrLower(Trim(String(surface)))
     if (surf = "remote") {
@@ -3445,25 +3562,26 @@ GetDefaultPillGestures(surface := "primary") {
             "SceneSingleTapAction", "Off", "SceneDoubleTapAction", "Off", "SceneLongPressAction", "Off", "SceneVeryLongPressAction", "Off"
         )
     }
-    return Map(
-        "MicSingleTapAction", "ToggleMute", "MicDoubleTapAction", "Off", "MicLongPressAction", "Off", "MicVeryLongPressAction", "Off",
-        "RecSingleTapAction", "Off", "RecDoubleTapAction", "Off", "RecLongPressAction", "PauseResumeRec", "RecVeryLongPressAction", "StopRec",
-        "SceneSingleTapAction", "Off", "SceneDoubleTapAction", "Off", "SceneLongPressAction", "TransitionScene", "SceneVeryLongPressAction", "ResetActiveScene",
-        "FreezeSingleTapAction", "Off", "FreezeDoubleTapAction", "Off", "FreezeLongPressAction", "ToggleFreezeFilter", "FreezeVeryLongPressAction", "Off"
-    )
+    out := Map()
+    for _, sp in GetAllPillGestureSpecs("primary") {
+        d := GetDefaultPillGestureForKey(sp.key, "primary")
+        out[sp.prefix "SingleTapAction"] := d.single
+        out[sp.prefix "DoubleTapAction"] := d.double
+        out[sp.prefix "LongPressAction"] := d.long
+        out[sp.prefix "VeryLongPressAction"] := d.veryLong
+    }
+    return out
 }
 
 ResolvePillGestureMapping(cfg, pillKind, surface := "primary") {
     pk := StrLower(Trim(String(pillKind)))
-    pref := (pk = "mic") ? "Mic" : ((pk = "rec") ? "Rec" : ((pk = "freeze") ? "Freeze" : "Scene"))
-    defs := GetDefaultPillGestures(surface)
-    sDef := defs[pref "SingleTapAction"], dDef := defs[pref "DoubleTapAction"]
-    lDef := defs[pref "LongPressAction"], vlDef := defs[pref "VeryLongPressAction"]
+    pref := GetPillGesturePrefix(pk)
+    d := GetDefaultPillGestureForKey(pk, surface)
     return {
-        single: (IsObject(cfg) && cfg.HasOwnProp(pref "SingleTapAction")) ? NormalizePillGestureAction(pk, cfg.%pref "SingleTapAction"%, sDef) : sDef,
-        double: (IsObject(cfg) && cfg.HasOwnProp(pref "DoubleTapAction")) ? NormalizePillGestureAction(pk, cfg.%pref "DoubleTapAction"%, dDef) : dDef,
-        long: (IsObject(cfg) && cfg.HasOwnProp(pref "LongPressAction")) ? NormalizePillGestureAction(pk, cfg.%pref "LongPressAction"%, lDef) : lDef,
-        veryLong: (IsObject(cfg) && cfg.HasOwnProp(pref "VeryLongPressAction")) ? NormalizePillGestureAction(pk, cfg.%pref "VeryLongPressAction"%, vlDef) : vlDef
+        single: (IsObject(cfg) && cfg.HasOwnProp(pref "SingleTapAction")) ? NormalizePillGestureAction(pk, cfg.%pref "SingleTapAction"%, d.single) : d.single,
+        double: (IsObject(cfg) && cfg.HasOwnProp(pref "DoubleTapAction")) ? NormalizePillGestureAction(pk, cfg.%pref "DoubleTapAction"%, d.double) : d.double,
+        long: (IsObject(cfg) && cfg.HasOwnProp(pref "LongPressAction")) ? NormalizePillGestureAction(pk, cfg.%pref "LongPressAction"%, d.long) : d.long,
+        veryLong: (IsObject(cfg) && cfg.HasOwnProp(pref "VeryLongPressAction")) ? NormalizePillGestureAction(pk, cfg.%pref "VeryLongPressAction"%, d.veryLong) : d.veryLong
     }
 }
 

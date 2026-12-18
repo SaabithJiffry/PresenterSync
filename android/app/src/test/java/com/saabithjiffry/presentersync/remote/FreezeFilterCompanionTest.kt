@@ -2,6 +2,7 @@ package com.saabithjiffry.presentersync.remote
 
 import com.saabithjiffry.presentersync.remote.config.RemoteConfig
 import com.saabithjiffry.presentersync.remote.input.FreezeGestureAction
+import com.saabithjiffry.presentersync.remote.input.SceneGestureAction
 import com.saabithjiffry.presentersync.remote.network.ConnectionUiState
 import com.saabithjiffry.presentersync.remote.ui.overlay.FreezePillMetricsCalculator
 import org.junit.Assert.assertEquals
@@ -74,5 +75,12 @@ class FreezeFilterCompanionTest {
         assertTrue(g.shouldBypassDoubleTapDelay())
         assertEquals(600L, g.clampedLongMs())
         assertEquals(1400L, g.clampedVeryLongMs())
+    }
+
+    @Test
+    fun sceneGestureActionSupportsOptInResetStagedSceneWithoutChangingDefaults() {
+        assertEquals(SceneGestureAction.RESET_STAGED_SCENE, SceneGestureAction.fromRaw("reset_staged_scene"))
+        val cfg = RemoteConfig()
+        assertEquals(SceneGestureAction.RESET_ACTIVE_SCENE, cfg.sceneVeryLongPressAction)
     }
 }

@@ -714,95 +714,185 @@ _ApplyLiveHotkeyRebindOrReload(state, dlg := "") {
 ShowHudGestureSettingsUI(cfg, state := "", surface := "primary", *) {
     if (!IsObject(cfg))
         return ""
-    isRemote := (StrLower(Trim(surface)) = "remote")
-    _BuildChoices(pk, curVal) {
-        ids := GetAllowedPillGestureActions(pk)
-        labels := []
-        chooseIdx := 1
-        for i, actId in ids {
-            labels.Push(GetPillGestureDisplayLabel(actId))
-            if (StrLower(actId) = StrLower(curVal))
-                chooseIdx := i
-        }
-        return { ids: ids, labels: labels, chooseIdx: chooseIdx }
+    surf := StrLower(Trim(String(surface)))
+    isRemote := (surf = "remote")
+    specs := GetAllPillGestureSpecs(isRemote ? "remote" : "primary")
+    if (specs.Length = 0)
+        return ""
+
+    ; Stage all pill mappings in memory so switching indicators preserves unsaved edits
+    staged := Map()
+    specNames := []
+    for _, sp in specs {
+        specNames.Push(sp.label)
+        curM := ResolvePillGestureMapping(cfg, sp.key, isRemote ? "remote" : "primary")
+        staged[sp.key] := { single: curM.single, double: curM.double, long: curM.long, veryLong: curM.veryLong }
     }
 
-    micIds := GetAllowedPillGestureActions("mic")
-    recIds := GetAllowedPillGestureActions("rec")
-    scnIds := GetAllowedPillGestureActions("scene")
-    mS := _BuildChoices("mic", ResolvePillGestureAction(cfg, "mic", "single", surface))
-    mD := _BuildChoices("mic", ResolvePillGestureAction(cfg, "mic", "double", surface))
-    mL := _BuildChoices("mic", ResolvePillGestureAction(cfg, "mic", "long", surface))
-    mV := _BuildChoices("mic", ResolvePillGestureAction(cfg, "mic", "very_long", surface))
-    rS := _BuildChoices("rec", ResolvePillGestureAction(cfg, "rec", "single", surface))
-    rD := _BuildChoices("rec", ResolvePillGestureAction(cfg, "rec", "double", surface))
-    rL := _BuildChoices("rec", ResolvePillGestureAction(cfg, "rec", "long", surface))
-    rV := _BuildChoices("rec", ResolvePillGestureAction(cfg, "rec", "very_long", surface))
-    sS := _BuildChoices("scene", ResolvePillGestureAction(cfg, "scene", "single", surface))
-    sD := _BuildChoices("scene", ResolvePillGestureAction(cfg, "scene", "double", surface))
-    sL := _BuildChoices("scene", ResolvePillGestureAction(cfg, "scene", "long", surface))
-    sV := _BuildChoices("scene", ResolvePillGestureAction(cfg, "scene", "very_long", surface))
+    g := Gui("+AlwaysOnTop +Resize", isRemote ? "Remote HUD Gestures & Reset Delay" : "HUD Gestures & Reset Delay")
+    g.MarginX := 16
+    g.MarginY := 14
+    Theme.ApplyToWindow(g)
 
     curDelay := GetSceneResetDelayMs(cfg)
-    elements := [
-        { type: "Text", opts: "xm w520 h22", text: "OBS Source Reset Delay (ms, 50-1500, default 150):", anchor: {W: 1} },
-        { type: "Edit", id: "resetDelay", opts: "xm y+4 w120 h24", value: String(curDelay) },
-        { type: "Text", opts: "xm y+10 w520 h20", text: "Mute Pill Gestures (Single / Double / Long 0.6s / Very Long 1.4s):", anchor: {W: 1} },
-        { type: "DropDownList", id: "micS", opts: "xm y+4 w126 Choose" mS.chooseIdx, items: mS.labels, anchor: {FX: 0.0, FW: 0.25} },
-        { type: "DropDownList", id: "micD", opts: "x+6 yp w126 Choose" mD.chooseIdx, items: mD.labels, anchor: {FX: 0.25, FW: 0.25} },
-        { type: "DropDownList", id: "micL", opts: "x+6 yp w126 Choose" mL.chooseIdx, items: mL.labels, anchor: {FX: 0.50, FW: 0.25} },
-        { type: "DropDownList", id: "micV", opts: "x+6 yp w126 Choose" mV.chooseIdx, items: mV.labels, anchor: {FX: 0.75, FW: 0.25} },
-        { type: "Text", opts: "xm y+10 w520 h20", text: "OBS Recording Gestures (Pause/Resume ignores when idle):", anchor: {W: 1} },
-        { type: "DropDownList", id: "recS", opts: "xm y+4 w126 Choose" rS.chooseIdx, items: rS.labels, anchor: {FX: 0.0, FW: 0.25} },
-        { type: "DropDownList", id: "recD", opts: "x+6 yp w126 Choose" rD.chooseIdx, items: rD.labels, anchor: {FX: 0.25, FW: 0.25} },
-        { type: "DropDownList", id: "recL", opts: "x+6 yp w126 Choose" rL.chooseIdx, items: rL.labels, anchor: {FX: 0.50, FW: 0.25} },
-        { type: "DropDownList", id: "recV", opts: "x+6 yp w126 Choose" rV.chooseIdx, items: rV.labels, anchor: {FX: 0.75, FW: 0.25} },
-        { type: "Text", opts: "xm y+10 w520 h20", text: "OBS Scene Pill Gestures (Drag always cancels hold):", anchor: {W: 1} },
-        { type: "DropDownList", id: "scnS", opts: "xm y+4 w126 Choose" sS.chooseIdx, items: sS.labels, anchor: {FX: 0.0, FW: 0.25} },
-        { type: "DropDownList", id: "scnD", opts: "x+6 yp w126 Choose" sD.chooseIdx, items: sD.labels, anchor: {FX: 0.25, FW: 0.25} },
-        { type: "DropDownList", id: "scnL", opts: "x+6 yp w126 Choose" sL.chooseIdx, items: sL.labels, anchor: {FX: 0.50, FW: 0.25} },
-        { type: "DropDownList", id: "scnV", opts: "x+6 yp w126 Choose" sV.chooseIdx, items: sV.labels, anchor: {FX: 0.75, FW: 0.25} }
-    ]
+    g.SetFont("s9.5 w600", Theme.UiFont)
+    lblDelay := g.Add("Text", "xm y12 w310 h22 +0x200", "OBS Source Reset Delay (ms, 50-1500):")
+    Theme.RegisterControl(g, lblDelay, "Text")
+    g.SetFont("s9.5 w400", Theme.UiFont)
+    edDelay := g.Add("Edit", "x+8 yp w100 h24 Number", String(curDelay))
+    Theme.RegisterControl(g, edDelay, "Edit")
 
-    SaveGestures(values, ctrls, dlg) {
-        dRaw := Trim(values["resetDelay"])
+    g.SetFont("s9.5 w600", Theme.UiFont)
+    lblInd := g.Add("Text", "xm y+12 w150 h24 +0x200", "Select Indicator:")
+    Theme.RegisterControl(g, lblInd, "Text")
+    g.SetFont("s9.5 w400", Theme.UiFont)
+    ddlInd := g.Add("DropDownList", "x+8 yp w330 Choose1", specNames)
+    Theme.RegisterControl(g, ddlInd, "DropDownList")
+
+    lblHint := g.Add("Text", "xm y+8 w488 h30", specs[1].hint)
+    Theme.RegisterControl(g, lblHint, "Text", "muted")
+
+    g.SetFont("s9.5 w600", Theme.UiFont)
+    lblS := g.Add("Text", "xm y+10 w150 h24 +0x200", "Single Tap:")
+    Theme.RegisterControl(g, lblS, "Text")
+    g.SetFont("s9.5 w400", Theme.UiFont)
+    ddlS := g.Add("DropDownList", "x+8 yp w330", [])
+    Theme.RegisterControl(g, ddlS, "DropDownList")
+
+    g.SetFont("s9.5 w600", Theme.UiFont)
+    lblD := g.Add("Text", "xm y+8 w150 h24 +0x200", "Double Tap:")
+    Theme.RegisterControl(g, lblD, "Text")
+    g.SetFont("s9.5 w400", Theme.UiFont)
+    ddlD := g.Add("DropDownList", "x+8 yp w330", [])
+    Theme.RegisterControl(g, ddlD, "DropDownList")
+
+    g.SetFont("s9.5 w600", Theme.UiFont)
+    lblL := g.Add("Text", "xm y+8 w150 h24 +0x200", "Long Press (0.6s):")
+    Theme.RegisterControl(g, lblL, "Text")
+    g.SetFont("s9.5 w400", Theme.UiFont)
+    ddlL := g.Add("DropDownList", "x+8 yp w330", [])
+    Theme.RegisterControl(g, ddlL, "DropDownList")
+
+    g.SetFont("s9.5 w600", Theme.UiFont)
+    lblV := g.Add("Text", "xm y+8 w150 h24 +0x200", "Really Long Press (1.4s):")
+    Theme.RegisterControl(g, lblV, "Text")
+    g.SetFont("s9.5 w400", Theme.UiFont)
+    ddlV := g.Add("DropDownList", "x+8 yp w330", [])
+    Theme.RegisterControl(g, ddlV, "DropDownList")
+
+    btnResetSel := g.Add("Button", "xm y+14 w238 h28", "Reset Selected Indicator")
+    btnResetAll := g.Add("Button", "x+12 yp w238 h28", "Reset All Indicators to Defaults")
+    Theme.RegisterControl(g, btnResetSel, "Button")
+    Theme.RegisterControl(g, btnResetAll, "Button")
+
+    btnSave := g.Add("Button", "xm y+12 w488 h32 Default", "Save && Apply")
+    Theme.RegisterControl(g, btnSave, "Button", "primary")
+
+    curIdx := 1
+    curIds := []
+
+    _PopulateForSpec(idx) {
+        curIdx := Max(1, Min(specs.Length, Integer(idx)))
+        sp := specs[curIdx]
+        curIds := GetAllowedPillGestureActions(sp.key)
+        labels := []
+        for _, aId in curIds
+            labels.Push(GetPillGestureDisplayLabel(aId))
+        stMap := staged[sp.key]
+        _SetDdl(ctrl, val) {
+            ctrl.Delete()
+            ctrl.Add(labels)
+            cIdx := 1
+            for i, aId in curIds {
+                if (StrLower(aId) = StrLower(val))
+                    cIdx := i
+            }
+            ctrl.Choose(cIdx)
+        }
+        lblHint.Value := sp.hint
+        _SetDdl(ddlS, stMap.single)
+        _SetDdl(ddlD, stMap.double)
+        _SetDdl(ddlL, stMap.long)
+        _SetDdl(ddlV, stMap.veryLong)
+    }
+
+    _CommitCurrentSelection() {
+        sp := specs[curIdx]
+        if (curIds.Length = 0)
+            return
+        _Pick(ctrl) => curIds[Max(1, Min(curIds.Length, Integer(ctrl.Value)))]
+        staged[sp.key] := {
+            single: _Pick(ddlS),
+            double: _Pick(ddlD),
+            long: _Pick(ddlL),
+            veryLong: _Pick(ddlV)
+        }
+    }
+
+    _PopulateForSpec(1)
+    ddlInd.OnEvent("Change", (*) => (_CommitCurrentSelection(), _PopulateForSpec(ddlInd.Value)))
+    ddlS.OnEvent("Change", (*) => _CommitCurrentSelection())
+    ddlD.OnEvent("Change", (*) => _CommitCurrentSelection())
+    ddlL.OnEvent("Change", (*) => _CommitCurrentSelection())
+    ddlV.OnEvent("Change", (*) => _CommitCurrentSelection())
+
+    btnResetSel.OnEvent("Click", (*) => (
+        dDef := GetDefaultPillGestureForKey(specs[curIdx].key, isRemote ? "remote" : "primary"),
+        staged[specs[curIdx].key] := { single: dDef.single, double: dDef.double, long: dDef.long, veryLong: dDef.veryLong },
+        _PopulateForSpec(curIdx)
+    ))
+    btnResetAll.OnEvent("Click", (*) => (
+        _ResetAllStaged()
+    ))
+    _ResetAllStaged() {
+        for _, sp in specs {
+            dDef := GetDefaultPillGestureForKey(sp.key, isRemote ? "remote" : "primary")
+            staged[sp.key] := { single: dDef.single, double: dDef.double, long: dDef.long, veryLong: dDef.veryLong }
+        }
+        _PopulateForSpec(curIdx)
+    }
+
+    btnSave.OnEvent("Click", (*) => _DoSaveGestures())
+    _DoSaveGestures() {
+        _CommitCurrentSelection()
+        dRaw := Trim(edDelay.Value)
         cfg.SceneResetDelayMs := IsInteger(dRaw) ? Max(50, Min(1500, Integer(dRaw))) : UIConstants.DEFAULT_SCENE_RESET_DELAY_MS
         cfg.Write("Settings", "SceneResetDelayMs", cfg.SceneResetDelayMs)
         cfg.GestureConfigVersion := UIConstants.CURRENT_GESTURE_CONFIG_VERSION
         cfg.Write("Gestures", "GestureConfigVersion", cfg.GestureConfigVersion)
-
-        mapSpecs := [
-            ["MicSingleTapAction", ctrls["micS"].Value, micIds],
-            ["MicDoubleTapAction", ctrls["micD"].Value, micIds],
-            ["MicLongPressAction", ctrls["micL"].Value, micIds],
-            ["MicVeryLongPressAction", ctrls["micV"].Value, micIds],
-            ["RecSingleTapAction", ctrls["recS"].Value, recIds],
-            ["RecDoubleTapAction", ctrls["recD"].Value, recIds],
-            ["RecLongPressAction", ctrls["recL"].Value, recIds],
-            ["RecVeryLongPressAction", ctrls["recV"].Value, recIds],
-            ["SceneSingleTapAction", ctrls["scnS"].Value, scnIds],
-            ["SceneDoubleTapAction", ctrls["scnD"].Value, scnIds],
-            ["SceneLongPressAction", ctrls["scnL"].Value, scnIds],
-            ["SceneVeryLongPressAction", ctrls["scnV"].Value, scnIds]
-        ]
-        for _, sp in mapSpecs {
-            idx := Max(1, Min(sp[3].Length, Integer(sp[2])))
-            actVal := sp[3][idx]
-            cfg.%sp[1]% := actVal
-            cfg.Write("Gestures", sp[1], actVal)
+        for _, sp in specs {
+            stM := staged[sp.key]
+            for _, pair in [
+                ["SingleTapAction", stM.single],
+                ["DoubleTapAction", stM.double],
+                ["LongPressAction", stM.long],
+                ["VeryLongPressAction", stM.veryLong]
+            ] {
+                prop := sp.prefix pair[1]
+                cfg.%prop% := pair[2]
+                cfg.Write("Gestures", prop, pair[2])
+            }
         }
-        if (dlg.HasOwnProp("_releaseState"))
-            try dlg._releaseState.Call()
-        try dlg.Destroy()
+        try g.Destroy()
         if (IsSet(ShowCaptureSafeMicroToast))
             try ShowCaptureSafeMicroToast("HUD Gestures & Reset Delay saved (" cfg.SceneResetDelayMs " ms).", 2200)
     }
 
-    return BuildSettingsWindow("HUD Gestures & Reset Delay", elements, SaveGestures, {
-        saveBtnText: "Save & Apply",
-        saveBtnOpts: "xm w522 h32 Default y+16",
-        saveBtnAnchor: {W: 1, B: 1}
-    })
+    WindowFit.RegisterAnchor(g, ddlInd, {W: 1})
+    WindowFit.RegisterAnchor(g, lblHint, {W: 1})
+    WindowFit.RegisterAnchor(g, ddlS, {W: 1})
+    WindowFit.RegisterAnchor(g, ddlD, {W: 1})
+    WindowFit.RegisterAnchor(g, ddlL, {W: 1})
+    WindowFit.RegisterAnchor(g, ddlV, {W: 1})
+    WindowFit.RegisterAnchor(g, btnResetSel, {FX: 0.0, FW: 0.5})
+    WindowFit.RegisterAnchor(g, btnResetAll, {FX: 0.5, FW: 0.5})
+    WindowFit.RegisterAnchor(g, btnSave, {W: 1, B: 1})
+
+    if (IsSet(g_IsTestMode) && g_IsTestMode)
+        WindowFit.Show(g, "w520 h356 Hide")
+    else
+        WindowFit.Show(g, "w520 h356 Center")
+    return g
 }
 
 ChangeAppHotkeysUI(cfg, state := "", *) {

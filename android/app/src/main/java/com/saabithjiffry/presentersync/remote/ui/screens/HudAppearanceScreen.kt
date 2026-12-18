@@ -65,6 +65,7 @@ import com.saabithjiffry.presentersync.remote.config.ResolvedFormFactor
 import com.saabithjiffry.presentersync.remote.config.ThemeMode
 import com.saabithjiffry.presentersync.remote.config.rememberFormFactor
 import com.saabithjiffry.presentersync.remote.input.BubbleGestureAction
+import com.saabithjiffry.presentersync.remote.input.FreezeGestureAction
 import com.saabithjiffry.presentersync.remote.input.RecordGestureAction
 import com.saabithjiffry.presentersync.remote.input.SceneGestureAction
 import com.saabithjiffry.presentersync.remote.network.ConnStatus
@@ -602,56 +603,302 @@ private fun FloatingBubbleGesturesCard(
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            var selectedPill by remember { mutableStateOf("mute") }
+            Text(
+                text = "Select Indicator to Customize",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary
+            )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    "mute" to "Mute Pill",
+                    "freeze" to "Freeze Pill",
+                    "scene" to "Scene Pill",
+                    "rec" to "Recording"
+                ).forEach { (key, lbl) ->
+                    FilterChip(
+                        selected = selectedPill == key,
+                        onClick = { selectedPill = key },
+                        label = { Text(lbl, maxLines = 1, softWrap = false) }
+                    )
+                }
+            }
 
-            BubbleGestureSlotRow(
-                title = "Single Tap",
-                subtitle = "Keep as None on busy touch panels so accidental touches never toggle mute",
-                currentAction = cfg.singleTapAction,
-                enabled = cfg.enableHudClickActions,
-                isTightWidth = formFactor.isTightWidth,
-                onSelect = { act -> configStore.update { it.copy(singleTapAction = act) } }
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            BubbleGestureSlotRow(
-                title = "Double Tap",
-                subtitle = "Quick double tap on the floating pill (default: Open Quick Menu)",
-                currentAction = cfg.doubleTapAction,
-                enabled = cfg.enableHudClickActions,
-                isTightWidth = formFactor.isTightWidth,
-                onSelect = { act -> configStore.update { it.copy(doubleTapAction = act) } }
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            BubbleGestureSlotRow(
-                title = "Long Press (${cfg.longPressDurationMs} ms)",
-                subtitle = "Hold until amber arc completes & buzzes; lift before Very Long threshold (selecting an action disables Push-to-Talk)",
-                currentAction = cfg.longPressAction,
-                enabled = cfg.enableHudClickActions,
-                isTightWidth = formFactor.isTightWidth,
-                onSelect = { act ->
-                    configStore.update {
-                        it.copy(
-                            longPressAction = act,
-                            enablePushToTalk = if (act != BubbleGestureAction.NONE) false else it.enablePushToTalk
-                        )
+            when (selectedPill) {
+                "mute" -> {
+                    Text(
+                        text = "Tip: Keep Single Tap as None on busy touch panels. Selecting a hold action automatically disables Push-to-Talk.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    BubbleGestureSlotRow(
+                        title = "Single Tap",
+                        subtitle = "0 ms latency when Double Tap is None",
+                        currentAction = cfg.singleTapAction,
+                        enabled = cfg.enableHudClickActions,
+                        isTightWidth = formFactor.isTightWidth,
+                        onSelect = { act -> configStore.update { it.copy(singleTapAction = act) } }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    BubbleGestureSlotRow(
+                        title = "Double Tap",
+                        subtitle = "Default: Open Quick Menu",
+                        currentAction = cfg.doubleTapAction,
+                        enabled = cfg.enableHudClickActions,
+                        isTightWidth = formFactor.isTightWidth,
+                        onSelect = { act -> configStore.update { it.copy(doubleTapAction = act) } }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    BubbleGestureSlotRow(
+                        title = "Long Press (${cfg.longPressDurationMs} ms)",
+                        subtitle = "Stage 1 amber ring action",
+                        currentAction = cfg.longPressAction,
+                        enabled = cfg.enableHudClickActions,
+                        isTightWidth = formFactor.isTightWidth,
+                        onSelect = { act ->
+                            configStore.update {
+                                it.copy(
+                                    longPressAction = act,
+                                    enablePushToTalk = if (act != BubbleGestureAction.NONE) false else it.enablePushToTalk
+                                )
+                            }
+                        }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    BubbleGestureSlotRow(
+                        title = "Very Long Press (${cfg.veryLongPressDurationMs} ms)",
+                        subtitle = "Stage 2 cyan ring action",
+                        currentAction = cfg.veryLongPressAction,
+                        enabled = cfg.enableHudClickActions,
+                        isTightWidth = formFactor.isTightWidth,
+                        onSelect = { act ->
+                            configStore.update {
+                                it.copy(
+                                    veryLongPressAction = act,
+                                    enablePushToTalk = if (act != BubbleGestureAction.NONE) false else it.enablePushToTalk
+                                )
+                            }
+                        }
+                    )
+                    OutlinedButton(
+                        onClick = { configStore.applyGesturePreset("smartboard_safe") },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Reset Mute Pill to Safe Defaults", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
-            )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            BubbleGestureSlotRow(
-                title = "Very Long Press (${cfg.veryLongPressDurationMs} ms)",
-                subtitle = "Keep holding past amber buzz until blue arc completes & triggers immediately (selecting an action disables Push-to-Talk)",
-                currentAction = cfg.veryLongPressAction,
-                enabled = cfg.enableHudClickActions,
-                isTightWidth = formFactor.isTightWidth,
-                onSelect = { act ->
-                    configStore.update {
-                        it.copy(
-                            veryLongPressAction = act,
-                            enablePushToTalk = if (act != BubbleGestureAction.NONE) false else it.enablePushToTalk
-                        )
+                "freeze" -> {
+                    Text(
+                        text = "Tip: Default 0.6s Long Press toggles OBS Freeze Filter safely; switching scenes mid-hold cancels automatically.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    GenericGestureSlotRow(
+                        title = "Single Tap",
+                        subtitle = "Keep None by default to prevent accidental freezes",
+                        currentAction = cfg.freezeSingleTapAction,
+                        options = FreezeGestureAction.entries,
+                        labelOf = { it.label },
+                        descOf = { it.shortDesc },
+                        enabled = cfg.enableHudClickActions,
+                        isTightWidth = formFactor.isTightWidth,
+                        onSelect = { act -> configStore.update { it.copy(freezeSingleTapAction = act) } }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    GenericGestureSlotRow(
+                        title = "Double Tap",
+                        subtitle = "Optional double-tap override",
+                        currentAction = cfg.freezeDoubleTapAction,
+                        options = FreezeGestureAction.entries,
+                        labelOf = { it.label },
+                        descOf = { it.shortDesc },
+                        enabled = cfg.enableHudClickActions,
+                        isTightWidth = formFactor.isTightWidth,
+                        onSelect = { act -> configStore.update { it.copy(freezeDoubleTapAction = act) } }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    GenericGestureSlotRow(
+                        title = "Long Press (${cfg.longPressDurationMs} ms)",
+                        subtitle = "Stage 1 amber ring (default: Toggle Freeze Filter)",
+                        currentAction = cfg.freezeLongPressAction,
+                        options = FreezeGestureAction.entries,
+                        labelOf = { it.label },
+                        descOf = { it.shortDesc },
+                        enabled = cfg.enableHudClickActions,
+                        isTightWidth = formFactor.isTightWidth,
+                        onSelect = { act -> configStore.update { it.copy(freezeLongPressAction = act) } }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    GenericGestureSlotRow(
+                        title = "Very Long Press (${cfg.veryLongPressDurationMs} ms)",
+                        subtitle = "Stage 2 cyan ring action",
+                        currentAction = cfg.freezeVeryLongPressAction,
+                        options = FreezeGestureAction.entries,
+                        labelOf = { it.label },
+                        descOf = { it.shortDesc },
+                        enabled = cfg.enableHudClickActions,
+                        isTightWidth = formFactor.isTightWidth,
+                        onSelect = { act -> configStore.update { it.copy(freezeVeryLongPressAction = act) } }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            configStore.update {
+                                it.copy(
+                                    freezeSingleTapAction = FreezeGestureAction.NONE,
+                                    freezeDoubleTapAction = FreezeGestureAction.NONE,
+                                    freezeLongPressAction = FreezeGestureAction.TOGGLE_FREEZE_FILTER,
+                                    freezeVeryLongPressAction = FreezeGestureAction.NONE
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Reset Freeze Pill to Safe Defaults", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
-            )
+                "scene" -> {
+                    Text(
+                        text = "Tip: Drag always cancels hold. Reset Staged Preview Scene requires Studio Mode and skips sources live on Program.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    GenericGestureSlotRow(
+                        title = "Single Tap",
+                        subtitle = "Keep None by default to avoid unintended transitions",
+                        currentAction = cfg.sceneSingleTapAction,
+                        options = SceneGestureAction.entries,
+                        labelOf = { it.label },
+                        descOf = { it.shortDesc },
+                        enabled = cfg.enableHudClickActions,
+                        isTightWidth = formFactor.isTightWidth,
+                        onSelect = { act -> configStore.update { it.copy(sceneSingleTapAction = act) } }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    GenericGestureSlotRow(
+                        title = "Double Tap",
+                        subtitle = "Default: Open Scene Quick Menu",
+                        currentAction = cfg.sceneDoubleTapAction,
+                        options = SceneGestureAction.entries,
+                        labelOf = { it.label },
+                        descOf = { it.shortDesc },
+                        enabled = cfg.enableHudClickActions,
+                        isTightWidth = formFactor.isTightWidth,
+                        onSelect = { act -> configStore.update { it.copy(sceneDoubleTapAction = act) } }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    GenericGestureSlotRow(
+                        title = "Long Press (${cfg.longPressDurationMs} ms)",
+                        subtitle = "Stage 1 amber ring (default: Transition Scene)",
+                        currentAction = cfg.sceneLongPressAction,
+                        options = SceneGestureAction.entries,
+                        labelOf = { it.label },
+                        descOf = { it.shortDesc },
+                        enabled = cfg.enableHudClickActions,
+                        isTightWidth = formFactor.isTightWidth,
+                        onSelect = { act -> configStore.update { it.copy(sceneLongPressAction = act) } }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    GenericGestureSlotRow(
+                        title = "Very Long Press (${cfg.veryLongPressDurationMs} ms)",
+                        subtitle = "Stage 2 cyan ring (Reset Active or Reset Staged Preview)",
+                        currentAction = cfg.sceneVeryLongPressAction,
+                        options = SceneGestureAction.entries,
+                        labelOf = { it.label },
+                        descOf = { it.shortDesc },
+                        enabled = cfg.enableHudClickActions,
+                        isTightWidth = formFactor.isTightWidth,
+                        onSelect = { act -> configStore.update { it.copy(sceneVeryLongPressAction = act) } }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            configStore.update {
+                                it.copy(
+                                    sceneSingleTapAction = SceneGestureAction.NONE,
+                                    sceneDoubleTapAction = SceneGestureAction.OPEN_SCENE_MENU,
+                                    sceneLongPressAction = SceneGestureAction.TRANSITION_SCENE,
+                                    sceneVeryLongPressAction = SceneGestureAction.RESET_ACTIVE_SCENE
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Reset Scene Pill to Safe Defaults", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                else -> {
+                    Text(
+                        text = "Tip: Pause/Resume safely ignores when OBS is idle. Keep destructive Stop behind Very Long Press.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    GenericGestureSlotRow(
+                        title = "Single Tap",
+                        subtitle = "Keep None by default to prevent accidental recording changes",
+                        currentAction = cfg.recSingleTapAction,
+                        options = RecordGestureAction.entries,
+                        labelOf = { it.label },
+                        descOf = { it.shortDesc },
+                        enabled = cfg.enableHudClickActions,
+                        isTightWidth = formFactor.isTightWidth,
+                        onSelect = { act -> configStore.update { it.copy(recSingleTapAction = act) } }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    GenericGestureSlotRow(
+                        title = "Double Tap",
+                        subtitle = "Optional double-tap override",
+                        currentAction = cfg.recDoubleTapAction,
+                        options = RecordGestureAction.entries,
+                        labelOf = { it.label },
+                        descOf = { it.shortDesc },
+                        enabled = cfg.enableHudClickActions,
+                        isTightWidth = formFactor.isTightWidth,
+                        onSelect = { act -> configStore.update { it.copy(recDoubleTapAction = act) } }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    GenericGestureSlotRow(
+                        title = "Long Press (${cfg.longPressDurationMs} ms)",
+                        subtitle = "Default: Pause / Resume (Active Only)",
+                        currentAction = cfg.recLongPressAction,
+                        options = RecordGestureAction.entries,
+                        labelOf = { it.label },
+                        descOf = { it.shortDesc },
+                        enabled = cfg.enableHudClickActions,
+                        isTightWidth = formFactor.isTightWidth,
+                        onSelect = { act -> configStore.update { it.copy(recLongPressAction = act) } }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    GenericGestureSlotRow(
+                        title = "Very Long Press (${cfg.veryLongPressDurationMs} ms)",
+                        subtitle = "Default: Stop Recording",
+                        currentAction = cfg.recVeryLongPressAction,
+                        options = RecordGestureAction.entries,
+                        labelOf = { it.label },
+                        descOf = { it.shortDesc },
+                        enabled = cfg.enableHudClickActions,
+                        isTightWidth = formFactor.isTightWidth,
+                        onSelect = { act -> configStore.update { it.copy(recVeryLongPressAction = act) } }
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            configStore.update {
+                                it.copy(
+                                    recSingleTapAction = RecordGestureAction.NONE,
+                                    recDoubleTapAction = RecordGestureAction.NONE,
+                                    recLongPressAction = RecordGestureAction.PAUSE_RESUME_REC,
+                                    recVeryLongPressAction = RecordGestureAction.STOP_REC
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Reset Recording to Safe Defaults", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             HoldDurationSliderSection(
@@ -682,86 +929,6 @@ private fun FloatingBubbleGesturesCard(
                 presets = listOf(900, 1400, 1900, 2500).filter { it >= minVeryLong },
                 enabled = cfg.enableHudClickActions,
                 onSelectMs = { ms -> configStore.update { it.copy(veryLongPressDurationMs = ms) } }
-            )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Text(
-                text = "OBS Scene Pill Gestures (Drag always cancels hold)",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
-            GenericGestureSlotRow(
-                title = "Scene Single Tap",
-                subtitle = "Keep Off by default to avoid unintended transitions",
-                currentAction = cfg.sceneSingleTapAction,
-                options = SceneGestureAction.entries,
-                labelOf = { it.label },
-                descOf = { it.shortDesc },
-                enabled = cfg.enableHudClickActions,
-                isTightWidth = formFactor.isTightWidth,
-                onSelect = { act -> configStore.update { it.copy(sceneSingleTapAction = act) } }
-            )
-            GenericGestureSlotRow(
-                title = "Scene Double Tap",
-                subtitle = "Default: Open Scene Quick Menu (customizable)",
-                currentAction = cfg.sceneDoubleTapAction,
-                options = SceneGestureAction.entries,
-                labelOf = { it.label },
-                descOf = { it.shortDesc },
-                enabled = cfg.enableHudClickActions,
-                isTightWidth = formFactor.isTightWidth,
-                onSelect = { act -> configStore.update { it.copy(sceneDoubleTapAction = act) } }
-            )
-            GenericGestureSlotRow(
-                title = "Scene Long Press (${cfg.longPressDurationMs} ms)",
-                subtitle = "Stage 1 amber ring action on release",
-                currentAction = cfg.sceneLongPressAction,
-                options = SceneGestureAction.entries,
-                labelOf = { it.label },
-                descOf = { it.shortDesc },
-                enabled = cfg.enableHudClickActions,
-                isTightWidth = formFactor.isTightWidth,
-                onSelect = { act -> configStore.update { it.copy(sceneLongPressAction = act) } }
-            )
-            GenericGestureSlotRow(
-                title = "Scene Very Long Press (${cfg.veryLongPressDurationMs} ms)",
-                subtitle = "Stage 2 cyan ring destructive/reset action",
-                currentAction = cfg.sceneVeryLongPressAction,
-                options = SceneGestureAction.entries,
-                labelOf = { it.label },
-                descOf = { it.shortDesc },
-                enabled = cfg.enableHudClickActions,
-                isTightWidth = formFactor.isTightWidth,
-                onSelect = { act -> configStore.update { it.copy(sceneVeryLongPressAction = act) } }
-            )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Text(
-                text = "OBS Recording Gestures & Source Reset Delay",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary
-            )
-            GenericGestureSlotRow(
-                title = "Recording Long Press (${cfg.longPressDurationMs} ms)",
-                subtitle = "Pause/Resume safely ignores when OBS is not recording",
-                currentAction = cfg.recLongPressAction,
-                options = RecordGestureAction.entries,
-                labelOf = { it.label },
-                descOf = { it.shortDesc },
-                enabled = cfg.enableHudClickActions,
-                isTightWidth = formFactor.isTightWidth,
-                onSelect = { act -> configStore.update { it.copy(recLongPressAction = act) } }
-            )
-            GenericGestureSlotRow(
-                title = "Recording Very Long Press (${cfg.veryLongPressDurationMs} ms)",
-                subtitle = "Keep destructive Stop behind Very Long Press",
-                currentAction = cfg.recVeryLongPressAction,
-                options = RecordGestureAction.entries,
-                labelOf = { it.label },
-                descOf = { it.shortDesc },
-                enabled = cfg.enableHudClickActions,
-                isTightWidth = formFactor.isTightWidth,
-                onSelect = { act -> configStore.update { it.copy(recVeryLongPressAction = act) } }
             )
             HoldDurationSliderSection(
                 labelPrefix = "OBS Source Reset Delay",
