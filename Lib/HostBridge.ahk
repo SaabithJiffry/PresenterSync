@@ -999,10 +999,37 @@ class HostCompanionBridge {
                 trustTier: d.HasOwnProp("trustTier") ? HostCompanionBridge.NormalizeTrustTier(d.trustTier) : "Ephemeral Guest",
                 allowDirectObsFallback: d.HasOwnProp("allowDirectObsFallback") ? !!d.allowDirectObsFallback : false,
                 paused: d.HasOwnProp("paused") ? !!d.paused : false,
-                expiresAt: d.HasOwnProp("expiresAt") ? Integer(d.expiresAt) : 0
+                expiresAt: d.HasOwnProp("expiresAt") ? Integer(d.expiresAt) : 0,
+                batteryPct: d.HasOwnProp("batteryPct") ? Integer(d.batteryPct) : -1,
+                isCharging: d.HasOwnProp("isCharging") ? !!d.isCharging : false,
+                networkType: d.HasOwnProp("networkType") ? String(d.networkType) : ""
             })
         }
         return list
+    }
+
+    _UpdateDeviceHealth(devId, msgObj) {
+        if (devId = "" || !this.pairedDevices.Has(devId) || !IsObject(msgObj))
+            return false
+        d := this.pairedDevices[devId]
+        changed := false
+        if (JsonCodec.HasKey(msgObj, "batteryPct")) {
+            rawPct := JsonCodec.GetInt(msgObj, "batteryPct", -1)
+            d.batteryPct := (rawPct >= 0 && rawPct <= 100) ? rawPct : -1
+            changed := true
+        }
+        if (JsonCodec.HasKey(msgObj, "isCharging")) {
+            d.isCharging := !!JsonCodec.GetBool(msgObj, "isCharging", false)
+            changed := true
+        }
+        if (JsonCodec.HasKey(msgObj, "networkType")) {
+            net := Trim(RegExReplace(JsonCodec.GetStr(msgObj, "networkType"), "[^A-Za-z0-9 \-]", ""))
+            if (StrLen(net) > 24)
+                net := SubStr(net, 1, 24)
+            d.networkType := net
+            changed := true
+        }
+        return changed
     }
 
     GetConnectedClientCount() {
@@ -2017,6 +2044,9 @@ class HostCompanionBridge {
             prevAllowFb := false
         prevPaused := (!isNewDevice && this.pairedDevices[devId].HasOwnProp("paused")) ? !!this.pairedDevices[devId].paused : false
         prevExp := (!isNewDevice && this.pairedDevices[devId].HasOwnProp("expiresAt")) ? Integer(this.pairedDevices[devId].expiresAt) : 0
+        prevBat := (!isNewDevice && this.pairedDevices[devId].HasOwnProp("batteryPct")) ? Integer(this.pairedDevices[devId].batteryPct) : -1
+        prevChg := (!isNewDevice && this.pairedDevices[devId].HasOwnProp("isCharging")) ? !!this.pairedDevices[devId].isCharging : false
+        prevNet := (!isNewDevice && this.pairedDevices[devId].HasOwnProp("networkType")) ? String(this.pairedDevices[devId].networkType) : ""
         sessionToken := this._IssueSessionToken(devId)
 
         this.validTokens[sessionToken] := devId
@@ -2035,8 +2065,13 @@ class HostCompanionBridge {
             trustTier: prevTrust,
             allowDirectObsFallback: prevAllowFb,
             paused: prevPaused,
-            expiresAt: prevExp
+            expiresAt: prevExp,
+            batteryPct: prevBat,
+            isCharging: prevChg,
+            networkType: prevNet
         }
+        if (IsObject(reqObj))
+            this._UpdateDeviceHealth(devId, reqObj)
         this.SavePairedDevices()
 
         endpoints := IsObject(this.cachedEndpoints) ? this.cachedEndpoints : GetLocalNetworkEndpoints()
@@ -2164,6 +2199,8 @@ class HostCompanionBridge {
             pVer := c.appVersion
             SetTimer((*) => ShowPrimaryVersionMismatchBanner(this.cfg, this.state, pId, pName, pVer), -1)
         }
+        if (IsObject(msgObj) && c.deviceId != "")
+            this._UpdateDeviceHealth(c.deviceId, msgObj)
         if (IsObject(msgObj) && msgObj.Has("clientFallbackState") && (msgObj["clientFallbackState"] is Map)) {
             cRole := c.HasOwnProp("role") ? HostCompanionBridge.NormalizeRole(c.role) : "Presenter"
             canReconcile := (cRole != "Tally-Only") && (cRole = "Director" || (c.HasOwnProp("allowDirectObsFallback") && !!c.allowDirectObsFallback)) && (!c.HasOwnProp("inputPaused") || !c.inputPaused)
@@ -2263,6 +2300,9 @@ class HostCompanionBridge {
             prevAllowFb := false
         prevPaused := (!isNewDevice && prevDev.HasOwnProp("paused")) ? !!prevDev.paused : false
         prevExp := (!isNewDevice && prevDev.HasOwnProp("expiresAt")) ? Integer(prevDev.expiresAt) : 0
+        prevBat := (!isNewDevice && prevDev.HasOwnProp("batteryPct")) ? Integer(prevDev.batteryPct) : -1
+        prevChg := (!isNewDevice && prevDev.HasOwnProp("isCharging")) ? !!prevDev.isCharging : false
+        prevNet := (!isNewDevice && prevDev.HasOwnProp("networkType")) ? String(prevDev.networkType) : ""
         unchanged := IsObject(prevDev)
             && prevDev.deviceName == finalName
             && prevDev.platform == finalPlat
@@ -2293,7 +2333,10 @@ class HostCompanionBridge {
             trustTier: prevTrust,
             allowDirectObsFallback: prevAllowFb,
             paused: prevPaused,
-            expiresAt: prevExp
+            expiresAt: prevExp,
+            batteryPct: prevBat,
+            isCharging: prevChg,
+            networkType: prevNet
         }
         if (tokToKeep != "")
             this.validTokens[tokToKeep] := finalDevId
@@ -2474,8 +2517,10 @@ class HostCompanionBridge {
             return
         }
 
-        if (c.deviceId != "" && this.pairedDevices.Has(c.deviceId))
+        if (c.deviceId != "" && this.pairedDevices.Has(c.deviceId)) {
             this.pairedDevices[c.deviceId].lastSeenTick := A_TickCount
+            this._UpdateDeviceHealth(c.deviceId, msgObj)
+        }
 
         if (msgType = "ping") {
             isMutedStr := this.state.isMuted ? "true" : "false"

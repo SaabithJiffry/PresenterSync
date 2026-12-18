@@ -1,7 +1,13 @@
 package com.saabithjiffry.presentersync.remote
 
 import com.saabithjiffry.presentersync.remote.network.ConnectionUiState
+import com.saabithjiffry.presentersync.remote.network.DeviceHealthSnapshot
+import com.saabithjiffry.presentersync.remote.network.DeviceHealthTelemetry
+import com.saabithjiffry.presentersync.remote.network.HostBridgeCallbacks
+import com.saabithjiffry.presentersync.remote.network.HostBridgeClient
 import com.saabithjiffry.presentersync.remote.network.RelayCrypto
+import okhttp3.OkHttpClient
+import org.json.JSONObject
 import com.saabithjiffry.presentersync.remote.ui.screens.StageTimerVisualTier
 import com.saabithjiffry.presentersync.remote.ui.screens.buildStageTimerDisplayModel
 import org.junit.Assert.assertEquals
@@ -52,5 +58,64 @@ class V1050CompanionParityTest {
         assertEquals("warn", tel.preflightOverall)
         assertEquals(2, tel.preflightIssueCount)
         assertEquals("Freeze Filter ON", tel.preflightTopIssue)
+    }
+
+    @Test
+    fun deviceHealthTelemetryComputesBatteryChargingAndNetworkLabels() {
+        assertEquals(84, DeviceHealthTelemetry.computeBatteryPercent(84, 100))
+        assertEquals(50, DeviceHealthTelemetry.computeBatteryPercent(25, 50))
+        assertEquals(-1, DeviceHealthTelemetry.computeBatteryPercent(-1, 100))
+        assertEquals(-1, DeviceHealthTelemetry.computeBatteryPercent(50, 0))
+        assertTrue(DeviceHealthTelemetry.isChargingFromBatteryExtras(android.os.BatteryManager.BATTERY_STATUS_CHARGING, 0))
+        assertTrue(DeviceHealthTelemetry.isChargingFromBatteryExtras(android.os.BatteryManager.BATTERY_STATUS_DISCHARGING, 1))
+        assertFalse(DeviceHealthTelemetry.isChargingFromBatteryExtras(android.os.BatteryManager.BATTERY_STATUS_DISCHARGING, 0))
+        assertEquals("Wi-Fi", DeviceHealthTelemetry.resolveNetworkTransportLabel(true, false, true, false))
+        assertEquals("Ethernet", DeviceHealthTelemetry.resolveNetworkTransportLabel(false, true, false, false))
+        assertEquals("Cellular", DeviceHealthTelemetry.resolveNetworkTransportLabel(false, false, true, false))
+        assertEquals("", DeviceHealthTelemetry.resolveNetworkTransportLabel(false, false, false, false))
+    }
+
+    @Test
+    fun hostBridgeClientAttachesDeviceHealthToAuthAndPingAndOmitsWhenUnknown() {
+        val noopCallbacks = object : HostBridgeCallbacks {
+            override fun onBridgeConnected(hostName: String) {}
+            override fun onBridgeAuthFailed(reason: String) {}
+            override fun onMuteStateChanged(isMuted: Boolean, routingMode: Int, targetMicName: String) {}
+            override fun onCloseRemoteSignal() {}
+            override fun onBridgeDisconnected(reason: String) {}
+        }
+        val clientWithHealth = HostBridgeClient(
+            httpClient = OkHttpClient(),
+            wsBaseUrl = "ws://127.0.0.1:4456",
+            sessionToken = "tok",
+            sessionCode = "ABC123",
+            deviceId = "dev-1",
+            deviceName = "Podium Pixel",
+            callbacks = noopCallbacks,
+            deviceHealthProvider = { DeviceHealthSnapshot(batteryPct = 14, isCharging = false, networkType = "Wi-Fi") }
+        )
+        val authJson = JSONObject(clientWithHealth.buildAuthPayloadJson())
+        assertEquals(14, authJson.getInt("batteryPct"))
+        assertFalse(authJson.getBoolean("isCharging"))
+        assertEquals("Wi-Fi", authJson.getString("networkType"))
+
+        val pingJson = JSONObject(clientWithHealth.buildPingPayloadJson())
+        assertEquals("ping", pingJson.getString("type"))
+        assertEquals(14, pingJson.getInt("batteryPct"))
+        assertEquals("Wi-Fi", pingJson.getString("networkType"))
+
+        val clientUnknown = HostBridgeClient(
+            httpClient = OkHttpClient(),
+            wsBaseUrl = "ws://127.0.0.1:4456",
+            sessionToken = "tok",
+            sessionCode = "ABC123",
+            deviceId = "dev-1",
+            deviceName = "Podium Pixel",
+            callbacks = noopCallbacks,
+            deviceHealthProvider = { DeviceHealthSnapshot(batteryPct = -1, isCharging = false, networkType = "") }
+        )
+        val unknownPing = JSONObject(clientUnknown.buildPingPayloadJson())
+        assertFalse(unknownPing.has("batteryPct"))
+        assertFalse(unknownPing.has("networkType"))
     }
 }

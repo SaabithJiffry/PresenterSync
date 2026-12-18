@@ -923,6 +923,7 @@ class ConnectionManager(
             deviceName = devName,
             requestedRole = cfg.defaultRole,
             clientFallbackState = fallbackToSend,
+            deviceHealthProvider = { DeviceHealthTelemetry.capture(context) },
             callbacks = object : HostBridgeCallbacks {
                 override fun onBridgeConnected(hostName: String) {
                     if (gen != generation.get()) return

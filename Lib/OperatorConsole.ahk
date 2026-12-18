@@ -129,7 +129,16 @@ class OperatorConsole {
 
         ; 5. Device Roster
         gbRoster := g.AddGroupBox("xm y+16 w640 h145", "Connected Remotes & Role Roster")
-        c["roster"] := g.AddListView("xm+12 yp+20 w615 h82 Grid -Multi", ["Device", "Role", "Trust", "OBS FB", "State"])
+        c["gbRoster"] := gbRoster
+        c["roster"] := g.AddListView("xm+12 yp+20 w615 h82 Grid -Multi", ["Device", "Role", "Trust", "OBS FB", "Battery / Net", "State"])
+        try {
+            c["roster"].ModifyCol(1, 130)
+            c["roster"].ModifyCol(2, 74)
+            c["roster"].ModifyCol(3, 108)
+            c["roster"].ModifyCol(4, 54)
+            c["roster"].ModifyCol(5, 165)
+            c["roster"].ModifyCol(6, 64)
+        }
         c["btnFlash"] := g.AddButton("xm+12 y+6 w95 h25", "Flash Pill")
         c["btnPauseDev"] := g.AddButton("x+8 yp w105 h25", "Pause Input")
         c["btnRole"] := g.AddButton("x+8 yp w115 h25", "Cycle Role")
@@ -318,14 +327,25 @@ class OperatorConsole {
             lv := c["roster"]
             fp := ""
             rows := []
+            hasLowBat := false
             for devId, d in g_HostCompanionBridge.pairedDevices {
                 lbl := (d.HasOwnProp("deviceName") && d.deviceName != "") ? d.deviceName : ((d.HasOwnProp("name") && d.name != "") ? d.name : devId)
                 role := d.HasOwnProp("role") ? d.role : "Presenter"
                 trust := d.HasOwnProp("trustTier") ? d.trustTier : "Guest"
                 fb := (d.HasOwnProp("allowDirectObsFallback") && d.allowDirectObsFallback) ? "Yes" : "No"
+                health := this.FormatDeviceHealthCell(d)
+                if (this.IsLowBatteryUnplugged(d))
+                    hasLowBat := true
                 paused := (d.HasOwnProp("paused") && d.paused) ? "Paused" : "Active"
-                fp .= devId "|" lbl "|" role "|" trust "|" fb "|" paused "`n"
-                rows.Push({ id: devId, lbl: lbl, role: role, trust: trust, fb: fb, paused: paused })
+                fp .= devId "|" lbl "|" role "|" trust "|" fb "|" health "|" paused "`n"
+                rows.Push({ id: devId, lbl: lbl, role: role, trust: trust, fb: fb, health: health, paused: paused })
+            }
+            if (c.Has("gbRoster")) {
+                rosterTitle := hasLowBat ? "Connected Remotes & Role Roster  —  ⚠ Low Podium Battery" : "Connected Remotes & Role Roster"
+                try {
+                    if (c["gbRoster"].Text != rosterTitle)
+                        c["gbRoster"].Text := rosterTitle
+                }
             }
             if (fp != this._lastRosterFp) {
                 selRow := lv.GetNext(0, "Focused")
@@ -336,7 +356,7 @@ class OperatorConsole {
                 this._rosterIds := []
                 newSelRow := 0
                 for idx, r in rows {
-                    lv.Add("", r.lbl, r.role, r.trust, r.fb, r.paused)
+                    lv.Add("", r.lbl, r.role, r.trust, r.fb, r.health, r.paused)
                     this._rosterIds.Push(r.id)
                     if (selDevId != "" && r.id = selDevId)
                         newSelRow := idx
@@ -346,6 +366,38 @@ class OperatorConsole {
                 this._lastRosterFp := fp
             }
         }
+    }
+
+    static IsLowBatteryUnplugged(dev) {
+        if (!IsObject(dev))
+            return false
+        bat := dev.HasOwnProp("batteryPct") ? Integer(dev.batteryPct) : -1
+        chg := dev.HasOwnProp("isCharging") ? !!dev.isCharging : false
+        return (bat >= 0 && bat < 15 && !chg)
+    }
+
+    static FormatDeviceHealthCell(dev) {
+        if (!IsObject(dev))
+            return "—"
+        bat := dev.HasOwnProp("batteryPct") ? Integer(dev.batteryPct) : -1
+        chg := dev.HasOwnProp("isCharging") ? !!dev.isCharging : false
+        net := dev.HasOwnProp("networkType") ? Trim(String(dev.networkType)) : ""
+        batPart := ""
+        if (bat >= 0 && bat <= 100) {
+            if (chg)
+                batPart := bat "% ⚡"
+            else if (bat < 15)
+                batPart := "⚠ " bat "%"
+            else
+                batPart := bat "%"
+        }
+        if (batPart != "" && net != "")
+            return batPart " • " net
+        if (batPart != "")
+            return batPart
+        if (net != "")
+            return net
+        return "—"
     }
 
     static _SyncSceneDrop(ctrl, scenes, selected, key := "prog") {

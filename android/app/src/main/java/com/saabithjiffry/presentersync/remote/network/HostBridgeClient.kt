@@ -111,7 +111,8 @@ class HostBridgeClient(
     private val deviceName: String,
     private val callbacks: HostBridgeCallbacks,
     private val clientFallbackState: JSONObject? = null,
-    private val requestedRole: String = ""
+    private val requestedRole: String = "",
+    private val deviceHealthProvider: (() -> DeviceHealthSnapshot?)? = null
 ) {
     @Volatile
     private var webSocket: WebSocket? = null
@@ -411,8 +412,8 @@ class HostBridgeClient(
         })
     }
 
-    private fun sendAuthFrame(ws: WebSocket) {
-        val payload = JSONObject().apply {
+    internal fun buildAuthPayloadJson(): String {
+        return JSONObject().apply {
             put("type", "auth")
             put("protocolVersion", 2)
             put("appVersion", AppConstants.APP_VERSION)
@@ -428,8 +429,31 @@ class HostBridgeClient(
             if (clientFallbackState != null) {
                 put("clientFallbackState", clientFallbackState)
             }
+            appendDeviceHealth(this)
         }.toString()
-        ws.send(payload)
+    }
+
+    internal fun buildPingPayloadJson(): String {
+        return JSONObject().apply {
+            put("type", "ping")
+            appendDeviceHealth(this)
+        }.toString()
+    }
+
+    private fun appendDeviceHealth(target: JSONObject) {
+        val snap = try { deviceHealthProvider?.invoke() } catch (_: Exception) { null } ?: return
+        if (snap.batteryPct in 0..100) {
+            target.put("batteryPct", snap.batteryPct)
+            target.put("isCharging", snap.isCharging)
+        }
+        val net = snap.networkType.trim()
+        if (net.isNotEmpty()) {
+            target.put("networkType", net.take(24))
+        }
+    }
+
+    private fun sendAuthFrame(ws: WebSocket) {
+        ws.send(buildAuthPayloadJson())
     }
 
     fun sendToggleMute(source: String = "clicker"): Boolean = sendDeviceAction("toggle_mute", source)
@@ -722,7 +746,7 @@ class HostBridgeClient(
         if (!authenticated) return false
         val ws = webSocket ?: return false
         return try {
-            ws.send("""{"type":"ping"}""")
+            ws.send(buildPingPayloadJson())
         } catch (_: Exception) {
             false
         }
