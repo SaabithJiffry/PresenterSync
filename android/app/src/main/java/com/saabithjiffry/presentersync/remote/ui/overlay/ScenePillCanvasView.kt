@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
@@ -29,7 +30,7 @@ object ScenePillMetricsCalculator {
     const val STAGE2_CYAN_RING_ARGB: Int = 0xFF38BDF8.toInt()
     const val MARQUEE_GAP_DP: Float = 26f
     const val MARQUEE_SPEED_DP_PER_SEC: Float = 28f
-    const val SCENE_BASE_WIDTH_DP: Float = 152f
+    const val SCENE_BASE_WIDTH_DP: Float = 168f
     const val SCENE_BASE_HEIGHT_DP: Float = 36f
 
     fun formatSceneDisplayText(conn: ConnectionUiState): String {
@@ -66,13 +67,16 @@ object ScenePillMetricsCalculator {
 }
 
 class ScenePillCanvasView(context: Context) : View(context) {
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val specularRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val textPaint = Paint(
         Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG
     ).apply {
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        letterSpacing = MicPillMetricsCalculator.TEXT_LETTER_SPACING
     }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -80,10 +84,20 @@ class ScenePillCanvasView(context: Context) : View(context) {
     }
 
     private val pillRect = RectF()
+    private val specularRect = RectF()
+    private val haloRect = RectF()
     private val textClipRect = RectF()
     private val holdPath = Path()
     private val holdSegmentPath = Path()
     private val holdMeasure = PathMeasure()
+
+    private var cachedFillShader: LinearGradient? = null
+    private var cachedFillColor: Int = 0
+    private var cachedFillTop: Float = Float.NaN
+    private var cachedFillBottom: Float = Float.NaN
+    private var cachedSpecShader: LinearGradient? = null
+    private var cachedSpecTop: Float = Float.NaN
+    private var cachedSpecBottom: Float = Float.NaN
 
     private var config: RemoteConfig = RemoteConfig()
     private var connState: ConnectionUiState = ConnectionUiState()
@@ -154,15 +168,17 @@ class ScenePillCanvasView(context: Context) : View(context) {
         val d = resources.displayMetrics.density.coerceAtLeast(0.5f)
         val sc = effScale(safeWidthPx)
         val baseDp = if (paired) FreezePillMetricsCalculator.PAIRED_SCENE_WIDTH_DP else ScenePillMetricsCalculator.SCENE_BASE_WIDTH_DP
-        val inset = if (paired) (3f * d).roundToInt() else (8f * d).roundToInt()
-        return ((baseDp * sc * d).roundToInt() + inset * 2).coerceAtLeast(72)
+        val safeInset = MicPillMetricsCalculator.computeSafeOuterInsetPx(sc, d)
+        // When paired with [FRZ], left edge sits flush against the 6dp topRowSpacerView (zero doubled inset)
+        val horizInsetTotal = if (paired) safeInset.roundToInt() else (safeInset * 2f).roundToInt()
+        return ((baseDp * sc * d).roundToInt() + horizInsetTotal).coerceAtLeast(72)
     }
 
     fun computeTargetHeightPx(safeWidthPx: Int = maxContainerWidthPx): Int {
         val d = resources.displayMetrics.density.coerceAtLeast(0.5f)
         val sc = effScale(safeWidthPx)
-        val inset = (8f * d).roundToInt()
-        return ((ScenePillMetricsCalculator.SCENE_BASE_HEIGHT_DP * sc * d).roundToInt() + inset * 2).coerceAtLeast(36)
+        val safeInset = MicPillMetricsCalculator.computeSafeOuterInsetPx(sc, d)
+        return ((ScenePillMetricsCalculator.SCENE_BASE_HEIGHT_DP * sc * d).roundToInt() + (safeInset * 2f).roundToInt()).coerceAtLeast(36)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -196,9 +212,17 @@ class ScenePillCanvasView(context: Context) : View(context) {
 
         val d = resources.displayMetrics.density.coerceAtLeast(0.5f)
         val sc = effScale()
-        val inset = 8f * d
-        pillRect.set(inset, inset, (w - inset).coerceAtLeast(inset + 12f), (h - inset).coerceAtLeast(inset + 12f))
-        val corner = if (config.sleekCorners) 9f * d * sc else pillRect.height() / 2f
+        val safeInset = MicPillMetricsCalculator.computeSafeOuterInsetPx(sc, d)
+        val padLeft = if (pairedWithFreeze) 0f else safeInset
+        val padRight = safeInset
+        val padVert = safeInset
+        pillRect.set(
+            padLeft,
+            padVert,
+            (w - padRight).coerceAtLeast(padLeft + 12f),
+            (h - padVert).coerceAtLeast(padVert + 12f)
+        )
+        val corner = HudPillSurfaceHelper.computeCornerRadiusPx(pillRect.height(), config.sleekCorners, sc, d)
 
         val isDark = when (config.themeMode) {
             ThemeMode.DARK -> true
@@ -210,11 +234,40 @@ class ScenePillCanvasView(context: Context) : View(context) {
         }
 
         val alpha = currentAlpha.coerceIn(32, 255)
-        bgPaint.color = if (isDark) Color.parseColor("#18181B") else Color.parseColor("#F8FAFC")
+        val alphaScale = alpha / 255f
+        val baseBg = if (isDark) Color.parseColor("#18181B") else Color.parseColor("#F8FAFC")
+
+        HudPillSurfaceHelper.drawElevationHalo(canvas, pillRect, corner, sc, d, alphaScale, haloPaint, haloRect)
+
+        if (cachedFillShader == null || cachedFillColor != baseBg || cachedFillTop != pillRect.top || cachedFillBottom != pillRect.bottom) {
+            cachedFillShader = HudPillSurfaceHelper.buildTonalGradient(baseBg, pillRect.top, pillRect.bottom)
+            cachedFillColor = baseBg
+            cachedFillTop = pillRect.top
+            cachedFillBottom = pillRect.bottom
+        }
+        bgPaint.color = baseBg
+        bgPaint.shader = cachedFillShader
         bgPaint.alpha = alpha
         canvas.drawRoundRect(pillRect, corner, corner, bgPaint)
 
-        borderPaint.strokeWidth = (1.5f * d * sc).coerceIn(1.5f, 4f * d)
+        val strokeW = MicPillMetricsCalculator.computeOpticalStrokePx(sc, d)
+        val specW = MicPillMetricsCalculator.computeSpecularRimStrokePx(d)
+        val specInset = strokeW / 2f + specW / 2f
+        specularRect.set(pillRect.left + specInset, pillRect.top + specInset, pillRect.right - specInset, pillRect.bottom - specInset)
+        if (specularRect.width() > 2f && specularRect.height() > 2f) {
+            if (cachedSpecShader == null || cachedSpecTop != specularRect.top || cachedSpecBottom != specularRect.bottom) {
+                cachedSpecShader = HudPillSurfaceHelper.buildSpecularGradient(specularRect.top, specularRect.bottom)
+                cachedSpecTop = specularRect.top
+                cachedSpecBottom = specularRect.bottom
+            }
+            specularRimPaint.strokeWidth = specW
+            specularRimPaint.shader = cachedSpecShader
+            specularRimPaint.alpha = alpha
+            val specCorner = (corner - specInset).coerceAtLeast(1f)
+            canvas.drawRoundRect(specularRect, specCorner, specCorner, specularRimPaint)
+        }
+
+        borderPaint.strokeWidth = strokeW
         borderPaint.color = when {
             !connState.connected -> if (isDark) Color.parseColor("#475569") else Color.parseColor("#94A3B8")
             connState.isStandby -> ScenePillMetricsCalculator.STAGE1_AMBER_RING_ARGB
@@ -282,21 +335,14 @@ class ScenePillCanvasView(context: Context) : View(context) {
 
         // Two-stage hold progress ring (Stage 1 = Amber Quick Menu; Stage 2 = Cyan Reset Active Scene)
         if (holdStage != BubbleHoldStage.IDLE && holdProgress > 0f) {
-            val ringPad = borderPaint.strokeWidth / 2f + (2.5f * d * sc)
-            val ringRect = RectF(
-                pillRect.left - ringPad,
-                pillRect.top - ringPad,
-                pillRect.right + ringPad,
-                pillRect.bottom + ringPad
-            )
             holdPath.reset()
-            holdPath.addRoundRect(ringRect, corner + ringPad, corner + ringPad, Path.Direction.CW)
+            holdPath.addRoundRect(pillRect, corner, corner, Path.Direction.CW)
             holdMeasure.setPath(holdPath, false)
             val len = holdMeasure.length
             if (len > 0f) {
                 holdSegmentPath.reset()
                 holdMeasure.getSegment(0f, len * holdProgress.coerceIn(0f, 1f), holdSegmentPath, true)
-                ringPaint.strokeWidth = (2.8f * d * sc).coerceIn(2.5f * d, 6f * d)
+                ringPaint.strokeWidth = MicPillMetricsCalculator.computeHoldRingStrokePx(strokeW, d)
                 ringPaint.color = if (
                     holdStage == BubbleHoldStage.PROGRESS_VERY_LONG ||
                     holdStage == BubbleHoldStage.REACHED_VERY_LONG

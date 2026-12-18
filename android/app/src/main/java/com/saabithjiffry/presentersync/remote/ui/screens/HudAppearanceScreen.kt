@@ -70,7 +70,9 @@ import com.saabithjiffry.presentersync.remote.input.RecordGestureAction
 import com.saabithjiffry.presentersync.remote.input.SceneGestureAction
 import com.saabithjiffry.presentersync.remote.network.ConnStatus
 import com.saabithjiffry.presentersync.remote.network.ConnectionUiState
+import com.saabithjiffry.presentersync.remote.ui.overlay.FreezePillCanvasView
 import com.saabithjiffry.presentersync.remote.ui.overlay.MicPillCanvasView
+import com.saabithjiffry.presentersync.remote.ui.overlay.ScenePillCanvasView
 import com.saabithjiffry.presentersync.remote.ui.theme.CompactExplorerButtonPadding
 import com.saabithjiffry.presentersync.remote.ui.theme.ExplorerCard
 import com.saabithjiffry.presentersync.remote.ui.theme.ResponsiveExplorerActionRow
@@ -214,10 +216,10 @@ private fun FloatingPillPreviewCard(
                     }
                     val previewConn = remember(previewStateIdx) {
                         when (previewStateIdx) {
-                            1 -> ConnectionUiState(connStatus = ConnStatus.CONNECTED, connected = true, isMuted = true)
+                            1 -> ConnectionUiState(connStatus = ConnStatus.CONNECTED, connected = true, isMuted = true, activeScene = "Main Camera", freezeFilterAvailable = true, freezeFilterEnabled = false)
                             2 -> ConnectionUiState(connStatus = ConnStatus.SEARCHING, connected = false, isMuted = false)
                             3 -> ConnectionUiState(connStatus = ConnStatus.AUTH_FAILED, connected = false, isMuted = false)
-                            else -> ConnectionUiState(connStatus = ConnStatus.CONNECTED, connected = true, isMuted = false)
+                            else -> ConnectionUiState(connStatus = ConnStatus.CONNECTED, connected = true, isMuted = false, activeScene = "Main Camera", freezeFilterAvailable = true, freezeFilterEnabled = false)
                         }
                     }
                     val previewOverride: Boolean? = when (previewStateIdx) {
@@ -232,19 +234,61 @@ private fun FloatingPillPreviewCard(
                         contentAlignment = Alignment.Center
                     ) {
                         val maxPreviewWidthPx = with(density) { maxWidth.roundToPx().coerceAtLeast(120) }
-                        AndroidView(
-                            factory = { ctx -> MicPillCanvasView(ctx) },
-                            update = { view ->
-                                view.updateRenderState(
-                                    cfg = previewCfg,
-                                    conn = previewConn,
-                                    alpha = cfg.opacityLevel,
-                                    mutedOverride = previewOverride,
-                                    maxContainerWidthPx = maxPreviewWidthPx
-                                )
-                                view.requestLayout()
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (cfg.showFreezeIndicator || cfg.showSceneIndicator) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(if (cfg.showFreezeIndicator && cfg.showSceneIndicator) 6.dp else 0.dp)
+                                ) {
+                                    if (cfg.showFreezeIndicator) {
+                                        AndroidView(
+                                            factory = { ctx -> FreezePillCanvasView(ctx) },
+                                            update = { view ->
+                                                view.updateRenderState(
+                                                    cfg = previewCfg,
+                                                    conn = previewConn,
+                                                    alpha = cfg.opacityLevel,
+                                                    maxContainerWidthPx = maxPreviewWidthPx,
+                                                    pairedWithScene = cfg.showSceneIndicator
+                                                )
+                                                view.requestLayout()
+                                            }
+                                        )
+                                    }
+                                    if (cfg.showSceneIndicator) {
+                                        AndroidView(
+                                            factory = { ctx -> ScenePillCanvasView(ctx) },
+                                            update = { view ->
+                                                view.updateRenderState(
+                                                    cfg = previewCfg,
+                                                    conn = previewConn,
+                                                    alpha = cfg.opacityLevel,
+                                                    maxContainerWidthPx = maxPreviewWidthPx,
+                                                    pairedWithFreeze = cfg.showFreezeIndicator
+                                                )
+                                                view.requestLayout()
+                                            }
+                                        )
+                                    }
+                                }
                             }
-                        )
+                            AndroidView(
+                                factory = { ctx -> MicPillCanvasView(ctx) },
+                                update = { view ->
+                                    view.updateRenderState(
+                                        cfg = previewCfg,
+                                        conn = previewConn,
+                                        alpha = cfg.opacityLevel,
+                                        mutedOverride = previewOverride,
+                                        maxContainerWidthPx = maxPreviewWidthPx
+                                    )
+                                    view.requestLayout()
+                                }
+                            )
+                        }
                     }
 
                     if (cfg.indicatorScale > formFactor.previewMaxScale) {
@@ -1100,7 +1144,7 @@ private fun SmartBoardErgonomicsCard(
             )
             ExplorerSettingToggleRow(
                 title = "Show OBS Freeze Filter Pill",
-                subtitle = "Pairs [FRZ] beside Scene pill (168dp lockstep) • Hold 0.6s to freeze/unfreeze active scene",
+                subtitle = "Works independently or paired beside Scene pill (168dp lockstep) • Hold 0.6s to freeze/unfreeze",
                 checked = cfg.showFreezeIndicator,
                 onCheckedChange = { v -> configStore.update { it.copy(showFreezeIndicator = v) } }
             )

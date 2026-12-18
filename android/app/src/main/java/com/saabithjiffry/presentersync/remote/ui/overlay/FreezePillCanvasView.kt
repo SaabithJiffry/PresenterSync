@@ -1,8 +1,10 @@
 package com.saabithjiffry.presentersync.remote.ui.overlay
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
@@ -11,6 +13,7 @@ import android.graphics.Typeface
 import android.view.View
 import com.saabithjiffry.presentersync.remote.config.AppConstants
 import com.saabithjiffry.presentersync.remote.config.RemoteConfig
+import com.saabithjiffry.presentersync.remote.config.ThemeMode
 import com.saabithjiffry.presentersync.remote.input.BubbleHoldStage
 import com.saabithjiffry.presentersync.remote.network.ConnectionUiState
 import kotlin.math.roundToInt
@@ -21,7 +24,7 @@ object FreezePillMetricsCalculator {
     const val PAIRED_FREEZE_WIDTH_DP: Float = 54f
     const val PAIRED_SCENE_WIDTH_DP: Float = 108f
     const val PAIRED_GAP_DP: Float = 6f
-    const val STANDALONE_FREEZE_WIDTH_DP: Float = 68f
+    const val STANDALONE_FREEZE_WIDTH_DP: Float = 72f
     const val FREEZE_BASE_HEIGHT_DP: Float = 36f
 
     fun formatLabel(conn: ConnectionUiState): String {
@@ -39,13 +42,21 @@ object FreezePillMetricsCalculator {
 }
 
 class FreezePillCanvasView(context: Context) : View(context) {
+    private val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val specularRimPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val iconPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
     private val textPaint = Paint(
         Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG
     ).apply {
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        textAlign = Paint.Align.CENTER
+        letterSpacing = MicPillMetricsCalculator.TEXT_LETTER_SPACING
+        textAlign = Paint.Align.LEFT
     }
     private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -53,9 +64,19 @@ class FreezePillCanvasView(context: Context) : View(context) {
     }
 
     private val pillRect = RectF()
+    private val specularRect = RectF()
+    private val haloRect = RectF()
     private val holdPath = Path()
     private val holdSegmentPath = Path()
     private val holdMeasure = PathMeasure()
+
+    private var cachedFillShader: LinearGradient? = null
+    private var cachedFillColor: Int = 0
+    private var cachedFillTop: Float = Float.NaN
+    private var cachedFillBottom: Float = Float.NaN
+    private var cachedSpecShader: LinearGradient? = null
+    private var cachedSpecTop: Float = Float.NaN
+    private var cachedSpecBottom: Float = Float.NaN
 
     private var config: RemoteConfig = RemoteConfig()
     private var connState: ConnectionUiState = ConnectionUiState()
@@ -111,15 +132,17 @@ class FreezePillCanvasView(context: Context) : View(context) {
         } else {
             FreezePillMetricsCalculator.STANDALONE_FREEZE_WIDTH_DP
         }
-        val inset = if (paired) (3f * d).roundToInt() else (8f * d).roundToInt()
-        return ((baseDp * sc * d).roundToInt() + inset * 2).coerceAtLeast(48)
+        val safeInset = MicPillMetricsCalculator.computeSafeOuterInsetPx(sc, d)
+        // When paired with [Scene], right edge sits flush against the 6dp topRowSpacerView (zero doubled inset)
+        val horizInsetTotal = if (paired) safeInset.roundToInt() else (safeInset * 2f).roundToInt()
+        return ((baseDp * sc * d).roundToInt() + horizInsetTotal).coerceAtLeast(48)
     }
 
     fun computeTargetHeightPx(safeWidthPx: Int = maxContainerWidthPx): Int {
         val d = resources.displayMetrics.density.coerceAtLeast(0.5f)
         val sc = effScale(safeWidthPx)
-        val inset = (8f * d).roundToInt()
-        return ((FreezePillMetricsCalculator.FREEZE_BASE_HEIGHT_DP * sc * d).roundToInt() + inset * 2).coerceAtLeast(36)
+        val safeInset = MicPillMetricsCalculator.computeSafeOuterInsetPx(sc, d)
+        return ((FreezePillMetricsCalculator.FREEZE_BASE_HEIGHT_DP * sc * d).roundToInt() + (safeInset * 2f).roundToInt()).coerceAtLeast(36)
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -131,58 +154,114 @@ class FreezePillCanvasView(context: Context) : View(context) {
         super.onDraw(canvas)
         val d = resources.displayMetrics.density.coerceAtLeast(0.5f)
         val sc = effScale()
-        val padH = if (pairedWithScene) (3f * d) else (8f * d)
-        val padV = 8f * d
-        val left = padH
-        val top = padV
-        val right = (width - padH).coerceAtLeast(left + 12f)
-        val bottom = (height - padV).coerceAtLeast(top + 12f)
-        pillRect.set(left, top, right, bottom)
+        val safeInset = MicPillMetricsCalculator.computeSafeOuterInsetPx(sc, d)
+        val padLeft = safeInset
+        val padRight = if (pairedWithScene) 0f else safeInset
+        val padVert = safeInset
+        pillRect.set(
+            padLeft,
+            padVert,
+            (width - padRight).coerceAtLeast(padLeft + 12f),
+            (height - padVert).coerceAtLeast(padVert + 12f)
+        )
         val pillH = pillRect.height()
-        val radius = if (config.sleekCorners) (10f * d * sc).coerceAtMost(pillH / 2f) else (pillH / 2f)
+        val radius = HudPillSurfaceHelper.computeCornerRadiusPx(pillH, config.sleekCorners, sc, d)
+
+        val isDark = when (config.themeMode) {
+            ThemeMode.DARK -> true
+            ThemeMode.LIGHT -> false
+            ThemeMode.SYSTEM -> {
+                val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+                night != Configuration.UI_MODE_NIGHT_NO
+            }
+        }
 
         val avail = connState.connected && connState.freezeFilterAvailable
         val isFrozen = avail && connState.freezeFilterEnabled
         val bgRgb = when {
             isFrozen -> Color.parseColor("#0284C7")
-            avail -> Color.parseColor("#374151")
-            else -> Color.parseColor("#1E293B")
+            avail -> if (isDark) Color.parseColor("#18181B") else Color.parseColor("#F8FAFC")
+            else -> if (isDark) Color.parseColor("#1E293B") else Color.parseColor("#E2E8F0")
         }
         val borderRgb = when {
             isFrozen -> Color.parseColor("#38BDF8")
-            avail -> Color.parseColor("#4B5563")
-            else -> Color.parseColor("#334155")
+            avail -> if (isDark) Color.parseColor("#3F3F46") else Color.parseColor("#CBD5E1")
+            else -> if (isDark) Color.parseColor("#334155") else Color.parseColor("#CBD5E1")
         }
-        val textRgb = when {
+        val fgRgb = when {
             isFrozen -> Color.WHITE
-            avail -> Color.parseColor("#E5E7EB")
+            avail -> if (isDark) Color.parseColor("#F8FAFC") else Color.parseColor("#0F172A")
             else -> Color.parseColor("#64748B")
         }
-        val effAlpha = if (avail) currentAlpha else minOf(currentAlpha, 165)
+        val effAlpha = if (avail) currentAlpha.coerceIn(32, 255) else minOf(currentAlpha, 180).coerceIn(32, 255)
+        val alphaScale = effAlpha / 255f
 
+        HudPillSurfaceHelper.drawElevationHalo(canvas, pillRect, radius, sc, d, alphaScale, haloPaint, haloRect)
+
+        if (cachedFillShader == null || cachedFillColor != bgRgb || cachedFillTop != pillRect.top || cachedFillBottom != pillRect.bottom) {
+            cachedFillShader = HudPillSurfaceHelper.buildTonalGradient(bgRgb, pillRect.top, pillRect.bottom)
+            cachedFillColor = bgRgb
+            cachedFillTop = pillRect.top
+            cachedFillBottom = pillRect.bottom
+        }
         bgPaint.color = bgRgb
+        bgPaint.shader = cachedFillShader
         bgPaint.alpha = effAlpha
         canvas.drawRoundRect(pillRect, radius, radius, bgPaint)
 
+        val strokeW = MicPillMetricsCalculator.computeOpticalStrokePx(sc, d)
+        val specW = MicPillMetricsCalculator.computeSpecularRimStrokePx(d)
+        val specInset = strokeW / 2f + specW / 2f
+        specularRect.set(pillRect.left + specInset, pillRect.top + specInset, pillRect.right - specInset, pillRect.bottom - specInset)
+        if (specularRect.width() > 2f && specularRect.height() > 2f) {
+            if (cachedSpecShader == null || cachedSpecTop != specularRect.top || cachedSpecBottom != specularRect.bottom) {
+                cachedSpecShader = HudPillSurfaceHelper.buildSpecularGradient(specularRect.top, specularRect.bottom)
+                cachedSpecTop = specularRect.top
+                cachedSpecBottom = specularRect.bottom
+            }
+            specularRimPaint.strokeWidth = specW
+            specularRimPaint.shader = cachedSpecShader
+            specularRimPaint.alpha = effAlpha
+            val specCorner = (radius - specInset).coerceAtLeast(1f)
+            canvas.drawRoundRect(specularRect, specCorner, specCorner, specularRimPaint)
+        }
+
         borderPaint.color = borderRgb
         borderPaint.alpha = effAlpha
-        borderPaint.strokeWidth = (1.5f * d).coerceAtLeast(1.5f)
+        borderPaint.strokeWidth = strokeW
         canvas.drawRoundRect(pillRect, radius, radius, borderPaint)
 
+        // Crisp 6-branch Snowflake vector icon + auto-fit label centered as a cohesive unit
         val label = FreezePillMetricsCalculator.formatLabel(connState)
-        textPaint.color = textRgb
+        val iconRadius = (5.2f * d * sc).coerceIn(4.0f * d, 10f * d)
+        val iconDiam = iconRadius * 2f
+        val iconGap = (4.0f * d * sc).coerceAtLeast(3f * d)
+        val padH = (6.0f * d * sc).coerceAtLeast(5f * d)
+
+        textPaint.color = fgRgb
         textPaint.alpha = effAlpha
-        var textSz = (11f * d * sc).coerceIn(8f * d, 20f * d)
+        var textSz = (10.5f * d * sc).coerceIn(7.5f * d, 19f * d)
         textPaint.textSize = textSz
-        val maxTextW = (pillRect.width() - 8f * d).coerceAtLeast(12f)
-        val measured = textPaint.measureText(label)
+        val maxTextW = (pillRect.width() - padH * 2f - iconDiam - iconGap).coerceAtLeast(10f)
+        var measured = textPaint.measureText(label)
         if (measured > maxTextW && measured > 0f) {
-            textSz = (textSz * (maxTextW / measured)).coerceAtLeast(7.5f * d)
+            textSz = (textSz * (maxTextW / measured)).coerceAtLeast(7.0f * d)
             textPaint.textSize = textSz
+            measured = textPaint.measureText(label)
         }
+        val groupW = iconDiam + iconGap + measured
+        val groupLeft = (pillRect.left + (pillRect.width() - groupW) / 2f).coerceAtLeast(pillRect.left + padH)
+        val iconCx = groupLeft + iconRadius
+        val iconCy = pillRect.centerY()
+
+        iconPaint.color = if (isFrozen) Color.WHITE else if (avail) Color.parseColor("#38BDF8") else fgRgb
+        iconPaint.alpha = effAlpha
+        iconPaint.strokeWidth = (1.35f * d * sc).coerceIn(1.1f * d, 2.6f * d)
+        HudPillSurfaceHelper.drawSnowflakeVector(canvas, iconCx, iconCy, iconRadius, iconPaint)
+
         val fm = textPaint.fontMetrics
         val baselineY = pillRect.centerY() - (fm.ascent + fm.descent) / 2f
-        canvas.drawText(label, pillRect.centerX(), baselineY, textPaint)
+        canvas.drawText(label, groupLeft + iconDiam + iconGap, baselineY, textPaint)
 
         if (avail && holdStage != BubbleHoldStage.IDLE && holdProgress > 0.01f) {
             ringPaint.color = if (holdStage == BubbleHoldStage.PROGRESS_VERY_LONG || holdStage == BubbleHoldStage.REACHED_VERY_LONG) {
@@ -190,7 +269,7 @@ class FreezePillCanvasView(context: Context) : View(context) {
             } else {
                 FreezePillMetricsCalculator.STAGE1_AMBER_RING_ARGB
             }
-            ringPaint.strokeWidth = (2.8f * d * sc).coerceIn(2.5f * d, 5.5f * d)
+            ringPaint.strokeWidth = MicPillMetricsCalculator.computeHoldRingStrokePx(strokeW, d)
             holdPath.reset()
             holdPath.addRoundRect(pillRect, radius, radius, Path.Direction.CW)
             holdMeasure.setPath(holdPath, false)
