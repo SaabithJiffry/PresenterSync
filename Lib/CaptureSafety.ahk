@@ -182,6 +182,88 @@ class CaptureSafety {
         return "Legacy Monitor Blackout (WDA_MONITOR — Win10 build " build " < 19041)"
     }
 
+    static GetWorkAreaForMonitorHandle(hMon) {
+        if (!hMon)
+            return ""
+        mi := Buffer(40, 0)
+        NumPut("UInt", 40, mi, 0)
+        if (!DllCall("user32\GetMonitorInfoW", "Ptr", hMon, "Ptr", mi, "Int"))
+            return ""
+        return {
+            left: NumGet(mi, 20, "Int"),
+            top: NumGet(mi, 24, "Int"),
+            right: NumGet(mi, 28, "Int"),
+            bottom: NumGet(mi, 32, "Int")
+        }
+    }
+
+    static GetWorkAreaForHwnd(hwnd) {
+        if (!hwnd)
+            return ""
+        try {
+            hMon := DllCall("user32\MonitorFromWindow", "Ptr", hwnd, "UInt", 2, "Ptr") ; MONITOR_DEFAULTTONEAREST
+            return this.GetWorkAreaForMonitorHandle(hMon)
+        }
+        return ""
+    }
+
+    ; Target monitor for alerts/banners (#8): pin strictly to HUD/presenting monitor (NEVER cursor/Monitor 2 slides!)
+    static GetPresentingMonitorWorkArea(anchorState := "") {
+        if (IsObject(anchorState) && anchorState.HasOwnProp("MicGui") && IsObject(anchorState.MicGui) && WinExist("ahk_id " anchorState.MicGui.Hwnd)) {
+            wa := this.GetWorkAreaForHwnd(anchorState.MicGui.Hwnd)
+            if (IsObject(wa) && wa.right > wa.left && wa.bottom > wa.top)
+                return wa
+        }
+        try {
+            hMon := DllCall("user32\MonitorFromPoint", "Int64", 0, "UInt", 1, "Ptr") ; MONITOR_DEFAULTTOPRIMARY
+            wa := this.GetWorkAreaForMonitorHandle(hMon)
+            if (IsObject(wa) && wa.right > wa.left && wa.bottom > wa.top)
+                return wa
+        }
+        mL := 0, mT := 0, mR := A_ScreenWidth, mB := A_ScreenHeight
+        try MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
+        return { left: mL, top: mT, right: mR, bottom: mB }
+    }
+
+    ; Pure DPI-normalized single-monitor clamping math (#8): 0px bleed outside workRect (supports negative coords & mixed DPI)
+    static ComputeSingleMonitorPopupPos(wPx, hPx, workRect, yOffsetPx := 24, bottomAlign := false) {
+        wl := Integer(workRect.left), wt := Integer(workRect.top)
+        wr := Integer(workRect.right), wb := Integer(workRect.bottom)
+        monW := Max(1, wr - wl)
+        monH := Max(1, wb - wt)
+        effW := Min(Max(1, Integer(wPx)), monW)
+        effH := Min(Max(1, Integer(hPx)), monH)
+        rawX := wl + Round((monW - effW) / 2.0)
+        rawY := bottomAlign ? (wb - effH - Integer(yOffsetPx)) : (wt + Integer(yOffsetPx))
+        nx := Max(wl, Min(rawX, wr - effW))
+        ny := Max(wt, Min(rawY, wb - effH))
+        return { x: nx, y: ny, w: effW, h: effH }
+    }
+
+    static ClampPopupToMonitorWorkArea(hwnd, anchorState := "", yOffsetPx := 24, bottomAlign := false) {
+        if (!hwnd || !DllCall("user32\IsWindow", "Ptr", hwnd, "Int"))
+            return false
+        rc := Buffer(16, 0)
+        if (!DllCall("user32\GetWindowRect", "Ptr", hwnd, "Ptr", rc, "Int"))
+            return false
+        wPx := Max(1, NumGet(rc, 8, "Int") - NumGet(rc, 0, "Int"))
+        hPx := Max(1, NumGet(rc, 12, "Int") - NumGet(rc, 4, "Int"))
+        wa := this.GetPresentingMonitorWorkArea(anchorState)
+        pos := this.ComputeSingleMonitorPopupPos(wPx, hPx, wa, yOffsetPx, bottomAlign)
+        ; Physical pixel SetWindowPos avoids AHK DPI-multiplying x/y across mixed-DPI seams
+        DllCall("user32\SetWindowPos", "Ptr", hwnd, "Ptr", -1, "Int", pos.x, "Int", pos.y, "Int", pos.w, "Int", pos.h, "UInt", 0x0210) ; HWND_TOPMOST | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+        ; Post-move verification pass in case cross-DPI move adjusted window rect
+        if (DllCall("user32\GetWindowRect", "Ptr", hwnd, "Ptr", rc, "Int")) {
+            actL := NumGet(rc, 0, "Int"), actT := NumGet(rc, 4, "Int")
+            actR := NumGet(rc, 8, "Int"), actB := NumGet(rc, 12, "Int")
+            if (actL < wa.left || actR > wa.right || actT < wa.top || actB > wa.bottom) {
+                pos2 := this.ComputeSingleMonitorPopupPos(actR - actL, actB - actT, wa, yOffsetPx, bottomAlign)
+                DllCall("user32\SetWindowPos", "Ptr", hwnd, "Ptr", -1, "Int", pos2.x, "Int", pos2.y, "Int", pos2.w, "Int", pos2.h, "UInt", 0x0210)
+            }
+        }
+        return true
+    }
+
     static HideMicroToast(*) {
         if (IsObject(this._MicroToastTimerFn)) {
             try SetTimer(this._MicroToastTimerFn, 0)
@@ -214,25 +296,24 @@ class CaptureSafety {
             }
 
             mx := 0, my := 0
+            targetWa := ""
             if (anchorHwnd) {
                 try {
+                    targetWa := this.GetWorkAreaForHwnd(anchorHwnd)
                     WinGetPos(&ax, &ay, &aw, &ah, "ahk_id " anchorHwnd)
                     mx := ax + Round((aw - w) / 2)
                     my := ay - h - 8
                 }
             }
+            if (!IsObject(targetWa))
+                targetWa := this.GetPresentingMonitorWorkArea()
             if (mx == 0 && my == 0) {
-                try {
-                    CoordMode("Mouse", "Screen")
-                    MouseGetPos(&curX, &curY)
-                    mx := curX + 14
-                    my := curY - h - 14
-                } catch {
-                    mx := 40, my := 40
-                }
+                pos := this.ComputeSingleMonitorPopupPos(w, h, targetWa, 26, false)
+                x := pos.x, y := pos.y
+            } else {
+                x := Max(targetWa.left, Min(mx, targetWa.right - w))
+                y := Max(targetWa.top, Min(my, targetWa.bottom - h))
             }
-            clamped := this.ClampRectToMonitors(mx, my, w, h)
-            x := clamped.x, y := clamped.y
 
             if (IsObject(this._MicroToastGui)) {
                 if (IsSet(VirtualDesktopHelper))
@@ -260,6 +341,7 @@ class CaptureSafety {
 ProtectWindowFromCapture(hwnd, exclude := true, osBuildOverride := "") => CaptureSafety.ProtectWindow(hwnd, exclude, osBuildOverride)
 ShowCaptureSafeMicroToast(text, durationMs := 1800, anchorHwnd := 0, exclude := true) => CaptureSafety.ShowMicroToast(text, durationMs, anchorHwnd, exclude)
 HideCaptureSafeMicroToast(*) => CaptureSafety.HideMicroToast()
+ClampPopupToMonitorWorkArea(hwnd, anchorState := "", yOffsetPx := 24, bottomAlign := false) => CaptureSafety.ClampPopupToMonitorWorkArea(hwnd, anchorState, yOffsetPx, bottomAlign)
 
 ; ==============================================================================
 ; VirtualDesktopHelper - Official IVirtualDesktopManager COM wrapper (#3)
@@ -328,7 +410,7 @@ class VirtualDesktopHelper {
     }
 
     static EnsureWindowOnCurrentDesktop(hwnd, nowTick := "", debounceMs := 1500, forceMigrate := false) {
-        if (!hwnd || !WinExist("ahk_id " hwnd))
+        if (!hwnd || !DllCall("user32\IsWindow", "Ptr", hwnd, "Int"))
             return false
         if (!DllCall("user32\IsWindowVisible", "Ptr", hwnd, "Int") && !forceMigrate)
             return false

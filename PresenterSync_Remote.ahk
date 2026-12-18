@@ -119,6 +119,12 @@ class RemoteConfig {
     EnableAudioCue := false
     EnableMuteToast := false
     EnableVoiceWhileMutedAlert := true
+    EnableAlertNotifications := true
+    AlertMicMutedVoice := true
+    AlertDeadAirMic := true
+    AlertFeedHealth := true
+    AlertVersionMismatch := true
+    AlertStageNudges := true
     EnableHudClickActions := true
     EnableMagneticSnap := true
     HudClickThrough := false
@@ -371,6 +377,12 @@ class RemoteConfig {
         this.EnableAudioCue := this.ReadBool("Appearance", "EnableAudioCue", 0)
         this.EnableMuteToast := this.ReadBool("Appearance", "EnableMuteToast", 0)
         this.EnableVoiceWhileMutedAlert := this.ReadBool("Appearance", "EnableVoiceWhileMutedAlert", 1)
+        this.EnableAlertNotifications := this.ReadBool("Alerts", "EnableAlertNotifications", 1)
+        this.AlertMicMutedVoice := this.ReadBool("Alerts", "AlertMicMutedVoice", this.EnableVoiceWhileMutedAlert ? 1 : 0)
+        this.AlertDeadAirMic := this.ReadBool("Alerts", "AlertDeadAirMic", 1)
+        this.AlertFeedHealth := this.ReadBool("Alerts", "AlertFeedHealth", 1)
+        this.AlertVersionMismatch := this.ReadBool("Alerts", "AlertVersionMismatch", 1)
+        this.AlertStageNudges := this.ReadBool("Alerts", "AlertStageNudges", 1)
         this.EnableHudClickActions := this.ReadBool("Appearance", "EnableHudClickActions", 1)
         this.EnableMagneticSnap := this.ReadBool("Appearance", "EnableMagneticSnap", 1)
         this.HudClickThrough := this.ReadBool("Appearance", "HudClickThrough", 0)
@@ -493,6 +505,18 @@ class RemoteConfig {
         this.WriteBool("Appearance", "EnableAudioCue", false)
         this.WriteBool("Appearance", "EnableMuteToast", false)
         this.WriteBool("Appearance", "EnableVoiceWhileMutedAlert", true)
+        this.EnableAlertNotifications := true
+        this.AlertMicMutedVoice := true
+        this.AlertDeadAirMic := true
+        this.AlertFeedHealth := true
+        this.AlertVersionMismatch := true
+        this.AlertStageNudges := true
+        this.WriteBool("Alerts", "EnableAlertNotifications", true)
+        this.WriteBool("Alerts", "AlertMicMutedVoice", true)
+        this.WriteBool("Alerts", "AlertDeadAirMic", true)
+        this.WriteBool("Alerts", "AlertFeedHealth", true)
+        this.WriteBool("Alerts", "AlertVersionMismatch", true)
+        this.WriteBool("Alerts", "AlertStageNudges", true)
         this.WriteBool("Appearance", "EnableHudClickActions", true)
         this.WriteBool("Appearance", "EnableMagneticSnap", true)
         this.WriteBool("Appearance", "HudClickThrough", false)
@@ -1560,7 +1584,7 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
             if ((ev.HasOwnProp("hasObsFallback") && ev.hasObsFallback) || (ev.HasOwnProp("hasDirectObsPolicy") && ev.hasDirectObsPolicy))
                 _ApplyRemoteObsFallbackCreds(cfg, ev)
         } else if (ev.kind = "stage_nudge") {
-            if (!state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners)
+            if ((!state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners) && IsRemoteAlertCategoryAllowed(cfg, "stage_nudges"))
                 ShowStageNudgeBanner(ev.message, (ev.accentHex != "" ? ev.accentHex : "F59E0B"), 4500, ev.sender)
         } else if (ev.kind = "session_reset") {
             state.slideIndex := 0
@@ -1716,7 +1740,7 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
             nSep := InStr(pkt.data, ";")
             nSender := nSep > 0 ? SubStr(pkt.data, 1, nSep - 1) : "Host"
             nMsg := nSep > 0 ? SubStr(pkt.data, nSep + 1) : pkt.data
-            if (!state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners)
+            if ((!state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners) && IsRemoteAlertCategoryAllowed(cfg, "stage_nudges"))
                 ShowStageNudgeBanner(nMsg, "F59E0B", 4500, nSender)
         } else if (pkt.cmd = "close_remote") {
             if (state.HasOwnProp("onRemoteCloseSignal") && IsObject(state.onRemoteCloseSignal))
@@ -2337,10 +2361,13 @@ SyncRemoteBridgeTelemetry(cfg, state, ev) {
             SetTimer state.presenterTickFn, 0
     }
 
-    if (state.voiceWhileMuted && !prevVoiceWarn && (!cfg.HasOwnProp("EnableVoiceWhileMutedAlert") || cfg.EnableVoiceWhileMutedAlert)) {
+    if (state.voiceWhileMuted && !prevVoiceWarn && IsRemoteAlertCategoryAllowed(cfg, "mic_muted_voice")) {
         if ((A_TickCount - state._lastVoiceWarnTick) >= 5000) {
             state._lastVoiceWarnTick := A_TickCount
-            ShowCaptureSafeMicroToast("⚠ You're on mute — mic signal detected on Host", 2800)
+            if (IsSet(ShowStageNudgeBanner) && (!state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners))
+                ShowStageNudgeBanner("You're on mute — mic signal detected on Host!", "F59E0B", 3200, "Mic Alert")
+            else
+                ShowCaptureSafeMicroToast("⚠ You're on mute — mic signal detected on Host", 2800)
         }
     }
 
@@ -2779,6 +2806,10 @@ HideRemoteVersionMismatchBanner(state := "", *) {
 EvaluateRemoteVersionMismatchPrompt(cfg, state, hostVer) {
     if (!IsObject(state))
         return false
+    if (!IsRemoteAlertCategoryAllowed(cfg, "version_mismatch")) {
+        HideRemoteVersionMismatchBanner(state)
+        return false
+    }
     cleanHost := Trim(String(hostVer))
     if (cleanHost = "")
         return false
@@ -2826,10 +2857,16 @@ EvaluateRemoteVersionMismatchPrompt(cfg, state, hostVer) {
             HideRemoteVersionMismatchBanner(state)
         ))
         vGui.Show("AutoSize NoActivate Hide")
-        vGui.GetPos(, , &gw, &gh)
-        MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
-        vGui.Show("x" (mL + Round(((mR - mL) - gw) / 2)) " y" (mB - gh - 24) " NoActivate")
-        WinSetAlwaysOnTop(1, "ahk_id " vGui.Hwnd)
+        if (IsSet(ClampPopupToMonitorWorkArea)) {
+            ClampPopupToMonitorWorkArea(vGui.Hwnd, state, 24, true)
+            DllCall("user32\ShowWindow", "Ptr", vGui.Hwnd, "Int", 4)
+            DllCall("user32\SetWindowPos", "Ptr", vGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+        } else {
+            vGui.GetPos(, , &gw, &gh)
+            MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
+            vGui.Show("x" (mL + Round(((mR - mL) - gw) / 2)) " y" (mB - gh - 24) " NoActivate")
+            WinSetAlwaysOnTop(1, "ahk_id " vGui.Hwnd)
+        }
         state._remoteVersionBannerGui := vGui
         return true
     } catch {
@@ -4130,10 +4167,23 @@ BuildRemoteTrayMenu(cfg, state) {
     AppearanceMenu.Add("Visual Style && Sizing", StyleMenu)
 
     AlertsMenu := Menu()
+    _AddRemoteCheckedMenuItem(AlertsMenu, "Enable Alert Notifications (Pop-ups)", (*) => (
+        cfg.EnableAlertNotifications := !cfg.EnableAlertNotifications,
+        cfg.WriteBool("Alerts", "EnableAlertNotifications", cfg.EnableAlertNotifications),
+        (!cfg.EnableAlertNotifications ? (HideRemoteFreezeBanner(state), HideRemoteDeadMicBanner(state), HideRemoteVersionMismatchBanner(state), HideStageNudgeBanner()) : 0),
+        BuildRemoteTrayMenu(cfg, state)
+    ), (!cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications))
+    AlertsMenu.Add()
     _AddRemoteCheckedMenuItem(AlertsMenu, "Aggressive Mute Pulse", ToggleRemotePulse.Bind(cfg, state), cfg.AggressivePulse)
     _AddRemoteCheckedMenuItem(AlertsMenu, "Mute Audio Cue (Beep)", ToggleAudioCue.Bind(cfg, state), cfg.EnableAudioCue)
     _AddRemoteCheckedMenuItem(AlertsMenu, "Mute Status Toast", ToggleMuteToast.Bind(cfg, state), cfg.EnableMuteToast)
-    _AddRemoteCheckedMenuItem(AlertsMenu, "Voice-While-Muted Alert", (*) => ToggleBoolSetting(cfg, state, "EnableVoiceWhileMutedAlert"), cfg.EnableVoiceWhileMutedAlert)
+    _AddRemoteCheckedMenuItem(AlertsMenu, "Voice-While-Muted Alert", (*) => (
+        cfg.EnableVoiceWhileMutedAlert := !cfg.EnableVoiceWhileMutedAlert,
+        cfg.AlertMicMutedVoice := cfg.EnableVoiceWhileMutedAlert,
+        cfg.WriteBool("Appearance", "EnableVoiceWhileMutedAlert", cfg.EnableVoiceWhileMutedAlert),
+        cfg.WriteBool("Alerts", "AlertMicMutedVoice", cfg.AlertMicMutedVoice),
+        BuildRemoteTrayMenu(cfg, state)
+    ), cfg.EnableVoiceWhileMutedAlert)
     AppearanceMenu.Add("Alerts && Feedback", AlertsMenu)
 
     BehaviorMenu := Menu()
@@ -5146,6 +5196,25 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     AddThemedCtrl(dlg, "Text", "xm w360 y+8", "Exact Audio Source Name:")
     editMic := AddThemedCtrl(dlg, "Edit", "xm w360", cfg.TargetMicName)
 
+    ; Granular Alert Notifications (#8 Part B — Parity with Android Remote; never hides core Mute pill)
+    dlg.SetFont("s9 w600", Theme.UiFont)
+    AddThemedCtrl(dlg, "Text", "xm w360 y+10", "Alert Notifications (Pop-up Banners):")
+    dlg.SetFont("s9 w400", Theme.UiFont)
+    masterAlertsOn := !cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications
+    chkAlertsMaster := AddThemedCtrl(dlg, "Checkbox", "xm w360 y+4" (masterAlertsOn ? " Checked" : ""), "Enable Alert Notifications (does not affect Mute pill)")
+    chkAlertMutedVoice := AddThemedCtrl(dlg, "Checkbox", "xm w176 y+4" ((!cfg.HasOwnProp("AlertMicMutedVoice") || cfg.AlertMicMutedVoice) ? " Checked" : ""), "Mic Muted Voice")
+    chkAlertDeadAir := AddThemedCtrl(dlg, "Checkbox", "x+8 yp w176" ((!cfg.HasOwnProp("AlertDeadAirMic") || cfg.AlertDeadAirMic) ? " Checked" : ""), "Dead-Air / No Signal")
+    chkAlertFeed := AddThemedCtrl(dlg, "Checkbox", "xm w176 y+4" ((!cfg.HasOwnProp("AlertFeedHealth") || cfg.AlertFeedHealth) ? " Checked" : ""), "Feed Frozen / Lost")
+    chkAlertVer := AddThemedCtrl(dlg, "Checkbox", "x+8 yp w176" ((!cfg.HasOwnProp("AlertVersionMismatch") || cfg.AlertVersionMismatch) ? " Checked" : ""), "Version Mismatch")
+    chkAlertNudges := AddThemedCtrl(dlg, "Checkbox", "xm w360 y+4" ((!cfg.HasOwnProp("AlertStageNudges") || cfg.AlertStageNudges) ? " Checked" : ""), "Manual Stage Nudges")
+    UpdateAlertChecks(*) {
+        en := !!chkAlertsMaster.Value
+        for _, cBox in [chkAlertMutedVoice, chkAlertDeadAir, chkAlertFeed, chkAlertVer, chkAlertNudges]
+            cBox.Enabled := en
+    }
+    chkAlertsMaster.OnEvent("Click", UpdateAlertChecks)
+    UpdateAlertChecks()
+
     UpdateModeFields(*) {
         isInternet := (ddlNetMode.Value == 2)
         for _, ctrl in [lblSession, editSession, editBridgePort, btnPairCode, lblHost, editHost, btnScanLan, lblPort, editPort]
@@ -5474,6 +5543,26 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
         cfg.ObsPassword := editPw.Value
         cfg.TargetMicName := m
         cfg.FirstRun := false
+        cfg.EnableAlertNotifications := !!chkAlertsMaster.Value
+        cfg.AlertMicMutedVoice := !!chkAlertMutedVoice.Value
+        cfg.EnableVoiceWhileMutedAlert := cfg.AlertMicMutedVoice
+        cfg.AlertDeadAirMic := !!chkAlertDeadAir.Value
+        cfg.AlertFeedHealth := !!chkAlertFeed.Value
+        cfg.AlertVersionMismatch := !!chkAlertVer.Value
+        cfg.AlertStageNudges := !!chkAlertNudges.Value
+        cfg.WriteBool("Alerts", "EnableAlertNotifications", cfg.EnableAlertNotifications)
+        cfg.WriteBool("Alerts", "AlertMicMutedVoice", cfg.AlertMicMutedVoice)
+        cfg.WriteBool("Appearance", "EnableVoiceWhileMutedAlert", cfg.EnableVoiceWhileMutedAlert)
+        cfg.WriteBool("Alerts", "AlertDeadAirMic", cfg.AlertDeadAirMic)
+        cfg.WriteBool("Alerts", "AlertFeedHealth", cfg.AlertFeedHealth)
+        cfg.WriteBool("Alerts", "AlertVersionMismatch", cfg.AlertVersionMismatch)
+        cfg.WriteBool("Alerts", "AlertStageNudges", cfg.AlertStageNudges)
+        if (!cfg.EnableAlertNotifications) {
+            HideRemoteFreezeBanner(state)
+            HideRemoteDeadMicBanner(state)
+            HideRemoteVersionMismatchBanner(state)
+            HideStageNudgeBanner()
+        }
 
         SaveRemoteConnectionSettingsToIni(cfg)
 
@@ -5505,6 +5594,12 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     WindowFit.RegisterAnchor(dlg, editPort, {W: 1})
     WindowFit.RegisterAnchor(dlg, editPw, {W: 1})
     WindowFit.RegisterAnchor(dlg, editMic, {W: 1})
+    WindowFit.RegisterAnchor(dlg, chkAlertsMaster, {W: 1})
+    WindowFit.RegisterAnchor(dlg, chkAlertMutedVoice, {FX: 0.0, FW: 0.5})
+    WindowFit.RegisterAnchor(dlg, chkAlertDeadAir, {FX: 0.5, FW: 0.5})
+    WindowFit.RegisterAnchor(dlg, chkAlertFeed, {FX: 0.0, FW: 0.5})
+    WindowFit.RegisterAnchor(dlg, chkAlertVer, {FX: 0.5, FW: 0.5})
+    WindowFit.RegisterAnchor(dlg, chkAlertNudges, {W: 1})
     WindowFit.RegisterAnchor(dlg, statusTxt, {W: 1})
     WindowFit.RegisterAnchor(dlg, btnTest, {FX: 0.0, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, btnGuide, {FX: 0.5, FW: 0.5})

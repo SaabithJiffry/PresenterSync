@@ -1399,12 +1399,20 @@ _RenderStageNudgeBannerNow(msgText, accentHex := "F59E0B", durationMs := 4500, s
         nGui.SetFont("s11 w600", Theme.UiFont)
         nGui.Add("Text", "xm y+2 w440 c" fgHex, fullText)
         nGui.Show("AutoSize NoActivate Hide")
-        nGui.GetPos(,, &gw, &gh)
-        wa := GetActiveMonitorWorkArea()
-        xPos := wa.left + Round(((wa.right - wa.left) - gw) / 2)
-        yPos := wa.top + 22
-        nGui.Show("x" xPos " y" yPos " NoActivate")
-        WinSetAlwaysOnTop(1, "ahk_id " nGui.Hwnd)
+        global AppState
+        anchorSt := IsSet(AppState) ? AppState : ""
+        if (IsSet(ClampPopupToMonitorWorkArea)) {
+            ClampPopupToMonitorWorkArea(nGui.Hwnd, anchorSt, 22, false)
+            DllCall("user32\ShowWindow", "Ptr", nGui.Hwnd, "Int", 4) ; SW_SHOWNOACTIVATE
+            DllCall("user32\SetWindowPos", "Ptr", nGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+        } else {
+            nGui.GetPos(,, &gw, &gh)
+            wa := GetActiveMonitorWorkArea(anchorSt)
+            xPos := wa.left + Round(((wa.right - wa.left) - gw) / 2)
+            yPos := wa.top + 22
+            nGui.Show("x" xPos " y" yPos " NoActivate")
+            WinSetAlwaysOnTop(1, "ahk_id " nGui.Hwnd)
+        }
         g_StageNudgeGui := nGui
         if (durationMs > 0) {
             g_StageNudgeHideFn := HideStageNudgeBanner
@@ -2112,12 +2120,18 @@ ShowMicNoSignalBanner(cfg, state) {
             DismissMicNoSignalBanner(state)
         ))
         bGui.Show("AutoSize NoActivate Hide")
-        bGui.GetPos(, , &gw, &gh)
-        wa := GetActiveMonitorWorkArea(state)
-        xPos := wa.left + Round(((wa.right - wa.left) - gw) / 2)
-        yPos := wa.top + 148
-        bGui.Show("x" xPos " y" yPos " NoActivate")
-        WinSetAlwaysOnTop(1, "ahk_id " bGui.Hwnd)
+        if (IsSet(ClampPopupToMonitorWorkArea)) {
+            ClampPopupToMonitorWorkArea(bGui.Hwnd, state, 148, false)
+            DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
+            DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+        } else {
+            bGui.GetPos(, , &gw, &gh)
+            wa := GetActiveMonitorWorkArea(state)
+            xPos := wa.left + Round(((wa.right - wa.left) - gw) / 2)
+            yPos := wa.top + 148
+            bGui.Show("x" xPos " y" yPos " NoActivate")
+            WinSetAlwaysOnTop(1, "ahk_id " bGui.Hwnd)
+        }
         state._deadMicBannerGui := bGui
         return true
     } catch {
@@ -3467,10 +3481,16 @@ ShowPrimaryVersionMismatchBanner(cfg, state, peerId, peerName, peerVer) {
         btnDis := vGui.Add("Button", "x+8 yp w100 h26", "Dismiss")
         btnDis.OnEvent("Click", (*) => HidePrimaryVersionMismatchBanner(state))
         vGui.Show("AutoSize NoActivate Hide")
-        vGui.GetPos(, , &gw, &gh)
-        MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
-        vGui.Show("x" (mL + Round(((mR - mL) - gw) / 2)) " y" (mB - gh - 24) " NoActivate")
-        WinSetAlwaysOnTop(1, "ahk_id " vGui.Hwnd)
+        if (IsSet(ClampPopupToMonitorWorkArea)) {
+            ClampPopupToMonitorWorkArea(vGui.Hwnd, state, 24, true)
+            DllCall("user32\ShowWindow", "Ptr", vGui.Hwnd, "Int", 4)
+            DllCall("user32\SetWindowPos", "Ptr", vGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+        } else {
+            vGui.GetPos(, , &gw, &gh)
+            MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
+            vGui.Show("x" (mL + Round(((mR - mL) - gw) / 2)) " y" (mB - gh - 24) " NoActivate")
+            WinSetAlwaysOnTop(1, "ahk_id " vGui.Hwnd)
+        }
         state._activeVersionMismatchGui := vGui
         return true
     } catch {

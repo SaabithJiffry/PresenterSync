@@ -56,6 +56,36 @@ AssertTrue(VirtualDesktopHelper._lastMigrateTicks[gVd.Hwnd] == 5000, "VDM: Debou
 gVd.Destroy()
 VirtualDesktopHelper.Shutdown()
 
+; ---- #8 Single-Monitor Safe Popup Clamping (Mixed-DPI & Negative Monitor 2 Seam Tests) ----
+waRight := { left: 0, top: 0, right: 1366, bottom: 728 } ; Primary 1366x768 @ 150%, Monitor 2 at x>=1366
+p1 := CaptureSafety.ComputeSingleMonitorPopupPos(520, 120, waRight, 84, false)
+AssertTrue(p1.x >= waRight.left && (p1.x + p1.w) <= waRight.right && p1.y >= waRight.top && (p1.y + p1.h) <= waRight.bottom,
+    "#8: Popup centered on 1366x768 work area has 0px bleed onto Monitor 2 (x=" p1.x " r=" (p1.x + p1.w) ")")
+
+; Oversized popup on narrow screen clamps strictly inside [left..right]
+pWide := CaptureSafety.ComputeSingleMonitorPopupPos(1600, 900, waRight, 24, true)
+AssertTrue(pWide.x == 0 && pWide.w == 1366 && pWide.y == 0 && pWide.h == 728, "#8: Oversized popup clamps strictly inside work area with 0px seam bleed")
+
+; Negative-coordinate Monitor 2 on left ([-1920..0])
+waNeg := { left: -1920, top: 0, right: 0, bottom: 1040 }
+pNeg := CaptureSafety.ComputeSingleMonitorPopupPos(460, 110, waNeg, 24, true)
+AssertTrue(pNeg.x >= -1920 && (pNeg.x + pNeg.w) <= 0 && pNeg.y >= 0 && (pNeg.y + pNeg.h) <= 1040,
+    "#8: Negative-coordinate Monitor 2 clamps strictly inside [-1920..0] (x=" pNeg.x " r=" (pNeg.x + pNeg.w) ")")
+
+; Live HWND physical SetWindowPos clamp verification
+gPop := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "SeamClampLiveTest")
+gPop.Add("Text", "xm w420", "Test Banner")
+gPop.Show("AutoSize NoActivate Hide")
+okClamp := ClampPopupToMonitorWorkArea(gPop.Hwnd, "", 48, false)
+rcLive := Buffer(16, 0)
+DllCall("user32\GetWindowRect", "Ptr", gPop.Hwnd, "Ptr", rcLive, "Int")
+waLive := CaptureSafety.GetPresentingMonitorWorkArea()
+liveL := NumGet(rcLive, 0, "Int"), liveT := NumGet(rcLive, 4, "Int")
+liveR := NumGet(rcLive, 8, "Int"), liveB := NumGet(rcLive, 12, "Int")
+AssertTrue(okClamp && liveL >= waLive.left && liveR <= waLive.right && liveT >= waLive.top && liveB <= waLive.bottom,
+    "#8: Live popup post-SetWindowPos bounds stay 100% inside presenting monitor work area")
+gPop.Destroy()
+
 if (failed > 0) {
     for _, m in failMsgs
         FileAppend(m "`n", "*")

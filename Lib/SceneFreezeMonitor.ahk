@@ -914,18 +914,24 @@ ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
             HideSceneFreezeBanner(state)
         ))
         fGui.Show("AutoSize NoActivate Hide")
-        fGui.GetPos(, , &gw, &gh)
-        if (IsSet(GetActiveMonitorWorkArea)) {
-            wa := GetActiveMonitorWorkArea(state)
-            mL := wa.left, mT := wa.top, mR := wa.right, mB := wa.bottom
+        if (IsSet(ClampPopupToMonitorWorkArea)) {
+            ClampPopupToMonitorWorkArea(fGui.Hwnd, state, 84, false)
+            DllCall("user32\ShowWindow", "Ptr", fGui.Hwnd, "Int", 4)
+            DllCall("user32\SetWindowPos", "Ptr", fGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
         } else {
-            mL := 0, mT := 0, mR := A_ScreenWidth, mB := A_ScreenHeight
-            try MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
+            fGui.GetPos(, , &gw, &gh)
+            if (IsSet(GetActiveMonitorWorkArea)) {
+                wa := GetActiveMonitorWorkArea(state)
+                mL := wa.left, mT := wa.top, mR := wa.right, mB := wa.bottom
+            } else {
+                mL := 0, mT := 0, mR := A_ScreenWidth, mB := A_ScreenHeight
+                try MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
+            }
+            xPos := mL + Round(((mR - mL) - gw) / 2)
+            yPos := mT + 84
+            fGui.Show("x" xPos " y" yPos " NoActivate")
+            WinSetAlwaysOnTop(1, "ahk_id " fGui.Hwnd)
         }
-        xPos := mL + Round(((mR - mL) - gw) / 2)
-        yPos := mT + 84
-        fGui.Show("x" xPos " y" yPos " NoActivate")
-        WinSetAlwaysOnTop(1, "ahk_id " fGui.Hwnd)
         fst.activeGui := fGui
         return true
     } catch {
