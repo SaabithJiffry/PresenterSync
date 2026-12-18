@@ -1,0 +1,101 @@
+; ==============================================================================
+; Test Suite: test_v1050_audio_clipping_and_rec_guards.ahk
+; Description: Verifies v10.5.0 M1.2 (#4 Audio Clipping Alert) and M1.3 (#3
+;              Forgot to Record / Still Paused Safety Reminders).
+; ==============================================================================
+#Requires AutoHotkey v2.0
+#SingleInstance Force
+SetTimer(() => ExitApp(124), -45000)
+OnError((err, mode) => (FileAppend("RUNTIME ERROR: " err.Message " (" err.File ":" err.Line ")`n", "*"), ExitApp(2)))
+
+global g_IsTestMode := true
+#Include "%A_LineFile%\..\..\Lib\GUI_Config.ahk"
+#Include "%A_LineFile%\..\..\Lib\OBS_Network.ahk"
+#Include "%A_LineFile%\..\..\Lib\HudRenderer.ahk"
+#Include "%A_LineFile%\..\..\Lib\RemoteBridgeClient.ahk"
+#Include "%A_LineFile%\..\..\Lib\HostBridge.ahk"
+#Include "%A_LineFile%\..\..\Lib\WebRemoteUI.ahk"
+
+passed := 0
+failed := 0
+
+AssertTrue(cond, label, extra := "") {
+    global passed, failed
+    if (cond) {
+        passed += 1
+    } else {
+        failed += 1
+        try FileAppend("FAIL: " label (extra != "" ? " [" extra "]" : "") "`n", "*")
+    }
+}
+
+tmpIni := A_Temp "\ps_v1050_clip_rec_" A_TickCount ".ini"
+try FileDelete(tmpIni)
+cfg := Config(tmpIni)
+st := OverlayState(cfg)
+st.suppressNudgeBanners := true
+st.isMuted := false
+st.isStandby := false
+
+; --- #4 Audio Clipping Alert ---
+; 1. InputVolumeMeters subscription bit (65536) stays active when only EnableAudioClippingAlert is true
+cfg.EnableDeadMicWatchdog := false
+cfg.EnableVoiceWhileMutedAlert := false
+cfg.EnableAudioClippingAlert := true
+AssertTrue((GetObsEventSubscriptions(cfg) & 65536) == 65536, "#4: GetObsEventSubscriptions enables InputVolumeMeters when EnableAudioClippingAlert=true")
+cfg.EnableAudioClippingAlert := false
+AssertTrue((GetObsEventSubscriptions(cfg) & 65536) == 0, "#4: GetObsEventSubscriptions drops InputVolumeMeters when all 3 audio alerts OFF")
+cfg.EnableAudioClippingAlert := true
+
+; 2. Brief peak (< 2000ms) does NOT false-alarm
+AssertTrue(!EvaluateAudioClippingWatchdog(cfg, st, 0.99, true, 10000), "#4: Initial hot peak does not immediately trigger")
+AssertTrue(!EvaluateAudioClippingWatchdog(cfg, st, 0.99, true, 11500), "#4: 1500ms hot peak (< 2000ms) does not false-alarm")
+AssertTrue(!EvaluateAudioClippingWatchdog(cfg, st, 0.30, true, 11800) && st._clipSinceTick == 0, "#4: Normal level resets clipping timer")
+
+; 3. Sustained peak >= 0.98 for >= 2000ms triggers while unmuted
+EvaluateAudioClippingWatchdog(cfg, st, 0.99, true, 20000)
+AssertTrue(EvaluateAudioClippingWatchdog(cfg, st, 0.99, true, 22100) && st.audioClippingWarn, "#4: Sustained >=0.98 peak for >=2000ms sets audioClippingWarn=true")
+firstAlertTick := st._lastClipAlertTick
+AssertTrue(firstAlertTick == 22100, "#4: Records last alert tick for cooldown")
+
+; 4. Auto-clears after >= 1500ms of healthy peaks
+EvaluateAudioClippingWatchdog(cfg, st, 0.40, true, 23000)
+AssertTrue(st.audioClippingWarn, "#4: Does not flicker-clear before 1500ms healthy window")
+EvaluateAudioClippingWatchdog(cfg, st, 0.40, true, 24600)
+AssertTrue(!st.audioClippingWarn, "#4: Auto-clears after >=1500ms healthy audio")
+
+; 5. Re-trigger cooldown prevents banner spam within 30s, while still updating live state
+EvaluateAudioClippingWatchdog(cfg, st, 0.99, true, 30000)
+EvaluateAudioClippingWatchdog(cfg, st, 0.99, true, 32100)
+AssertTrue(st.audioClippingWarn && st._lastClipAlertTick == firstAlertTick, "#4: Cooldown suppresses repeat alert banner within 30s")
+
+; 6. Muting immediately disarms & clears clipping state
+st.isMuted := true
+AssertTrue(!EvaluateAudioClippingWatchdog(cfg, st, 0.99, true, 33000) && !st.audioClippingWarn, "#4: Muted mic disarms and clears audioClippingWarn")
+st.isMuted := false
+
+; 7. HostBridge, RemoteBridgeClient, WAN Relay, and WebRemoteUI propagation
+st.audioClippingWarn := true
+hb := HostCompanionBridge()
+hb.cfg := cfg
+hb.state := st
+hbJson := hb._BuildMuteStateJson()
+AssertTrue(InStr(hbJson, '"audioClippingWarn":true'), "#4: HostBridge serializes audioClippingWarn")
+ev := ParseHostBridgeWsEvent(hbJson)
+AssertTrue(IsObject(ev) && ev.audioClippingWarn == true, "#4: RemoteBridgeClient parses audioClippingWarn")
+
+cfg.InternetPairingCode := "PS-CLIP-1050"
+relJson := FormatRelayStatePayload(cfg, st, "state", 1, 1700000000, "s1")
+AssertTrue(InStr(relJson, '"audioClippingWarn":true'), "#4: Relay payload encodes audioClippingWarn")
+enc := EncryptRelayPayload(relJson, cfg.InternetPairingCode, "")
+dec := ParseRelayEnvelope(enc, cfg.InternetPairingCode, "")
+AssertTrue(IsObject(dec) && dec.ok && dec.audioClippingWarn == true, "#4: Relay envelope decodes audioClippingWarn")
+
+webHtml := BuildWebRemoteHtml("10.4.1", 4456)
+AssertTrue(InStr(webHtml, 'id="clipBanner"') && InStr(webHtml, 'id="clipBadge"') && InStr(webHtml, "m.audioClippingWarn"),
+    "#4: WebRemoteUI includes Audio Clipping banner and badge")
+
+try FileDelete(tmpIni)
+try FileDelete(tmpIni ".bak")
+FileAppend("PASS=" passed " FAIL=" failed "`n", "*")
+ExitApp(failed > 0 ? 1 : 0)

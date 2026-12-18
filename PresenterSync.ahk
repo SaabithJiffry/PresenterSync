@@ -306,6 +306,7 @@ BuildTrayMenu(cfg, state) {
     _AddCheckedMenuItem(AlertsMenu, "Mute Audio Cue (Beep)", ToggleAudioCue.Bind(cfg, state), cfg.EnableAudioCue)
     _AddCheckedMenuItem(AlertsMenu, "Mute Status Toast", ToggleMuteToast.Bind(cfg, state), cfg.EnableMuteToast)
     _AddCheckedMenuItem(AlertsMenu, "Voice-While-Muted Alert", (*) => (ToggleBoolSetting(cfg, state, "EnableVoiceWhileMutedAlert"), UpdateMutedVoiceMonitorTimer(cfg, state), (IsSet(UpdateObsEventSubscriptions) ? UpdateObsEventSubscriptions(cfg, state) : 0)), cfg.EnableVoiceWhileMutedAlert)
+    _AddCheckedMenuItem(AlertsMenu, "Audio Clipping Alert (0 dBFS)", (*) => (ToggleBoolSetting(cfg, state, "EnableAudioClippingAlert"), UpdateSafetyWatchdogTimer(cfg, state), (IsSet(UpdateObsEventSubscriptions) ? UpdateObsEventSubscriptions(cfg, state) : 0)), cfg.EnableAudioClippingAlert)
     AppearanceMenu.Add("Alerts && Feedback", AlertsMenu)
 
     BehaviorMenu := Menu()

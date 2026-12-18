@@ -1907,6 +1907,10 @@ class Config {
     EnableDeadMicWatchdog := true
     DeadMicThresholdSec := 35
     DeadMicFloorDbfs := -65
+    EnableAudioClippingAlert := true
+    AudioClippingThreshold := 0.98
+    AudioClippingDurationMs := 2000
+    AudioClippingCooldownMs := 30000
     FreezeMonitorEnabled := true
     FreezeMonitorMode := "Auto"
     FreezeCameraThresholdSec := 6
@@ -2242,6 +2246,10 @@ class Config {
         this.EnableDeadMicWatchdog := this.ReadBool("Settings", "EnableDeadMicWatchdog", true)
         this.DeadMicThresholdSec := Max(15, Min(120, this.ReadInt("Settings", "DeadMicThresholdSec", 35)))
         this.DeadMicFloorDbfs := Max(-80, Min(-40, this.ReadInt("Settings", "DeadMicFloorDbfs", -65)))
+        this.EnableAudioClippingAlert := this.ReadBool("Settings", "EnableAudioClippingAlert", true)
+        this.AudioClippingThreshold := Max(0.80, Min(1.00, this.ReadFloat("Settings", "AudioClippingThreshold", 0.98)))
+        this.AudioClippingDurationMs := Max(500, Min(10000, this.ReadInt("Settings", "AudioClippingDurationMs", 2000)))
+        this.AudioClippingCooldownMs := Max(5000, Min(120000, this.ReadInt("Settings", "AudioClippingCooldownMs", 30000)))
         this.ShowVoiceMeter := this.ReadBool("Settings", "ShowVoiceMeter", true)
         this.ShowRecTimer := this.ReadBool("Settings", "ShowRecTimer", true)
         this.ShowStreamHud := this.ReadBool("Settings", "ShowStreamHud", false)
@@ -2536,6 +2544,10 @@ class Config {
             { sec: "Settings", key: "EnableDeadMicWatchdog", prop: "EnableDeadMicWatchdog", kind: "bool" },
             { sec: "Settings", key: "DeadMicThresholdSec", prop: "DeadMicThresholdSec", kind: "int" },
             { sec: "Settings", key: "DeadMicFloorDbfs", prop: "DeadMicFloorDbfs", kind: "int" },
+            { sec: "Settings", key: "EnableAudioClippingAlert", prop: "EnableAudioClippingAlert", kind: "bool" },
+            { sec: "Settings", key: "AudioClippingThreshold", prop: "AudioClippingThreshold", kind: "float" },
+            { sec: "Settings", key: "AudioClippingDurationMs", prop: "AudioClippingDurationMs", kind: "int" },
+            { sec: "Settings", key: "AudioClippingCooldownMs", prop: "AudioClippingCooldownMs", kind: "int" },
             { sec: "Settings", key: "ShowVoiceMeter", prop: "ShowVoiceMeter", kind: "bool" },
             { sec: "Settings", key: "ShowRecTimer", prop: "ShowRecTimer", kind: "bool" },
             { sec: "Settings", key: "ShowStreamHud", prop: "ShowStreamHud", kind: "bool" },

@@ -2060,7 +2060,8 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
             cfg.WriteBool("Settings", "EnableMuteToast", cfg.EnableMuteToast)
         }
         prevDeadMic := cfg.HasOwnProp("EnableDeadMicWatchdog") ? !!cfg.EnableDeadMicWatchdog : true
-        for cProp in ["EnableCoreAudioFallback", "EnableOsMuteDriftWatchdog", "EnableForgottenRecordWatchdog", "EnableDeadMicWatchdog", "AutoRecordOnStreamDrop", "EnableLowDiskWatchdog", "AutoMuteOnLock", "AutoMuteOnMeetingEnd", "AutoMuteOnFirstObsConnect"] {
+        prevClip := cfg.HasOwnProp("EnableAudioClippingAlert") ? !!cfg.EnableAudioClippingAlert : true
+        for cProp in ["EnableCoreAudioFallback", "EnableOsMuteDriftWatchdog", "EnableForgottenRecordWatchdog", "EnableDeadMicWatchdog", "EnableAudioClippingAlert", "AutoRecordOnStreamDrop", "EnableLowDiskWatchdog", "AutoMuteOnLock", "AutoMuteOnMeetingEnd", "AutoMuteOnFirstObsConnect"] {
             if vals.HasOwnProp(cProp) {
                 cfg.%cProp% := !!vals.%cProp%
                 cfg.WriteBool("Settings", cProp, cfg.%cProp%)
@@ -2076,7 +2077,7 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
             cfg.DeadMicFloorDbfs := Max(-80, Min(-40, dmDb))
             cfg.Write("Settings", "DeadMicFloorDbfs", cfg.DeadMicFloorDbfs)
         }
-        if (IsObject(state) && cfg.EnableDeadMicWatchdog != prevDeadMic && IsSet(UpdateObsEventSubscriptions))
+        if (IsObject(state) && (cfg.EnableDeadMicWatchdog != prevDeadMic || cfg.EnableAudioClippingAlert != prevClip) && IsSet(UpdateObsEventSubscriptions))
             try UpdateObsEventSubscriptions(cfg, state)
 
         ; Tab 2: OBS & Stream
@@ -2513,11 +2514,13 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     Theme.RegisterControl(ccGui, edDeadMicSec, "Edit")
     Theme.RegisterControl(ccGui, lblDeadMicSec, "Text", "tabText")
     Theme.RegisterControl(ccGui, ddlDeadMicFloor, "DropDownList")
-    chkAutoMuteMeetingEnd := ccGui.Add("Checkbox", "x32 y416 w310 h22" (cfg.AutoMuteOnMeetingEnd ? " Checked" : ""), "Auto-Mute on Meeting End")
-    chkAutoMuteFirstObs := ccGui.Add("Checkbox", "x360 y416 w330 h22" (cfg.AutoMuteOnFirstObsConnect ? " Checked" : ""), "Auto-Mute on First OBS Connect")
+    chkAutoMuteMeetingEnd := ccGui.Add("Checkbox", "x32 y416 w196 h22" (cfg.AutoMuteOnMeetingEnd ? " Checked" : ""), "Auto-Mute on Meeting End")
+    chkAutoMuteFirstObs := ccGui.Add("Checkbox", "x234 y416 w216 h22" (cfg.AutoMuteOnFirstObsConnect ? " Checked" : ""), "Auto-Mute on First OBS Connect")
+    chkAudioClipping := ccGui.Add("Checkbox", "x456 y416 w224 h22" ((!cfg.HasOwnProp("EnableAudioClippingAlert") || cfg.EnableAudioClippingAlert) ? " Checked" : ""), "Audio Clipping Alert (0 dBFS)")
     Theme.RegisterControl(ccGui, chkAutoMuteLock, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkAutoMuteMeetingEnd, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkAutoMuteFirstObs, "Checkbox", "tabText")
+    Theme.RegisterControl(ccGui, chkAudioClipping, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkForgottenRec, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkDeadMic, "Checkbox", "tabText")
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
@@ -3015,6 +3018,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         chkOsMuteDrift.Value := cfg.EnableOsMuteDriftWatchdog ? 1 : 0
         chkForgottenRec.Value := cfg.EnableForgottenRecordWatchdog ? 1 : 0
         chkDeadMic.Value := cfg.EnableDeadMicWatchdog ? 1 : 0
+        chkAudioClipping.Value := (!cfg.HasOwnProp("EnableAudioClippingAlert") || cfg.EnableAudioClippingAlert) ? 1 : 0
         edDeadMicSec.Value := String(cfg.HasOwnProp("DeadMicThresholdSec") ? cfg.DeadMicThresholdSec : 35)
         curFloor := cfg.HasOwnProp("DeadMicFloorDbfs") ? Integer(cfg.DeadMicFloorDbfs) : -65
         for idx, fv in deadMicFloors {
@@ -3161,6 +3165,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
             EnableOsMuteDriftWatchdog: chkOsMuteDrift.Value,
             EnableForgottenRecordWatchdog: chkForgottenRec.Value,
             EnableDeadMicWatchdog: chkDeadMic.Value,
+            EnableAudioClippingAlert: chkAudioClipping.Value,
             DeadMicThresholdSec: edDeadMicSec.Value,
             DeadMicFloorDbfs: deadMicFloors[Max(1, Min(deadMicFloors.Length, ddlDeadMicFloor.Value))],
             AutoRecordOnStreamDrop: chkAutoRecDrop.Value,

@@ -1319,6 +1319,7 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
     lowDiskMb := (IsObject(state) && state.HasOwnProp("lowDiskMb") && IsInteger(state.lowDiskMb)) ? Integer(state.lowDiskMb) : -1
     deadMic := (IsObject(state) && state.HasOwnProp("deadMicWarn") && state.deadMicWarn) ? true : false
     micNoSigSt := (IsObject(state) && state.HasOwnProp("micNoSignalState") && state.micNoSignalState != "") ? String(state.micNoSignalState) : (deadMic ? "no_signal" : "ok")
+    clipWarn := (IsObject(state) && state.HasOwnProp("audioClippingWarn") && state.audioClippingWarn) ? true : false
     micNoSigSince := (IsObject(state) && state.HasOwnProp("micNoSignalSinceMs") && IsInteger(state.micNoSignalSinceMs)) ? Max(0, Integer(state.micNoSignalSinceMs)) : 0
     sIdx := (IsObject(state) && state.HasOwnProp("slideIndex") && IsInteger(state.slideIndex)) ? Max(0, Integer(state.slideIndex)) : 0
     sTot := (IsObject(state) && state.HasOwnProp("slideTotal") && IsInteger(state.slideTotal)) ? Max(0, Integer(state.slideTotal)) : 0
@@ -1376,6 +1377,7 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
             . ',"deadMicWarn":' (deadMic ? "true" : "false")
             . ',"micNoSignalState":"' EscapeJsonStr(micNoSigSt) '"'
             . ',"micNoSignalSinceMs":' micNoSigSince
+            . ',"audioClippingWarn":' (clipWarn ? "true" : "false")
             . ',"slideIndex":' sIdx
             . ',"slideTotal":' sTot
             . ',"slideTitle":"' EscapeJsonStr(titleStr) '"'
@@ -1664,7 +1666,7 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             }
         }
 
-        hasTelemetry := (InStr(plain, '"recSeconds"') || InStr(plain, '"streamDropWarn"') || InStr(plain, '"voiceWhileMuted"') || InStr(plain, '"scenes"') || InStr(plain, '"activeScene"') || InStr(plain, '"osMicMutedDrift"') || InStr(plain, '"slideIndex"') || InStr(plain, '"unreadChatCount"') || InStr(plain, '"recSourceTag"') || InStr(plain, '"sceneFreezeState"') || InStr(plain, '"micNoSignalState"') || InStr(plain, '"studioModeActive"') || InStr(plain, '"streamState"'))
+        hasTelemetry := (InStr(plain, '"recSeconds"') || InStr(plain, '"streamDropWarn"') || InStr(plain, '"voiceWhileMuted"') || InStr(plain, '"scenes"') || InStr(plain, '"activeScene"') || InStr(plain, '"osMicMutedDrift"') || InStr(plain, '"slideIndex"') || InStr(plain, '"unreadChatCount"') || InStr(plain, '"recSourceTag"') || InStr(plain, '"sceneFreezeState"') || InStr(plain, '"micNoSignalState"') || InStr(plain, '"audioClippingWarn"') || InStr(plain, '"studioModeActive"') || InStr(plain, '"streamState"'))
         hasMutedField := (InStr(plain, '"isMuted"') != 0)
         hasObsFb := (InStr(plain, '"obsFallback"') != 0)
         obsFbJson := hasObsFb ? _RelayExtractJsonObject(plain, "obsFallback") : ""
@@ -1721,6 +1723,7 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             lowDiskMb: _RelayJsonExtractInt(plain, "lowDiskMb", -1),
             deadMicWarn: _RelayJsonExtractBool(plain, "deadMicWarn", false),
             micNoSignalState: ((_mnss := _RelayJsonExtractStr(plain, "micNoSignalState")) != "" ? _mnss : (_RelayJsonExtractBool(plain, "deadMicWarn", false) ? "no_signal" : "ok")),
+            audioClippingWarn: _RelayJsonExtractBool(plain, "audioClippingWarn", false),
             micNoSignalSinceMs: Max(0, _RelayJsonExtractInt(plain, "micNoSignalSinceMs", 0)),
             slideIndex: Max(0, _RelayJsonExtractInt(plain, "slideIndex", 0)),
             slideTotal: Max(0, _RelayJsonExtractInt(plain, "slideTotal", 0)),
@@ -3025,7 +3028,8 @@ PollStreamStatus(cfg, state) {
 GetObsEventSubscriptions(cfg := "") {
     deadWatch := (!IsObject(cfg) || !cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
     voiceWatch := (IsObject(cfg) && cfg.HasOwnProp("EnableVoiceWhileMutedAlert") && cfg.EnableVoiceWhileMutedAlert)
-    return (deadWatch || voiceWatch) ? (2047 | 65536) : 2047
+    clipWatch := (!IsObject(cfg) || !cfg.HasOwnProp("EnableAudioClippingAlert") || cfg.EnableAudioClippingAlert)
+    return (deadWatch || voiceWatch || clipWatch) ? (2047 | 65536) : 2047
 }
 
 UpdateObsEventSubscriptions(cfg, state) {
@@ -3178,7 +3182,8 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
     ; High-frequency (20Hz) OBS InputVolumeMeters fast-path: short-circuit BEFORE any logging or generic parsing
     if (InStr(msg, '"InputVolumeMeters"')) {
         wantMeters := IsObject(cfg) && ((!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
-            || (cfg.HasOwnProp("EnableVoiceWhileMutedAlert") && cfg.EnableVoiceWhileMutedAlert))
+            || (cfg.HasOwnProp("EnableVoiceWhileMutedAlert") && cfg.EnableVoiceWhileMutedAlert)
+            || (!cfg.HasOwnProp("EnableAudioClippingAlert") || cfg.EnableAudioClippingAlert))
         if (wantMeters && IsObject(state)) {
             nowMs := A_TickCount
             if (!state.HasOwnProp("_lastObsMeterParseTick") || (nowMs - state._lastObsMeterParseTick) >= 250) {
@@ -3196,6 +3201,10 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
                     state._obsMicPeakConsumed := false
                     state._obsMicInputPeakConsumed := false
                     state.obsMicPeakTick := nowMs
+                    if (IsSet(EvaluateAudioClippingWatchdog)) {
+                        clipPeak := Max(Float(lv.postFader), Float(lv.inputPeak))
+                        EvaluateAudioClippingWatchdog(cfg, state, clipPeak, true, nowMs)
+                    }
                 }
             }
         }

@@ -2280,6 +2280,99 @@ EvaluateDeadMicWatchdog(cfg, state, peak, isArmed, nowTick := "") {
     return true
 }
 
+GetAudioClippingThreshold(cfg := "") {
+    if (IsObject(cfg) && cfg.HasOwnProp("AudioClippingThreshold") && IsNumber(cfg.AudioClippingThreshold))
+        return Max(0.80, Min(1.00, Float(cfg.AudioClippingThreshold)))
+    return 0.98
+}
+
+GetAudioClippingDurationMs(cfg := "") {
+    if (IsObject(cfg) && cfg.HasOwnProp("AudioClippingDurationMs") && IsInteger(cfg.AudioClippingDurationMs))
+        return Max(500, Min(10000, Integer(cfg.AudioClippingDurationMs)))
+    return 2000
+}
+
+GetAudioClippingCooldownMs(cfg := "") {
+    if (IsObject(cfg) && cfg.HasOwnProp("AudioClippingCooldownMs") && IsInteger(cfg.AudioClippingCooldownMs))
+        return Max(5000, Min(120000, Integer(cfg.AudioClippingCooldownMs)))
+    return 30000
+}
+
+EvaluateAudioClippingWatchdog(cfg, state, peak, isArmed := true, nowTick := "") {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    if (nowTick = "")
+        nowTick := A_TickCount
+    if (!state.HasOwnProp("audioClippingWarn"))
+        state.audioClippingWarn := false
+    if (!state.HasOwnProp("_clipSinceTick"))
+        state._clipSinceTick := 0
+    if (!state.HasOwnProp("_clipClearSinceTick"))
+        state._clipClearSinceTick := 0
+    if (!state.HasOwnProp("_lastClipAlertTick"))
+        state._lastClipAlertTick := 0
+
+    enabled := (!cfg.HasOwnProp("EnableAudioClippingAlert") || cfg.EnableAudioClippingAlert)
+    appMuted := (state.HasOwnProp("isMuted") && state.isMuted)
+    isStandby := (state.HasOwnProp("isStandby") && state.isStandby)
+    wasWarn := !!state.audioClippingWarn
+
+    if (!enabled || appMuted || isStandby || !isArmed || !IsNumber(peak)) {
+        state._clipSinceTick := 0
+        state._clipClearSinceTick := 0
+        state.audioClippingWarn := false
+        if (wasWarn) {
+            _NotifyHostTelemetryChanged(cfg, state)
+            if (cfg.HasOwnProp("HudVisibilityMode") && (cfg.HudVisibilityMode = "MutedOrAlert" || cfg.HudVisibilityMode = "CornerTallyDot") && IsSet(UpdateHudVisibility))
+                try UpdateHudVisibility(cfg, state)
+        }
+        return false
+    }
+
+    thr := GetAudioClippingThreshold(cfg)
+    durMs := GetAudioClippingDurationMs(cfg)
+    cdMs := GetAudioClippingCooldownMs(cfg)
+    hot := (Float(peak) >= thr)
+
+    if (hot) {
+        state._clipClearSinceTick := 0
+        if (state._clipSinceTick = 0)
+            state._clipSinceTick := nowTick
+        if ((nowTick - state._clipSinceTick) < durMs)
+            return wasWarn
+        state.audioClippingWarn := true
+        if (!wasWarn) {
+            canNotify := (state._lastClipAlertTick = 0 || (nowTick - state._lastClipAlertTick) >= cdMs)
+            if (canNotify) {
+                state._lastClipAlertTick := nowTick
+                _EmitWatchdogAlert(cfg, state, "Audio", "AudioClippingWarn",
+                    Format("Sustained peak {:.2f} >= {:.2f} for >= {}ms", Float(peak), thr, durMs),
+                    "Audio clipping detected — lower mic gain",
+                    "Audio clipping detected — lower mic gain",
+                    "EF4444", 4500, "Audio Guard")
+            }
+            _NotifyHostTelemetryChanged(cfg, state)
+            if (cfg.HasOwnProp("HudVisibilityMode") && (cfg.HudVisibilityMode = "MutedOrAlert" || cfg.HudVisibilityMode = "CornerTallyDot") && IsSet(UpdateHudVisibility))
+                try UpdateHudVisibility(cfg, state)
+        }
+        return true
+    }
+
+    state._clipSinceTick := 0
+    if (wasWarn) {
+        if (state._clipClearSinceTick = 0)
+            state._clipClearSinceTick := nowTick
+        if ((nowTick - state._clipClearSinceTick) >= 1500) {
+            state.audioClippingWarn := false
+            state._clipClearSinceTick := 0
+            _NotifyHostTelemetryChanged(cfg, state)
+            if (cfg.HasOwnProp("HudVisibilityMode") && (cfg.HudVisibilityMode = "MutedOrAlert" || cfg.HudVisibilityMode = "CornerTallyDot") && IsSet(UpdateHudVisibility))
+                try UpdateHudVisibility(cfg, state)
+        }
+    }
+    return !!state.audioClippingWarn
+}
+
 SafetyWatchdogTick(cfg, state) {
     if (!IsObject(cfg) || !IsObject(state))
         return false
@@ -2326,7 +2419,7 @@ SafetyWatchdogTick(cfg, state) {
     hasSession := (obsConn || zoomConn || isSlideshow)
     isMutedNow := (state.HasOwnProp("isMuted") && state.isMuted)
     isStandbyNow := (state.HasOwnProp("isStandby") && state.isStandby)
-    if ((!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
+    if ((!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog || !cfg.HasOwnProp("EnableAudioClippingAlert") || cfg.EnableAudioClippingAlert)
         && !isMutedNow && !isStandbyNow && hasSession) {
         obsFresh := obsConn && state.HasOwnProp("obsMicPeakTick") && state.obsMicPeakTick > 0
             && (nowTick - state.obsMicPeakTick) <= 2000
@@ -2335,20 +2428,24 @@ SafetyWatchdogTick(cfg, state) {
             effPeak := Float(state.obsMicPeak)
             state._obsMicPeakConsumed := true
             EvaluateDeadMicWatchdog(cfg, state, effPeak, true, nowTick)
+            ; OBS InputVolumeMeters evaluates EvaluateAudioClippingWatchdog on 250ms cadence directly
         } else {
             rawWasapi := (IsSet(AudioMeter) && AudioMeter.HasMethod("GetRawPeak"))
                 ? AudioMeter.GetRawPeak()
                 : (IsSet(AudioMeter) ? AudioMeter.GetPeak() : -1.0)
             if (rawWasapi < 0.0) {
                 EvaluateDeadMicWatchdog(cfg, state, 0.0, false, nowTick)
+                EvaluateAudioClippingWatchdog(cfg, state, 0.0, false, nowTick)
             } else {
                 curPeak := state.HasOwnProp("voicePeak") ? Float(state.voicePeak) : 0.0
                 effPeak := Max(rawWasapi, curPeak)
                 EvaluateDeadMicWatchdog(cfg, state, effPeak, true, nowTick)
+                EvaluateAudioClippingWatchdog(cfg, state, effPeak, true, nowTick)
             }
         }
     } else {
         EvaluateDeadMicWatchdog(cfg, state, 0.0, false, nowTick)
+        EvaluateAudioClippingWatchdog(cfg, state, 0.0, false, nowTick)
     }
     if (IsSet(CheckHostRelayKeepaliveWatchdog))
         CheckHostRelayKeepaliveWatchdog(cfg, state, nowTick)
@@ -2363,6 +2460,7 @@ UpdateSafetyWatchdogTimer(cfg, state) {
         || (!cfg.HasOwnProp("AutoRecordOnStreamDrop") || cfg.AutoRecordOnStreamDrop)
         || (!cfg.HasOwnProp("EnableLowDiskWatchdog") || cfg.EnableLowDiskWatchdog)
         || (!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
+        || (!cfg.HasOwnProp("EnableAudioClippingAlert") || cfg.EnableAudioClippingAlert)
         || (IsSet(ShouldEnableHostInternetRelay) && ShouldEnableHostInternetRelay(cfg))
     )
     if (enabled) {

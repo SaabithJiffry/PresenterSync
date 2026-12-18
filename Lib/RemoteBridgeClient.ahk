@@ -1432,6 +1432,7 @@ ParseHostBridgeWsEvent(rawText) {
         lowDiskWarnLevel: JsonCodec.GetInt(obj, "lowDiskWarnLevel", 0),
         lowDiskMb: JsonCodec.GetInt(obj, "lowDiskMb", -1),
         deadMicWarn: JsonCodec.GetBool(obj, "deadMicWarn", false),
+        audioClippingWarn: JsonCodec.GetBool(obj, "audioClippingWarn", false),
         quickNudges: JsonCodec.GetStrArray(obj, "quickNudges"),
         activeScene: JsonCodec.GetStr(obj, "activeScene"),
         scenes: JsonCodec.GetStrArray(obj, "scenes"),

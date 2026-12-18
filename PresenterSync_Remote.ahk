@@ -122,6 +122,7 @@ class RemoteConfig {
     EnableAlertNotifications := true
     AlertMicMutedVoice := true
     AlertDeadAirMic := true
+    AlertAudioClipping := true
     AlertFeedHealth := true
     AlertVersionMismatch := true
     AlertStageNudges := true
@@ -380,6 +381,7 @@ class RemoteConfig {
         this.EnableAlertNotifications := this.ReadBool("Alerts", "EnableAlertNotifications", 1)
         this.AlertMicMutedVoice := this.ReadBool("Alerts", "AlertMicMutedVoice", this.EnableVoiceWhileMutedAlert ? 1 : 0)
         this.AlertDeadAirMic := this.ReadBool("Alerts", "AlertDeadAirMic", 1)
+        this.AlertAudioClipping := this.ReadBool("Alerts", "AlertAudioClipping", 1)
         this.AlertFeedHealth := this.ReadBool("Alerts", "AlertFeedHealth", 1)
         this.AlertVersionMismatch := this.ReadBool("Alerts", "AlertVersionMismatch", 1)
         this.AlertStageNudges := this.ReadBool("Alerts", "AlertStageNudges", 1)
@@ -508,12 +510,14 @@ class RemoteConfig {
         this.EnableAlertNotifications := true
         this.AlertMicMutedVoice := true
         this.AlertDeadAirMic := true
+        this.AlertAudioClipping := true
         this.AlertFeedHealth := true
         this.AlertVersionMismatch := true
         this.AlertStageNudges := true
         this.WriteBool("Alerts", "EnableAlertNotifications", true)
         this.WriteBool("Alerts", "AlertMicMutedVoice", true)
         this.WriteBool("Alerts", "AlertDeadAirMic", true)
+        this.WriteBool("Alerts", "AlertAudioClipping", true)
         this.WriteBool("Alerts", "AlertFeedHealth", true)
         this.WriteBool("Alerts", "AlertVersionMismatch", true)
         this.WriteBool("Alerts", "AlertStageNudges", true)
@@ -574,6 +578,7 @@ class RemoteState {
     lowDiskWarnLevel := 0
     lowDiskMb := -1
     deadMicWarn := false
+    audioClippingWarn := false
     studioModeActive := false
     activeScene := "Scene"
     previewScene := ""
@@ -1026,6 +1031,7 @@ ApplyRemoteRelayTelemetryPacket(cfg, state, telObj) {
         lowDiskWarnLevel: telObj.HasOwnProp("lowDiskWarnLevel") ? Integer(telObj.lowDiskWarnLevel) : state.lowDiskWarnLevel,
         lowDiskMb: telObj.HasOwnProp("lowDiskMb") ? Integer(telObj.lowDiskMb) : state.lowDiskMb,
         deadMicWarn: telObj.HasOwnProp("deadMicWarn") ? !!telObj.deadMicWarn : state.deadMicWarn,
+        audioClippingWarn: telObj.HasOwnProp("audioClippingWarn") ? !!telObj.audioClippingWarn : (state.HasOwnProp("audioClippingWarn") ? !!state.audioClippingWarn : false),
         slideIndex: telObj.HasOwnProp("slideIndex") ? Max(0, Integer(telObj.slideIndex)) : state.slideIndex,
         slideTotal: telObj.HasOwnProp("slideTotal") ? Max(0, Integer(telObj.slideTotal)) : state.slideTotal,
         slideTitle: telObj.HasOwnProp("slideTitle") && telObj.slideTitle != "" ? String(telObj.slideTitle) : state.slideTitle,
@@ -2277,10 +2283,16 @@ SyncRemoteBridgeTelemetry(cfg, state, ev) {
     prevOsDrift := state.HasOwnProp("osMicMutedDrift") ? !!state.osMicMutedDrift : false
     prevDiskLvl := state.lowDiskWarnLevel
     prevDeadMic := state.deadMicWarn
+    prevClipWarn := state.HasOwnProp("audioClippingWarn") ? !!state.audioClippingWarn : false
     prevFreezeState := state.HasOwnProp("sceneFreezeState") ? String(state.sceneFreezeState) : "ok"
     state.lowDiskWarnLevel := (ev.HasOwnProp("lowDiskWarnLevel") && IsNumber(ev.lowDiskWarnLevel)) ? Integer(ev.lowDiskWarnLevel) : 0
     state.lowDiskMb := (ev.HasOwnProp("lowDiskMb") && IsNumber(ev.lowDiskMb)) ? Integer(ev.lowDiskMb) : -1
     state.deadMicWarn := ev.HasOwnProp("deadMicWarn") ? !!ev.deadMicWarn : false
+    state.audioClippingWarn := ev.HasOwnProp("audioClippingWarn") ? !!ev.audioClippingWarn : false
+    if (state.audioClippingWarn && !prevClipWarn && !state.isMuted && IsRemoteAlertCategoryAllowed(cfg, "audio_clipping")) {
+        if (!state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners)
+            ShowStageNudgeBanner("Audio clipping detected on Host — lower mic gain", "EF4444", 4500, "Audio Guard")
+    }
     if (state.lowDiskWarnLevel > prevDiskLvl && state.lowDiskWarnLevel > 0) {
         if (IsRemoteAlertCategoryAllowed(cfg, "feed_health"))
             ShowStageNudgeBanner("Low disk space on Host recording drive: " state.lowDiskMb " MB free", state.lowDiskWarnLevel >= 2 ? "EF4444" : "F59E0B", 5000, "Disk Guard")
@@ -2954,6 +2966,8 @@ IsRemoteAlertCategoryAllowed(cfg, category) {
             return (!cfg.HasOwnProp("AlertMicMutedVoice") || cfg.AlertMicMutedVoice) && (!cfg.HasOwnProp("EnableVoiceWhileMutedAlert") || cfg.EnableVoiceWhileMutedAlert)
         case "dead_air_mic":
             return !cfg.HasOwnProp("AlertDeadAirMic") || cfg.AlertDeadAirMic
+        case "audio_clipping":
+            return !cfg.HasOwnProp("AlertAudioClipping") || cfg.AlertAudioClipping
         case "feed_health":
             return !cfg.HasOwnProp("AlertFeedHealth") || cfg.AlertFeedHealth
         case "version_mismatch":
@@ -5350,10 +5364,11 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     chkAlertDeadAir := AddThemedCtrl(dlg, "Checkbox", "x+8 yp w176" ((!cfg.HasOwnProp("AlertDeadAirMic") || cfg.AlertDeadAirMic) ? " Checked" : ""), "Dead-Air / No Signal")
     chkAlertFeed := AddThemedCtrl(dlg, "Checkbox", "xm w176 y+4" ((!cfg.HasOwnProp("AlertFeedHealth") || cfg.AlertFeedHealth) ? " Checked" : ""), "Feed Frozen / Lost")
     chkAlertVer := AddThemedCtrl(dlg, "Checkbox", "x+8 yp w176" ((!cfg.HasOwnProp("AlertVersionMismatch") || cfg.AlertVersionMismatch) ? " Checked" : ""), "Version Mismatch")
-    chkAlertNudges := AddThemedCtrl(dlg, "Checkbox", "xm w360 y+4" ((!cfg.HasOwnProp("AlertStageNudges") || cfg.AlertStageNudges) ? " Checked" : ""), "Manual Stage Nudges")
+    chkAlertNudges := AddThemedCtrl(dlg, "Checkbox", "xm w176 y+4" ((!cfg.HasOwnProp("AlertStageNudges") || cfg.AlertStageNudges) ? " Checked" : ""), "Manual Stage Nudges")
+    chkAlertClipping := AddThemedCtrl(dlg, "Checkbox", "x+8 yp w176" ((!cfg.HasOwnProp("AlertAudioClipping") || cfg.AlertAudioClipping) ? " Checked" : ""), "Audio Clipping (0 dBFS)")
     UpdateAlertChecks(*) {
         en := !!chkAlertsMaster.Value
-        for _, cBox in [chkAlertMutedVoice, chkAlertDeadAir, chkAlertFeed, chkAlertVer, chkAlertNudges]
+        for _, cBox in [chkAlertMutedVoice, chkAlertDeadAir, chkAlertFeed, chkAlertVer, chkAlertNudges, chkAlertClipping]
             cBox.Enabled := en
     }
     chkAlertsMaster.OnEvent("Click", UpdateAlertChecks)
@@ -5704,6 +5719,7 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
         cfg.AlertMicMutedVoice := !!chkAlertMutedVoice.Value
         cfg.EnableVoiceWhileMutedAlert := cfg.AlertMicMutedVoice
         cfg.AlertDeadAirMic := !!chkAlertDeadAir.Value
+        cfg.AlertAudioClipping := !!chkAlertClipping.Value
         cfg.AlertFeedHealth := !!chkAlertFeed.Value
         cfg.AlertVersionMismatch := !!chkAlertVer.Value
         cfg.AlertStageNudges := !!chkAlertNudges.Value
@@ -5715,6 +5731,7 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
         cfg.WriteBool("Alerts", "AlertMicMutedVoice", cfg.AlertMicMutedVoice)
         cfg.WriteBool("Appearance", "EnableVoiceWhileMutedAlert", cfg.EnableVoiceWhileMutedAlert)
         cfg.WriteBool("Alerts", "AlertDeadAirMic", cfg.AlertDeadAirMic)
+        cfg.WriteBool("Alerts", "AlertAudioClipping", cfg.AlertAudioClipping)
         cfg.WriteBool("Alerts", "AlertFeedHealth", cfg.AlertFeedHealth)
         cfg.WriteBool("Alerts", "AlertVersionMismatch", cfg.AlertVersionMismatch)
         cfg.WriteBool("Alerts", "AlertStageNudges", cfg.AlertStageNudges)
