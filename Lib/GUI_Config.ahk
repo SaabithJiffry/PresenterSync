@@ -871,14 +871,11 @@ class Theme {
             DllCall("comctl32\SetWindowSubclass", "Ptr", ctrl.Hwnd, "Ptr", this.hkSubclassPtr, "Ptr", 1, "Ptr", 0)
             DllCall("InvalidateRect", "Ptr", ctrl.Hwnd, "Ptr", 0, "Int", 1)
         } else if (ctrlType = "Tab") {
-            try ctrl.Opt("-0x0200") ; strip TCS_MULTILINE to keep a clean single row
+            try ctrl.Opt("-0x0200 +0x04000000") ; single row + WS_CLIPSIBLINGS so tab card never overpaints children
             this.RecalcTabHeaderSizes(ctrl)
+            DllCall("SetWindowPos", "Ptr", ctrl.Hwnd, "Ptr", 1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0013) ; HWND_BOTTOM | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
             DllCall("comctl32\SetWindowSubclass", "Ptr", ctrl.Hwnd, "Ptr", this.tabSubclassPtr, "Ptr", 2, "Ptr", 0)
-            if (!ctrl.HasOwnProp("_fluentChangeHooked")) {
-                ctrl._fluentChangeHooked := true
-                ctrl.OnEvent("Change", (tc, *) => DllCall("RedrawWindow", "Ptr", tc.Gui.Hwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0185))
-            }
-            DllCall("InvalidateRect", "Ptr", ctrl.Hwnd, "Ptr", 0, "Int", 1)
+            DllCall("InvalidateRect", "Ptr", ctrl.Hwnd, "Ptr", 0, "Int", 0)
         } else if (ctrlType = "Text") {
             if (role = "accent") {
                 ctrl.Opt(isDark ? ("+Background" UIConstants.DARK_BG " c" UIConstants.DARK_ACCENT) : ("+Background" UIConstants.LIGHT_BG " c" UIConstants.LIGHT_ACCENT))
@@ -1449,13 +1446,39 @@ TabFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
         }
     }
 
-    res := DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
-    if (uMsg == 0x0201 || uMsg == 0x0202 || uMsg == 0x130C || uMsg == 0x1330 || ((uMsg == 0x0100 || uMsg == 0x0101) && (wParam == 0x25 || wParam == 0x27 || wParam == 0x09))) {
-        parentHwnd := DllCall("GetParent", "Ptr", hwnd, "Ptr")
-        targetHwnd := parentHwnd ? parentHwnd : hwnd
-        DllCall("RedrawWindow", "Ptr", targetHwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0185)
-        if (uMsg == 0x130C || uMsg == 0x1330)
-            SetTimer(() => (WinExist("ahk_id " targetHwnd) ? DllCall("RedrawWindow", "Ptr", targetHwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0185) : 0), -1)
+    parentHwnd := DllCall("GetParent", "Ptr", hwnd, "Ptr")
+    prevSel := -1
+    shouldCoalesce := false
+    if (uMsg == 0x0201) { ; WM_LBUTTONDOWN: coalesce only if clicking a different tab header
+        prevSel := SendMessage(0x130B, 0, 0, hwnd) ; TCM_GETCURSEL
+        hti := Buffer(12, 0)
+        mx := (lParam & 0xFFFF) - ((lParam & 0x8000) << 1)
+        my := ((lParam >> 16) & 0xFFFF) - (((lParam >> 16) & 0x8000) << 1)
+        NumPut("Int", mx, "Int", my, hti, 0)
+        hitIdx := SendMessage(0x130D, 0, hti.Ptr, hwnd) ; TCM_HITTEST
+        shouldCoalesce := (parentHwnd && hitIdx >= 0 && hitIdx != prevSel)
+    } else if (uMsg == 0x130C || uMsg == 0x1330 || (uMsg == 0x0100 && (wParam == 0x25 || wParam == 0x27))) {
+        prevSel := SendMessage(0x130B, 0, 0, hwnd)
+        shouldCoalesce := (parentHwnd != 0)
+    }
+
+    if (shouldCoalesce)
+        SendMessage(0x000B, 0, 0, parentHwnd) ; WM_SETREDRAW(FALSE)
+    try {
+        res := DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
+    } finally {
+        if (shouldCoalesce)
+            SendMessage(0x000B, 1, 0, parentHwnd) ; WM_SETREDRAW(TRUE)
+    }
+
+    if (prevSel >= 0) {
+        newSel := SendMessage(0x130B, 0, 0, hwnd)
+        if (newSel != prevSel) {
+            DllCall("SetWindowPos", "Ptr", hwnd, "Ptr", 1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0013) ; keep Tab at HWND_BOTTOM
+            targetHwnd := parentHwnd ? parentHwnd : hwnd
+            ; Single non-erasing redraw (RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW, no RDW_ERASE flash)
+            DllCall("RedrawWindow", "Ptr", targetHwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0181)
+        }
     }
     return res
 }
