@@ -547,6 +547,12 @@ GetHelpKnowledgeBase() {
         "REMOTE TRAY ITEM: Indicator Appearance > Restore Default Appearance`r`n`r`nWHAT IT DOES:`r`n• Restores Scale=1.0x, Opacity=85%, Theme=System, Preset=Standard, Text=OFF, Mono=OFF, Sleek=OFF, Pulse=OFF, AudioCue=OFF, Toast=OFF, ClickActions=ON, MagneticSnap=ON, ClickThrough=OFF, AutoDodge=OFF.`r`n• Note: Preserves your OBS/Pairing connection settings, hotkeys, and saved screen position.",
         "remote restore default appearance factory reset hud look")
 
+    Add("rtray-capture", "Tray", "Remote Companion Tray Menu", "Behavior & Privacy > Exclude HUDs & Windows from Screen Capture",
+        "Remote Tray > Behavior & Privacy > Exclude HUDs & Windows from Screen Capture (and Connection & Pairing Settings...)", "Live Toggle (No Restart)", "ON (Capture-Safe Default)",
+        "Universal live toggle controlling whether Remote floating HUDs AND all Remote windows, Quick Deck, and alerts are hidden from OBS/Zoom/screen recording.",
+        "REMOTE TRAY ITEM: Exclude HUDs & Windows from Screen Capture`r`n`r`nWHAT IT DOES:`r`n• When ON (Default): Applies Windows WDA_EXCLUDEFROMCAPTURE across Remote Mic/Scene HUDs, Connection & Pairing Settings, Help/About, Touch Quick Deck, micro-toasts, and safety banners.`r`n• When OFF: Immediately switches all currently open Remote HUDs and windows live to WDA_NONE (plus any windows opened afterward) so OBS, Zoom, or screen recording can capture them—zero restart required.",
+        "remote exclude huds windows screen capture share privacy wda_excludefromcapture visible obs zoom toggle")
+
     Add("rtray-startup", "Tray", "Remote Companion Tray Menu", "Start with Windows",
         "Remote Tray > Start with Windows", "None", "OFF (Explicit opt-in only)",
         "Adds or removes PresenterSync Remote from your current Windows user Run startup registry key.",
@@ -951,14 +957,15 @@ SearchHelpEntries(query := "", category := "All", forRemote := false) {
         isRemoteHud := (SubStr(entry.id, 1, 5) = "rhud-")
         isRemoteAlt := (SubStr(entry.id, 1, 6) = "rfeat-") || (entry.id = "rsc-remote")
             || (entry.id = "rtray-about" || entry.id = "rtray-text" || entry.id = "rtray-clicks"
-            || entry.id = "rtray-theme" || entry.id = "rtray-resetapp" || entry.id = "rtray-startup" || entry.id = "rtray-updates")
+            || entry.id = "rtray-theme" || entry.id = "rtray-resetapp" || entry.id = "rtray-capture" || entry.id = "rtray-startup" || entry.id = "rtray-updates")
         if (!forRemote && (isRemoteHud || isRemoteAlt))
             continue
 
         if (forRemote) {
             isPrimaryHud := (SubStr(entry.id, 1, 4) = "hud-")
             isPrimaryAppOverride := (entry.id = "tray-app-vu" || entry.id = "tray-app-rectimer" || entry.id = "tray-app-stream"
-                || entry.id = "tray-app-text" || entry.id = "tray-app-clicks" || entry.id = "tray-app-theme" || entry.id = "tray-app-resetapp")
+                || entry.id = "tray-app-text" || entry.id = "tray-app-clicks" || entry.id = "tray-app-theme" || entry.id = "tray-app-resetapp"
+                || entry.id = "tray-app-capture" || entry.id = "tray-app-freeze")
             if (isPrimaryHud || isPrimaryAppOverride)
                 continue
             allowRemote := isRemoteHud
