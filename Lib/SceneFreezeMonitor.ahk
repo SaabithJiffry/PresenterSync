@@ -107,7 +107,10 @@ _HasSlideOrCaptureCardKeyword(sourceName := "", sceneName := "") {
     static keywords := [
         "slide", "ppt", "powerpoint", "presentation", "hdmi", "capture",
         "laptop", "deck", "screen", "display", "elgato", "avermedia",
-        "magewell", "blackmagic", "decklink", "usb video", "keynote", "canva"
+        "magewell", "blackmagic", "decklink", "usb video", "keynote", "canva",
+        "smartboard", "smart board", "whiteboard", "board", "projector",
+        "mirror", "share", "camlink", "cam link", "usb3", "ndi", "ipad",
+        "tablet", "lectern", "podium", "stage"
     ]
     for _, kw in keywords {
         if (InStr(hay, kw))
@@ -161,6 +164,7 @@ SelectFreezeTargetFromSceneItems(items, sceneName := "", mode := "Auto", cfg := 
     preferSlides := (NormalizeFreezeMonitorMode(mode) = "Slides")
     best := ""
     bestRank := 99
+    secSlides := ""
     nested := []
     for _, item in items {
         if !(item is Map)
@@ -185,19 +189,23 @@ SelectFreezeTargetFromSceneItems(items, sceneName := "", mode := "Auto", cfg := 
         else
             rank := (fKind = "camera") ? 1 : ((fKind = "slides") ? 2 : 3)
         collapsed := _IsSceneItemTransformCollapsed(item)
+        candObj := {
+            name: srcName,
+            kind: fKind,
+            inputKind: StrLower(inKind),
+            scene: sceneName,
+            collapsed: collapsed,
+            rank: rank
+        }
+        if (fKind = "slides" && !IsObject(secSlides))
+            secSlides := candObj
         if (rank < bestRank) {
             bestRank := rank
-            best := {
-                name: srcName,
-                kind: fKind,
-                inputKind: StrLower(inKind),
-                scene: sceneName,
-                collapsed: collapsed,
-                rank: rank
-            }
+            best := candObj
         }
     }
-    return { target: best, nested: nested }
+    secondaryTarget := (IsObject(best) && best.kind != "slides" && IsObject(secSlides)) ? secSlides : ""
+    return { target: best, secondaryTarget: secondaryTarget, nested: nested }
 }
 
 EnsureFreezeState(state) {
@@ -222,8 +230,13 @@ EnsureFreezeState(state) {
             flatStreak: 0,
             corruptStreak: 0,
             failStreak: 0,
+            motionStreak: 0,
             camFreezeSince: 0,
             slidesFreezeSince: 0,
+            secSourceName: "",
+            secPrevObsLuma: "",
+            secSlidesFreezeSince: 0,
+            secMotionStreak: 0,
             lastStimulusTick: 0,
             lastStimulusType: "",
             slideAdvanceTicks: [],
@@ -618,8 +631,7 @@ RecordRemotePresentationPulse(state, cfg, deviceId, screenHash := "", slideAdvan
         fst.remoteSlideTicks.Push(t)
         while (fst.remoteSlideTicks.Length > 0 && (t - fst.remoteSlideTicks[1]) > 15000)
             fst.remoteSlideTicks.RemoveAt(1)
-        if (fst.remoteSlideTicks.Length >= 2)
-            changed := true
+        changed := true ; #11: single decisive slide-advance pulse triggers correlation immediately
     }
     if (changed) {
         fst.lastStimulusTick := t
@@ -786,12 +798,22 @@ EvaluateSceneFreezeSample(cfg, state, sample, nowTick := "") {
         return state.sceneFreezeState
     }
 
-    ; Immediate auto-clear when OBS frames resume changing
-    if (obsMad > 0.5) {
-        fst.lastFrameChangeTick := t
-        _ClearFreezeStateToOk(cfg, state, fst, true)
-        return "ok"
+    ; Noise-resilient motion deadband (#11):
+    ; - Capture-card / MJPEG quantization noise <= 0.85 MAD still counts as frozen.
+    ; - Require 2 consecutive moving frames (> 0.85) OR single strong motion (>= 2.5) to auto-clear.
+    if (!fst.HasOwnProp("motionStreak"))
+        fst.motionStreak := 0
+    if (obsMad > 0.85) {
+        fst.motionStreak += 1
+        if (obsMad >= 2.5 || fst.motionStreak >= 2) {
+            fst.lastFrameChangeTick := t
+            fst.motionStreak := 0
+            _ClearFreezeStateToOk(cfg, state, fst, true)
+            return "ok"
+        }
+        return state.sceneFreezeState
     }
+    fst.motionStreak := 0
 
     ; Media playback sources (ffmpeg_source / vlc_source) are Tier 1 health-only
     ; (error / collapsed / flat signal) and must never trip Camera MAD==0 freeze alarms.
@@ -1055,6 +1077,7 @@ _PollSceneFreezeTick(cfg, state, *) {
         pending: 1,
         visited: Map("scn:" StrLower(sc), true),
         bestTarget: "",
+        secondaryTarget: "",
         deviceActive: true,
         mediaStoppedUnexpected: false
     }
@@ -1094,6 +1117,8 @@ _HandleSceneFreezeObsMessage(cfg, state, reqId, rawMsg) {
                     if (!IsObject(ctx.bestTarget) || sel.target.rank < ctx.bestTarget.rank)
                         ctx.bestTarget := sel.target
                 }
+                if (sel.HasOwnProp("secondaryTarget") && IsObject(sel.secondaryTarget) && !IsObject(ctx.secondaryTarget))
+                    ctx.secondaryTarget := sel.secondaryTarget
                 if (depth < 6) {
                     for _, nest in sel.nested {
                         pfx := nest.isGroup ? "grp:" : "scn:"
@@ -1137,6 +1162,12 @@ _HandleSceneFreezeObsMessage(cfg, state, reqId, rawMsg) {
             ctx.pending += 1
             SendObsRequest(state.obsWs, "GetSourceScreenshot", "FreezeShot:" ctx.token,
                 '{"sourceName":"' EscapeJsonStr(tgt.name) '","imageFormat":"png","imageWidth":160,"imageHeight":90}')
+            ; #11 PiP dual-slot monitoring: also sample slides/Smartboard capture source alongside live camera
+            if (IsObject(ctx.secondaryTarget) && ctx.secondaryTarget.name != tgt.name) {
+                ctx.pending += 1
+                SendObsRequest(state.obsWs, "GetSourceScreenshot", "FreezeShotSec:" ctx.token,
+                    '{"sourceName":"' EscapeJsonStr(ctx.secondaryTarget.name) '","imageFormat":"png","imageWidth":160,"imageHeight":90}')
+            }
         }
         return true
     }
@@ -1173,7 +1204,68 @@ _HandleSceneFreezeObsMessage(cfg, state, reqId, rawMsg) {
         _FinalizeFreezePollIfReady(cfg, state, fst, ctx)
         return true
     }
+
+    if (SubStr(reqId, 1, 14) = "FreezeShotSec:") {
+        if (SubStr(reqId, 15) != ctx.token)
+            return true
+        ctx.pending -= 1
+        ctx.secShotOk := statusOk && IsObject(rd) && rd.Has("imageData") && Trim(String(rd["imageData"])) != ""
+        ctx.secImageData := ctx.secShotOk ? String(rd["imageData"]) : ""
+        _FinalizeFreezePollIfReady(cfg, state, fst, ctx)
+        return true
+    }
     return false
+}
+
+; #11 Pure dual-slot PiP secondary Slides evaluator so a moving webcam never masks a frozen Smartboard/Slides source
+EvaluateSecondarySlidesFreezeSample(cfg, state, secSourceName, secLuma, localChanged := false, nowTick := "") {
+    fst := EnsureFreezeState(state)
+    if (!IsObject(fst) || secSourceName = "" || !IsObject(secLuma) || !secLuma.HasOwnProp("samples"))
+        return state.sceneFreezeState
+    t := (nowTick != "") ? Integer(nowTick) : A_TickCount
+    if (!fst.HasOwnProp("secSourceName") || fst.secSourceName != secSourceName) {
+        fst.secSourceName := secSourceName
+        fst.secPrevObsLuma := secLuma.samples
+        fst.secSlidesFreezeSince := 0
+        fst.secMotionStreak := 0
+        return state.sceneFreezeState
+    }
+    if (secLuma.HasOwnProp("corruption") && IsObject(secLuma.corruption) && secLuma.corruption.detected) {
+        _SetSceneFreezeAlertState(cfg, state, fst, "corrupted", secSourceName, secLuma.corruption.reason, t)
+        fst.secPrevObsLuma := secLuma.samples
+        return state.sceneFreezeState
+    }
+    secMad := IsObject(fst.secPrevObsLuma) ? ComputeLumaMad(fst.secPrevObsLuma, secLuma.samples) : -1.0
+    fst.secPrevObsLuma := secLuma.samples
+    if (secMad < 0)
+        return state.sceneFreezeState
+    if (secMad > 0.85) {
+        fst.secMotionStreak := (fst.HasOwnProp("secMotionStreak") ? fst.secMotionStreak : 0) + 1
+        if (secMad >= 2.5 || fst.secMotionStreak >= 2) {
+            fst.secSlidesFreezeSince := 0
+            fst.secMotionStreak := 0
+            if (state.sceneFreezeState != "ok" && state.sceneFreezeSource = secSourceName)
+                _ClearFreezeStateToOk(cfg, state, fst, true)
+        }
+        return state.sceneFreezeState
+    }
+    fst.secMotionStreak := 0
+    if (localChanged) {
+        fst.lastStimulusTick := t
+        fst.lastStimulusType := "local_capture_frozen"
+    }
+    stimActive := localChanged || (fst.lastStimulusTick > 0 && (t - fst.lastStimulusTick) <= 15000)
+    if (stimActive) {
+        if (!fst.HasOwnProp("secSlidesFreezeSince") || fst.secSlidesFreezeSince == 0)
+            fst.secSlidesFreezeSince := t
+        if ((t - fst.secSlidesFreezeSince) >= GetFreezeSlidesThresholdMs(cfg)) {
+            stimReason := localChanged ? "local_capture_frozen" : ((fst.lastStimulusType != "") ? fst.lastStimulusType : "hdmi_capture_frozen")
+            _SetSceneFreezeAlertState(cfg, state, fst, "frozen", secSourceName, stimReason, t)
+        }
+    } else {
+        fst.secSlidesFreezeSince := 0
+    }
+    return state.sceneFreezeState
 }
 
 _FinalizeFreezePollIfReady(cfg, state, fst, ctx) {
@@ -1192,16 +1284,18 @@ _FinalizeFreezePollIfReady(cfg, state, fst, ctx) {
     effMode := (mode = "Auto") ? ((tgt.kind = "slides") ? "Slides" : "Camera") : mode
     monCount := 1
     try monCount := MonitorGetCount()
-    canCorrelateDesktop := (effMode = "Slides") && (tgt.inputKind = "monitor_capture" || tgt.inputKind = "display_capture") && (monCount > 1)
+    canCorrelateDesktop := (effMode = "Slides" || (ctx.HasOwnProp("secondaryTarget") && IsObject(ctx.secondaryTarget) && (ctx.secondaryTarget.inputKind = "monitor_capture" || ctx.secondaryTarget.inputKind = "display_capture")))
+        && (tgt.inputKind = "monitor_capture" || tgt.inputKind = "display_capture" || (ctx.HasOwnProp("secondaryTarget") && IsObject(ctx.secondaryTarget) && (ctx.secondaryTarget.inputKind = "monitor_capture" || ctx.secondaryTarget.inputKind = "display_capture")))
+        && (monCount > 1)
     if (canCorrelateDesktop) {
         loc := CaptureLocalDesktopLuma(160, 90)
         if (IsObject(loc) && loc.HasOwnProp("samples")) {
             if (IsObject(fst.prevLocalLuma)) {
                 locMad := ComputeLumaMad(fst.prevLocalLuma, loc.samples)
-                if (locMad > 4.0) {
+                ; #11: Single decisive slide change (locMad >= 6.0 on cropped Monitor 2) triggers correlation immediately!
+                if (locMad >= 6.0) {
                     fst.localChangeStreak += 1
-                    if (fst.localChangeStreak >= 2)
-                        localChanged := true
+                    localChanged := true
                 } else {
                     fst.localChangeStreak := 0
                 }
@@ -1213,7 +1307,7 @@ _FinalizeFreezePollIfReady(cfg, state, fst, ctx) {
         fst.prevLocalLuma := ""
     }
 
-    EvaluateSceneFreezeSample(cfg, state, {
+    resPrimary := EvaluateSceneFreezeSample(cfg, state, {
         sourceName: tgt.name,
         sourceKind: tgt.kind,
         obsOk: obsValid,
@@ -1223,4 +1317,8 @@ _FinalizeFreezePollIfReady(cfg, state, fst, ctx) {
         obsLuma: obsLuma,
         localChanged: localChanged
     })
+    if (resPrimary = "ok" && ctx.HasOwnProp("secondaryTarget") && IsObject(ctx.secondaryTarget) && ctx.HasOwnProp("secShotOk") && ctx.secShotOk) {
+        secLuma := DecodeBase64PngToLuma(ctx.secImageData, 160, 90)
+        EvaluateSecondarySlidesFreezeSample(cfg, state, ctx.secondaryTarget.name, secLuma, localChanged)
+    }
 }

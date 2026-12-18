@@ -1506,8 +1506,9 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
             SetTimer state.heartbeatTimerFn, keepAliveMs
             if (!state.HasOwnProp("presentationPulseTimerFn") || !IsObject(state.presentationPulseTimerFn))
                 state.presentationPulseTimerFn := (*) => EmitRemotePresentationPulse(cfg, state, false)
-            if (cfg.HasOwnProp("SlideTargetMode") && cfg.SlideTargetMode = "Local") {
-                try SetTimer(state.presentationPulseTimerFn, 2000)
+            ; #11: Always run low-overhead coarse hash pulse on Bridge connections (even when SlideTargetMode=="Host") so touch/mouse Smartboard slide changes correlate cleanly
+            if (!IsRemoteReadOnlyRole(cfg, state)) {
+                try SetTimer(state.presentationPulseTimerFn, 2500)
             } else {
                 try SetTimer(state.presentationPulseTimerFn, 0)
             }
@@ -2417,14 +2418,16 @@ _CaptureRemoteScreenHash(targetW := 32, targetH := 18) {
             return ""
         obm := DllCall("SelectObject", "Ptr", hdcMem, "Ptr", hbm, "Ptr")
         DllCall("SetStretchBltMode", "Ptr", hdcMem, "Int", 3)
+        cropH := (A_ScreenHeight > 96) ? (A_ScreenHeight - 48) : A_ScreenHeight ; #11: crop taskbar clock to prevent false slide stimuli
         if (!DllCall("StretchBlt", "Ptr", hdcMem, "Int", 0, "Int", 0, "Int", targetW, "Int", targetH,
-            "Ptr", hdcScreen, "Int", 0, "Int", 0, "Int", A_ScreenWidth, "Int", A_ScreenHeight, "UInt", 0x00CC0020))
+            "Ptr", hdcScreen, "Int", 0, "Int", 0, "Int", A_ScreenWidth, "Int", cropH, "UInt", 0x00CC0020))
             return ""
         h := 2166136261
         count := targetW * targetH
         Loop count {
             px := NumGet(pBits + ((A_Index - 1) * 4), 0, "UInt")
-            luma := ((77 * ((px >> 16) & 0xFF) + 150 * ((px >> 8) & 0xFF) + 29 * (px & 0xFF)) >> 10)
+            ; Coarse 4-bit quantized luma (>> 12) resists minor cursor/compression jitter while catching slide transitions
+            luma := ((77 * ((px >> 16) & 0xFF) + 150 * ((px >> 8) & 0xFF) + 29 * (px & 0xFF)) >> 12)
             h := ((h ^ luma) * 16777619) & 0xFFFFFFFF
         }
         return Format("{:08X}", h)
@@ -2445,9 +2448,11 @@ EmitRemotePresentationPulse(cfg, state, slideAdvance := false) {
         return false
     if (!IsRemoteUsingBridgeChannel(cfg, state) || IsRemoteReadOnlyRole(cfg, state))
         return false
-    if (!slideAdvance && (!cfg.HasOwnProp("SlideTargetMode") || cfg.SlideTargetMode != "Local"))
-        return false
-    sh := (cfg.HasOwnProp("SlideTargetMode") && cfg.SlideTargetMode = "Local") ? _CaptureRemoteScreenHash() : ""
+    sh := _CaptureRemoteScreenHash()
+    if (!slideAdvance && sh != "" && state.HasOwnProp("_lastSentScreenHash") && state._lastSentScreenHash = sh)
+        return false ; Zero idle traffic when screen hash is unchanged
+    if (sh != "")
+        state._lastSentScreenHash := sh
     return TrySendWsText(state.obsWs, BuildRemotePresentationPulseJson(cfg, sh, slideAdvance, A_TickCount))
 }
 

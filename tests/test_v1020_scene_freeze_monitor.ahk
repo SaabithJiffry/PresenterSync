@@ -332,6 +332,52 @@ AssertTrue(EvaluateSceneFreezeSample(cfgCorrupt, stCorrupt, { sourceName: "HDMI 
 ; Web Remote includes FEED CORRUPTED banner/badge label
 AssertTrue(InStr(webHtml, "FEED CORRUPTED"), "NEW-#3: Web Remote UI handles sceneFreezeState corrupted banner and badge")
 
+; ---- #11 (M2.5) Scene/Camera/Smartboard Freeze Detection Accuracy Regressions ----
+AssertTrue(ClassifyFreezeSourceKind("dshow_input", "Smartboard Feed", "Lecture") = "slides", "#11: Smartboard dshow_input classifies as slides (zero static-slide false positives)")
+AssertTrue(ClassifyFreezeSourceKind("dshow_input", "Projector Mirror", "Main") = "slides", "#11: Projector dshow_input classifies as slides")
+AssertTrue(ClassifyFreezeSourceKind("dshow_input", "Whiteboard Capture", "Room A") = "slides", "#11: Whiteboard dshow_input classifies as slides")
+
+; Capture-card compression jitter (MAD ~ 0.6 <= 0.85) MUST NOT defeat real camera freeze detection
+MakeJitterLuma(baseSeed, delta) {
+    base := MakeSampleLuma(baseSeed)
+    sz := base.samples.Size
+    buf := Buffer(sz, 0)
+    Loop sz {
+        v := NumGet(base.samples.Ptr + (A_Index - 1), 0, "UChar")
+        nv := (Mod(A_Index, 2) = 0) ? Min(255, v + delta) : v
+        NumPut("UChar", nv, buf.Ptr + (A_Index - 1))
+    }
+    return { samples: buf, count: sz, mean: base.mean, variance: base.variance }
+}
+stJitter := MakeMockState()
+lBase := MakeSampleLuma(40)
+lJit := MakeJitterLuma(40, 1) ; MAD ~ 0.50-0.55 (subtle MJPEG noise on frozen capture card)
+EvaluateSceneFreezeSample(cfg, stJitter, { sourceName: "SonyCam", sourceKind: "camera", obsOk: true, obsLuma: lBase }, 1000)
+EvaluateSceneFreezeSample(cfg, stJitter, { sourceName: "SonyCam", sourceKind: "camera", obsOk: true, obsLuma: lJit }, 4000)
+EvaluateSceneFreezeSample(cfg, stJitter, { sourceName: "SonyCam", sourceKind: "camera", obsOk: true, obsLuma: lBase }, 8000)
+AssertTrue(stJitter.sceneFreezeState = "frozen" && stJitter.sceneFreezeReason = "camera_frozen", "#11: Real freeze with subtle quantization jitter (MAD<=0.85) still fires frozen")
+; Strong motion recovery auto-clears cleanly
+EvaluateSceneFreezeSample(cfg, stJitter, { sourceName: "SonyCam", sourceKind: "camera", obsOk: true, obsLuma: MakeSampleLuma(99) }, 9500)
+AssertTrue(stJitter.sceneFreezeState = "ok", "#11: Real motion recovery auto-clears frozen state")
+
+; Single remote slide-advance pulse triggers correlation immediately (no 2-pulse gate)
+stPulse1 := MakeMockState()
+EvaluateSceneFreezeSample(cfgSl, stPulse1, { sourceName: "Smartboard HDMI", sourceKind: "slides", obsOk: true, obsLuma: f1 }, 1000)
+RecordRemotePresentationPulse(stPulse1, cfgSl, "smartboard-1", "", true, 2000, 2000)
+EvaluateSceneFreezeSample(cfgSl, stPulse1, { sourceName: "Smartboard HDMI", sourceKind: "slides", obsOk: true, obsLuma: f1 }, 2000)
+EvaluateSceneFreezeSample(cfgSl, stPulse1, { sourceName: "Smartboard HDMI", sourceKind: "slides", obsOk: true, obsLuma: f1 }, 5000)
+AssertTrue(stPulse1.sceneFreezeState = "frozen", "#11: Single remote slide-advance pulse correlates frozen Smartboard HDMI feed")
+
+; Dual-slot PiP: Auto mode returns BOTH camera target AND secondaryTarget slides source; moving webcam never masks frozen Smartboard
+AssertTrue(IsObject(selAuto.secondaryTarget) && selAuto.secondaryTarget.name = "SlideScreen", "#11: SelectFreezeTargetFromSceneItems exposes secondaryTarget slides in PiP Auto mode")
+stPip := MakeMockState()
+EvaluateSecondarySlidesFreezeSample(cfg, stPip, "SlideScreen", f1, false, 1000)
+EvaluateSecondarySlidesFreezeSample(cfg, stPip, "SlideScreen", f1, true, 2000)
+EvaluateSecondarySlidesFreezeSample(cfg, stPip, "SlideScreen", f1, false, 5000)
+AssertTrue(stPip.sceneFreezeState = "frozen" && stPip.sceneFreezeSource = "SlideScreen", "#11: PiP dual-slot detects frozen Smartboard/Slides even while primary webcam is live")
+EvaluateSecondarySlidesFreezeSample(cfg, stPip, "SlideScreen", MakeSampleLuma(88), false, 6500)
+AssertTrue(stPip.sceneFreezeState = "ok", "#11: PiP dual-slot auto-clears when Smartboard/Slides resumes updating")
+
 Gdip.Shutdown()
 FileAppend("SUMMARY: PASS=" pass " FAIL=" fail "`n", "*")
 ExitApp(fail > 0 ? 1 : 0)
