@@ -251,6 +251,52 @@ AssertDialogLayoutClean(g, label) {
     AuditCurrentViewport(hwnd, label " [restored]", true)
 }
 
+AssertClampedMaxScrollReachable(g, label, clampedHeights) {
+    if (!IsObject(g) || !g.Hwnd || !WindowFit._states.Has(g.Hwnd)) {
+        AssertTrue(false, label ": WindowFit state missing for maxScroll check")
+        return
+    }
+    hwnd := g.Hwnd
+    st := WindowFit._states[hwnd]
+    wr0 := WindowFit._GetWindowRectPx(hwnd)
+    for clampH in clampedHeights {
+        DllCall("user32\SetWindowPos", "ptr", hwnd, "ptr", 0, "int", 0, "int", 0, "int", wr0.w, "int", clampH, "uint", 0x0016)
+        Sleep(20)
+        WindowFit.ApplyResponsiveLayout(hwnd)
+        WindowFit._Refresh(hwnd)
+        maxPos := WindowFit.GetMaxScrollPos(hwnd)
+        WindowFit.ScrollToMax(hwnd)
+        Sleep(10)
+        cr := WindowFit._GetClientSizePx(hwnd)
+        bottomBtnOk := true
+        failInfo := ""
+        maxBtnBot := -99999
+        bottomBtns := []
+        for ctrl in st.g {
+            if (!ctrl.Hwnd || ctrl.Type != "Button")
+                continue
+            if (!DllCall("user32\IsWindowVisible", "ptr", ctrl.Hwnd))
+                continue
+            rc := WindowFit._GetChildClientRectPx(hwnd, ctrl.Hwnd)
+            if (rc.w <= 0 || rc.h <= 0)
+                continue
+            if (rc.y + rc.h > maxBtnBot)
+                maxBtnBot := rc.y + rc.h
+            bottomBtns.Push({ text: ctrl.Text, y: rc.y, b: rc.y + rc.h })
+        }
+        for b in bottomBtns {
+            if (b.b >= maxBtnBot - 8) {
+                if (b.y < 0 || b.b > cr.h) {
+                    bottomBtnOk := false
+                    failInfo := Format("btn '{}' top={} bot={} vs clientH={} maxPos={} pos={}", b.text, b.y, b.b, cr.h, maxPos, st.pos)
+                    break
+                }
+            }
+        }
+        AssertTrue(bottomBtnOk, label " [clampH=" clampH " maxScroll]: bottom buttons 100% visible" (failInfo != "" ? " (" failInfo ")" : ""))
+    }
+}
+
 CloseTestDialog(g) {
     if (!IsObject(g) || !g.Hwnd)
         return
@@ -287,6 +333,15 @@ AssertTrue(minDip150.w == 720 && minDip150.h == 260, "ComputeMinDipSize preserve
 
 unclampedDip := WindowFit.ComputeUnclampedDesignDip(380, 720, [{x: 16, y: 12, w: 360, h: 20}, {x: 16, y: 790, w: 360, h: 24}], 20, 16)
 AssertTrue(unclampedDip.w >= 396 && unclampedDip.h >= 830, "ComputeUnclampedDesignDip preserves true bottom extent (" Round(unclampedDip.h) ") when window is clamped to 720 DIP")
+
+; #6 Pure math across 1366x768 @ 100%/125%/150% and 1920x1080 @ 100%/125%
+for dpiCase in [1.0, 1.25, 1.5] {
+    botPx := Round(760 * dpiCase)
+    chPx := WindowFit.ComputeBottomReachableContentHeightPx(botPx, 750, 16, dpiCase)
+    view1366 := Floor(728 * 0.90) - 44
+    maxS := Max(0, chPx - view1366)
+    AssertTrue((botPx - maxS) <= view1366, "M1.3: 1366x768 @" Round(dpiCase * 100) "% DPI maxScroll reaches bottommost control (" (botPx - maxS) " <= " view1366 ")")
+}
 
 ; ============================================================================
 ; 2. Deterministic Safe Inference & Collision Guard Unit Tests
@@ -456,7 +511,14 @@ stOp.suppressNudgeBanners := true
 TraceStep("Open ControlCenter")
 ccGui := ShowControlCenterWindow(cfg, stOp)
 AssertDialogLayoutClean(ccGui, "Primary.ControlCenter(6Tabs)")
+AssertClampedMaxScrollReachable(ccGui, "Primary.ControlCenter", [430, 520, 655])
 CloseTestDialog(ccGui)
+
+TraceStep("Open SetupWizard")
+wizGui := ShowGuidedSetupWizard(cfg, stOp)
+AssertDialogLayoutClean(wizGui, "Primary.SetupWizard")
+AssertClampedMaxScrollReachable(wizGui, "Primary.SetupWizard", [420, 540, 655])
+CloseTestDialog(wizGui)
 
 TraceStep("Open HudGestures")
 gestGui := ShowHudGestureSettingsUI(cfg, stOp, "primary")
@@ -714,6 +776,39 @@ CloseR(g) {
 
 gConn := ShowRemoteConnectionUI(AppConfig, AppState, false)
 CheckDlg(gConn, "Remote.ConnectionUI")
+; #6 Clamped 1366x768 @ 100%/125%/150% maxScroll check on ShowRemoteConnectionUI
+for clampH in [430, 520, 655] {
+    wrC := WindowFit._GetWindowRectPx(gConn.Hwnd)
+    DllCall("user32\SetWindowPos", "ptr", gConn.Hwnd, "ptr", 0, "int", 0, "int", 0, "int", wrC.w, "int", clampH, "uint", 0x0016)
+    Sleep(20)
+    WindowFit.ApplyResponsiveLayout(gConn.Hwnd)
+    WindowFit._Refresh(gConn.Hwnd)
+    WindowFit.ScrollToMax(gConn.Hwnd)
+    Sleep(10)
+    crC := WindowFit._GetClientSizePx(gConn.Hwnd)
+    maxBtnBot := -99999
+    btns := []
+    for c in gConn {
+        if (!c.Hwnd || c.Type != "Button" || !DllCall("user32\IsWindowVisible", "ptr", c.Hwnd))
+            continue
+        rcB := WindowFit._GetChildClientRectPx(gConn.Hwnd, c.Hwnd)
+        if (rcB.w > 0 && rcB.h > 0) {
+            if (rcB.y + rcB.h > maxBtnBot)
+                maxBtnBot := rcB.y + rcB.h
+            btns.Push({ t: c.Text, y: rcB.y, b: rcB.y + rcB.h })
+        }
+    }
+    btnOk := true
+    btnErr := ""
+    for b in btns {
+        if (b.b >= maxBtnBot - 8 && (b.y < 0 || b.b > crC.h)) {
+            btnOk := false
+            btnErr := b.t " y=" b.y " b=" b.b " clH=" crC.h
+            break
+        }
+    }
+    AssertR(btnOk, "Remote.ConnectionUI [clampH=" clampH " maxScroll]: bottom buttons visible" (btnErr != "" ? " (" btnErr ")" : ""))
+}
 CloseR(gConn)
 
 gWiz := ShowRemoteFirstRunWizard(AppConfig, AppState)

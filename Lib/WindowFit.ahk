@@ -203,6 +203,30 @@ class WindowFit {
         return Max(0, Min(pos, maxPos))
     }
 
+    ; Pure helper: guarantee scrollable contentH reaches past the true bottommost rendered child plus clean padding.
+    static ComputeBottomReachableContentHeightPx(maxChildBottomPx, designH_dip, marginY_dip, dpiScale) {
+        scale := Max(0.5, Float(dpiScale))
+        padPx := Round(Max(12.0, Float(marginY_dip)) * scale)
+        designPx := Round(Float(designH_dip) * scale)
+        return Max(designPx, Ceil(Float(maxChildBottomPx)) + padPx)
+    }
+
+    static GetMaxScrollPos(hwnd) {
+        if (!WindowFit._states.Has(hwnd))
+            return 0
+        st := WindowFit._states[hwnd]
+        viewH := WindowFit._ViewH(hwnd)
+        return Max(0, st.contentH - viewH)
+    }
+
+    static ScrollToMax(hwnd) {
+        if (!WindowFit._states.Has(hwnd))
+            return 0
+        maxPos := WindowFit.GetMaxScrollPos(hwnd)
+        WindowFit._ScrollTo(hwnd, maxPos)
+        return WindowFit._states[hwnd].pos
+    }
+
     ; Pure helper: DIP +MinSize floor from design DIP size, work area px, and DPI scale.
     static ComputeMinDipSize(designW, designH, workW_px, dpiScale, fraction := 0.90) {
         scale := Max(0.5, Float(dpiScale))
@@ -362,6 +386,15 @@ class WindowFit {
             DllCall("user32\SetWindowPos", "ptr", hwnd, "ptr", 0, "int", pos.x, "int", pos.y, "int", nw, "int", nh, "uint", 0x0014)
         }
 
+        ; Mixed-DPI monitor move guard: if moving into target work area changed monitor DPI, refresh contentH & items
+        postDpi := WindowFit._GetDpiScale(hwnd)
+        if (Abs(postDpi - dpiScale) > 0.01) {
+            dpiScale := postDpi
+            if (!IsObject(stPrev))
+                respItems := WindowFit._BuildResponsiveItems(g, designW, designH, dpiScale)
+            contentH := WindowFit._ComputeContentHeightPx(g, respItems, designH, dpiScale)
+        }
+
         WindowFit._states[hwnd] := {
             contentH: contentH,
             pos: 0,
@@ -382,6 +415,12 @@ class WindowFit {
             WindowFit.ApplyResponsiveLayout(hwnd)
         WindowFit._Refresh(hwnd)
         try g.Show()
+        ; Post-Show verification: ensure live client rect & true child extents match SCROLLINFO
+        if (WindowFit._states.Has(hwnd)) {
+            if (wantResp && respItems.Length > 0)
+                WindowFit.ApplyResponsiveLayout(hwnd)
+            WindowFit._Refresh(hwnd)
+        }
     }
 
     static _OnCloseCleanup(g, *) {
@@ -415,7 +454,7 @@ class WindowFit {
             }
         }
         margin := (IsObject(g) && g.MarginY > 0) ? g.MarginY : 8
-        return Round((Max(maxDip, designH - margin) + margin) * dpiScale)
+        return WindowFit.ComputeBottomReachableContentHeightPx(maxDip * dpiScale, designH, margin, dpiScale)
     }
 
     static _BuildResponsiveItems(g, designW, designH, dpiScale := 1.0) {
@@ -676,7 +715,7 @@ class WindowFit {
         }
 
         margin := (IsObject(st.g) && st.g.MarginY > 0) ? st.g.MarginY : 8
-        newContentH := Round((Max(maxBottomDip, st.designH - margin) + margin) * dpiScale)
+        newContentH := WindowFit.ComputeBottomReachableContentHeightPx(maxBottomDip * dpiScale, st.designH, margin, dpiScale)
         newPos := (newContentH > curH_px + 1) ? WindowFit.ClampScrollPos(st.pos, newContentH, curH_px) : 0
         st.pos := newPos
         st.contentH := newContentH
@@ -704,6 +743,22 @@ class WindowFit {
         if (hdwp)
             DllCall("user32\EndDeferWindowPos", "ptr", hdwp)
 
+        ; Re-verify actual post-layout child bottom extents (accounts for OS min ComboBox/Button heights & text wrap at 125%-150% DPI)
+        realMaxBotPx := maxBottomDip * dpiScale
+        for item in st.items {
+            try {
+                rcActual := WindowFit._GetChildClientRectPx(hwnd, item.ctrl.Hwnd)
+                if (rcActual.w > 0 && rcActual.h > 0) {
+                    virtBot := rcActual.y + newPos + rcActual.h
+                    if (virtBot > realMaxBotPx)
+                        realMaxBotPx := virtBot
+                }
+            }
+        }
+        verifiedContentH := WindowFit.ComputeBottomReachableContentHeightPx(realMaxBotPx, st.designH, margin, dpiScale)
+        if (verifiedContentH > st.contentH)
+            st.contentH := verifiedContentH
+
         for tc in tabsToResize {
             if (IsSet(Theme) && Theme.HasMethod("RecalcTabHeaderSizes"))
                 try Theme.RecalcTabHeaderSizes(tc)
@@ -718,6 +773,17 @@ class WindowFit {
         WindowFit._hooked := true
         OnMessage(0x0115, WindowFit._OnVScroll.Bind(WindowFit))   ; WM_VSCROLL
         OnMessage(0x020A, WindowFit._OnMouseWheel.Bind(WindowFit)) ; WM_MOUSEWHEEL
+        OnMessage(0x02E0, WindowFit._OnDpiChanged.Bind(WindowFit)) ; WM_DPICHANGED
+    }
+
+    static _OnDpiChanged(wParam, lParam, msg, hwnd) {
+        if (!WindowFit._states.Has(hwnd))
+            return
+        SetTimer((*) => (
+            WindowFit._states.Has(hwnd) && WinExist("ahk_id " hwnd)
+                ? (WindowFit.ApplyResponsiveLayout(hwnd), WindowFit._Refresh(hwnd))
+                : 0
+        ), -15)
     }
 
     static _OnSize(g, minMax, w, h) {
