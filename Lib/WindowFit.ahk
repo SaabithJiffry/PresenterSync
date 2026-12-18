@@ -927,6 +927,13 @@ class WindowFit {
         }
     }
 
+    static ScrollControlIntoView(g, ctrl) {
+        if (!IsObject(g) || !IsObject(ctrl))
+            return false
+        WindowFit._OnCtrlFocus(g, ctrl)
+        return true
+    }
+
     static _OnCtrlFocus(g, ctrl, *) {
         try {
             hwnd := g.Hwnd

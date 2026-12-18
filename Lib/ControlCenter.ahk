@@ -2352,6 +2352,99 @@ _AddCCCaptureBtn(guiObj, x, y, w, h, btnText, edCtrl, capTitle, allowMods := tru
     return btn
 }
 
+GetControlCenterSearchIndex() {
+    return [
+        ; Tab 1: Audio & Conf
+        { tab: 1, key: "ddlRouting", label: "Audio Routing Profile", keywords: "audio routing vb-cable direct dual sync" },
+        { tab: 1, key: "ddlConfApp", label: "Conferencing App (Zoom/Teams/Meet)", keywords: "zoom teams meet conferencing app" },
+        { tab: 1, key: "cbTargetMic", label: "Target OBS Audio Source / Mic", keywords: "mic microphone audio source obs input" },
+        { tab: 1, key: "edZoomMute", label: "Zoom / Teams / Meet Mute Keys", keywords: "zoom teams meet mute hotkey keystroke" },
+        { tab: 1, key: "edZoomRec", label: "Conferencing Rec / Pause Keys", keywords: "zoom recording pause hotkey" },
+        { tab: 1, key: "chkVoiceMeter", label: "Live CoreAudio Voice Activity Bar", keywords: "voice meter activity bar live pill" },
+        { tab: 1, key: "chkAudioCue", label: "Acoustic Mute Chime", keywords: "audio cue chime beep sound mute" },
+        { tab: 1, key: "chkMuteToast", label: "Cursor Mute Tooltip Toast", keywords: "mute toast tooltip cursor" },
+        { tab: 1, key: "chkAutoMuteLock", label: "Auto-Mute on Windows Lock", keywords: "auto mute lock screen" },
+        { tab: 1, key: "chkCoreAudioFallback", label: "CoreAudio OS Endpoint Fallback", keywords: "coreaudio wasapi fallback os mute" },
+        { tab: 1, key: "chkOsMuteDrift", label: "Hardware / OS Mic Mute Drift", keywords: "os mic mute drift hardware privacy" },
+        { tab: 1, key: "chkForgottenRec", label: "Nudge if Presenting LIVE Not Recording", keywords: "forgotten recording nudge slideshow" },
+        { tab: 1, key: "chkDeadMic", label: "Dead-Air / Silent Mic Alert", keywords: "dead air mic silent no signal dbfs" },
+        { tab: 1, key: "chkAudioClipping", label: "Audio Clipping Alert (0 dBFS)", keywords: "clipping peaking distortion 0 dbfs gain" },
+        { tab: 1, key: "edSecondaryAudioSources", label: "Secondary OBS Mics", keywords: "secondary multi mic audio sources" },
+        { tab: 1, key: "edUiaMuteKeywords", label: "UIA Mute / Unmute Keywords", keywords: "uia keywords localization zoom" },
+        ; Tab 2: OBS & Stream
+        { tab: 2, key: "chkEnableWS", label: "Enable OBS WebSocket Sync", keywords: "obs websocket port 4455 sync" },
+        { tab: 2, key: "chkEnableZoom", label: "Enable Conferencing UIA Monitor", keywords: "zoom uia monitoring conferencing" },
+        { tab: 2, key: "edObsPass", label: "OBS WebSocket Password", keywords: "obs password auth websocket" },
+        { tab: 2, key: "edStandbyScene", label: "Standby / BRB Scene", keywords: "standby brb break scene" },
+        { tab: 2, key: "chkStreamHud", label: "Stream & Bitrate HUD (Row 5)", keywords: "stream bitrate live health hud row 5" },
+        { tab: 2, key: "chkShowRecTimer", label: "Recording Elapsed Timer", keywords: "recording elapsed timer duration" },
+        { tab: 2, key: "chkAutoRecDrop", label: "Auto-Record on Stream Drop", keywords: "backup recording stream drop" },
+        { tab: 2, key: "chkLowDisk", label: "Low Disk Space Warning", keywords: "low disk storage space warning" },
+        { tab: 2, key: "chkConfirmStopRec", label: "2nd-Tap Confirm Stop Recording", keywords: "confirm stop recording guard" },
+        { tab: 2, key: "chkRecPausedRem", label: "Remind if Recording Still Paused", keywords: "recording paused reminder speaking guard" },
+        { tab: 2, key: "chkNotRecRem", label: "Remind if Not Recording (Opt-in)", keywords: "forgot to record not recording reminder" },
+        { tab: 2, key: "ddlFreezeMode", label: "Scene Freeze / Signal Monitor", keywords: "freeze monitor camera slides corrupted signal" },
+        { tab: 2, key: "edFreezeStaticSources", label: "Freeze Static-OK Allowlist Sources", keywords: "freeze static allowed sources allowlist" },
+        ; Tab 3: Pointer & Clicker
+        { tab: 3, key: "ddlPointerMode", label: "Pointer / Clicker Mode", keywords: "pointer clicker ppt powerpoint slides" },
+        { tab: 3, key: "edHwMute", label: "Clicker Mute Button Hotkey", keywords: "clicker mute button keystroke" },
+        { tab: 3, key: "chkPushToMute", label: "Cough / Push-to-Mute (Hold)", keywords: "cough push to mute hold" },
+        { tab: 3, key: "chkPushToTalk", label: "Push-to-Talk Mode", keywords: "push to talk ptt" },
+        ; Tab 4: HUD & Theme
+        { tab: 4, key: "ddlScale", label: "HUD Size / Scale", keywords: "hud scale size dpi" },
+        { tab: 4, key: "ddlOpacity", label: "HUD Opacity / Transparency", keywords: "opacity transparency frosted ghost" },
+        { tab: 4, key: "ddlPalette", label: "HUD Color Palette", keywords: "color palette custom hex live muted" },
+        { tab: 4, key: "ddlTheme", label: "App Theme (Dark / Light / System)", keywords: "theme dark light mode" },
+        { tab: 4, key: "chkShowInd", label: "Show Core Mute Indicator", keywords: "show indicator mic pill hud" },
+        { tab: 4, key: "chkShowExtra", label: "Show Extra HUDs", keywords: "extra huds layers" },
+        { tab: 4, key: "chkShowZoomChat", label: "Zoom Chat HUD (Row 2)", keywords: "zoom chat hud row 2 layer 2" },
+        { tab: 4, key: "chkShowZoomRec", label: "Zoom Recording HUD (Row 2)", keywords: "zoom rec recording hud row 2 layer 2" },
+        { tab: 4, key: "chkShowRow2", label: "OBS Rec & VCam HUD (Row 3)", keywords: "obs rec vcam virtual camera hud row 3" },
+        { tab: 4, key: "chkShowRow3", label: "Studio & Scene HUD (Row 4)", keywords: "studio scene hud row 4" },
+        { tab: 4, key: "chkShowFreeze", label: "Freeze Filter HUD (Row 4)", keywords: "freeze filter hud row 4 frz" },
+        { tab: 4, key: "chkSecondaryMic", label: "Secondary Independent Mic Pill", keywords: "secondary mic pill monitor 2" },
+        { tab: 4, key: "chkExcludeCapture", label: "Exclude HUDs & Windows from Capture", keywords: "capture exclusion privacy obs zoom screen" },
+        { tab: 4, key: "btnHudGestures", label: "Configure HUD Gestures & Reset Delay", keywords: "gesture tap hold long press double tap reset delay" },
+        ; Tab 5: Remote
+        { tab: 5, key: "ddlRemoteNet", label: "Remote Network Mode (LAN / Internet)", keywords: "remote network lan internet relay" },
+        { tab: 5, key: "edPairCode", label: "Internet Pairing Code", keywords: "pairing code qr wan relay" },
+        { tab: 5, key: "edRelayBaseUrl", label: "WAN Relay Server URL", keywords: "relay url ntfy wan" },
+        { tab: 5, key: "edQuickNudgePresets", label: "Quick-Nudge Stage Presets", keywords: "nudge presets intercom stage timer" },
+        { tab: 5, key: "chkEnableRemoteConn", label: "Allow Remote Connections", keywords: "remote connections hostbridge qr" },
+        ; Tab 6: Profiles & Sys
+        { tab: 6, key: "ddlProfile", label: "Named Configuration Profiles", keywords: "profile load save manage" },
+        { tab: 6, key: "edHkResetScene", label: "Global Hotkeys & Reset OBS Source", keywords: "hotkey shortcut global reset source" },
+        { tab: 6, key: "chkStartup", label: "Start with Windows", keywords: "startup autostart boot windows" },
+        { tab: 6, key: "ddlUpdChannel", label: "Update Channel (Stable / Nightly)", keywords: "updater update channel stable nightly github" },
+        { tab: 6, key: "btnPreFlightCC", label: "Pre-Flight Readiness Check", keywords: "preflight rehearsal readiness check go live" },
+        { tab: 6, key: "btnKioskPinCC", label: "Kiosk PIN Lock", keywords: "kiosk pin lock security" },
+        { tab: 6, key: "btnExportBundleCC", label: "Export / Import Preferences (JSON)", keywords: "export import backup laptop settings json bundle" },
+        { tab: 6, key: "ddlTestAlert", label: "Test Alerts & Preview HUD Sandbox", keywords: "test alerts preview sandbox virtual desktop banner" }
+    ]
+}
+
+FilterControlCenterSearchIndex(query) {
+    q := StrLower(Trim(String(query)))
+    idx := GetControlCenterSearchIndex()
+    if (q = "")
+        return []
+    tokens := StrSplit(RegExReplace(q, "\s+", " "), " ")
+    matches := []
+    for _, entry in idx {
+        hay := StrLower(entry.label " " entry.keywords)
+        allHit := true
+        for _, tok in tokens {
+            if (tok != "" && !InStr(hay, tok)) {
+                allHit := false
+                break
+            }
+        }
+        if (allHit)
+            matches.Push(entry)
+    }
+    return matches
+}
+
 ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     tIdx := IsInteger(initialTab) ? Max(1, Min(6, Integer(initialTab))) : 1
     existing := Theme.FocusExistingWindow("PresenterSync - Control Center")
@@ -2379,8 +2472,22 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     Theme.NamedWindows["PresenterSync - Control Center"] := ccGui
 
     tabNames := ["Audio & Conf", "OBS & Stream", "Pointer", "HUD & Theme", "Remote", "Profiles & Sys"]
+    ; #7 Quick Search / Filter bar above Tab2 (Tab2 stays at HWND_BOTTOM for zero-flash switching)
+    ccGui.SetFont("s9 w400 norm", Theme.UiFont)
+    edCcSearch := ccGui.Add("Edit", "x14 y10 w250 h24", "")
+    try SendMessage(0x1501, 1, StrPtr("Search settings (freeze, clipping, timer...)"), edCcSearch.Hwnd) ; EM_SETCUEBANNER
+    btnCcSearchClear := ccGui.Add("Button", "x268 y10 w24 h24", Chr(0x2715))
+    ddlCcSearchMatch := ccGui.Add("DropDownList", "x298 y10 w324 Choose1", ["Type to search settings..."])
+    btnCcSearchJump := ccGui.Add("Button", "x628 y9 w78 h26", "Jump")
+    Theme.RegisterControl(ccGui, edCcSearch, "Edit")
+    Theme.RegisterControl(ccGui, btnCcSearchClear, "Button")
+    Theme.RegisterControl(ccGui, ddlCcSearchMatch, "DropDownList")
+    Theme.RegisterControl(ccGui, btnCcSearchJump, "Button")
+    ccSearchMatches := []
+    ccSearchHeaderHwnds := Map(edCcSearch.Hwnd, true, btnCcSearchClear.Hwnd, true, ddlCcSearchMatch.Hwnd, true, btnCcSearchJump.Hwnd, true)
+
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
-    tabs := ccGui.Add("Tab2", "x14 y12 w692 h500 +0x0400", tabNames)
+    tabs := ccGui.Add("Tab2", "x14 y42 w692 h500 +0x0400", tabNames)
     tabs._tabNames := tabNames
     ccGui._tabs := tabs
     Theme.RegisterControl(ccGui, tabs, "Tab")
@@ -3001,18 +3108,99 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
 
     tabs.UseTab()
 
+    ; Shift all tab-page controls down +30 DIP to align identically inside shifted Tab2 (y42 h500)
+    ccSearchYShift := 30
+    for ctrl in ccGui {
+        if (ccSearchHeaderHwnds.Has(ctrl.Hwnd) || ctrl.Hwnd == tabs.Hwnd)
+            continue
+        try {
+            ctrl.GetPos(&cx, &cy)
+            ctrl.Move(, cy + ccSearchYShift)
+        }
+    }
+
     ; ==========================================================================
     ; BOTTOM BAR: STATUS + APPLY & SAVE + CLOSE
     ; ==========================================================================
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    lblStatus := ccGui.Add("Text", "x20 y528 w380 h24", "Active Profile: " cfg.ActiveProfile "  |  PresenterSync v" UIConstants.APP_VERSION)
+    lblStatus := ccGui.Add("Text", "x20 y558 w380 h24", "Active Profile: " cfg.ActiveProfile "  |  PresenterSync v" UIConstants.APP_VERSION)
     Theme.RegisterControl(ccGui, lblStatus, "Text", "muted")
 
     ccGui.SetFont("s10 w600 norm", Theme.UiFont)
-    btnApply := ccGui.Add("Button", "x416 y522 w140 h34 Default", "Apply && Save")
-    btnClose := ccGui.Add("Button", "x566 y522 w140 h34", "Close")
+    btnApply := ccGui.Add("Button", "x416 y552 w140 h34 Default", "Apply && Save")
+    btnClose := ccGui.Add("Button", "x566 y552 w140 h34", "Close")
     Theme.RegisterControl(ccGui, btnApply, "Button", "accent")
     Theme.RegisterControl(ccGui, btnClose, "Button")
+
+    ; #7 Quick Search control map & zero-flash jump handler
+    ccSearchCtrlMap := Map(
+        "ddlRouting", ddlRouting, "ddlConfApp", ddlConfApp, "cbTargetMic", cbTargetMic,
+        "edZoomMute", edZoomMute, "edZoomRec", edZoomRec, "chkVoiceMeter", chkVoiceMeter,
+        "chkAudioCue", chkAudioCue, "chkMuteToast", chkMuteToast, "chkAutoMuteLock", chkAutoMuteLock,
+        "chkCoreAudioFallback", chkCoreAudioFallback, "chkOsMuteDrift", chkOsMuteDrift,
+        "chkForgottenRec", chkForgottenRec, "chkDeadMic", chkDeadMic, "chkAudioClipping", chkAudioClipping,
+        "edSecondaryAudioSources", edSecondaryAudioSources, "edUiaMuteKeywords", edUiaMuteKeywords,
+        "chkEnableWS", chkEnableWS, "chkEnableZoom", chkEnableZoom, "edObsPass", edObsPass,
+        "edStandbyScene", edStandbyScene, "chkStreamHud", chkStreamHud, "chkShowRecTimer", chkRecTimer,
+        "chkAutoRecDrop", chkAutoRecDrop, "chkLowDisk", chkLowDisk, "chkConfirmStopRec", chkConfirmStopRec,
+        "chkRecPausedRem", chkRecPausedRem, "chkNotRecRem", chkNotRecRem, "ddlFreezeMode", ddlFreezeMode,
+        "edFreezeStaticSources", edFreezeStaticSources, "ddlPointerMode", ddlPointerMode,
+        "edHwMute", edHwMute, "chkPushToMute", chkPushToMute, "chkPushToTalk", chkPushToTalk,
+        "ddlScale", ddlScale, "ddlOpacity", ddlOpacity, "ddlPalette", ddlPalette, "ddlTheme", ddlTheme,
+        "chkShowInd", chkShowInd, "chkShowExtra", chkShowExtra, "chkShowZoomChat", chkShowZoomChat,
+        "chkShowZoomRec", chkShowZoomRec, "chkShowRow2", chkShowRow2, "chkShowRow3", chkShowRow3,
+        "chkShowFreeze", chkShowFreeze, "chkSecondaryMic", chkSecondaryMic, "chkExcludeCapture", chkExcludeCapture,
+        "btnHudGestures", btnHudGestures, "ddlRemoteNet", ddlRemoteNet, "edPairCode", edPairCode,
+        "edRelayBaseUrl", edRelayBaseUrl, "edQuickNudgePresets", edQuickNudgePresets,
+        "chkEnableRemoteConn", chkEnableRemoteConn, "ddlProfile", ddlProfile,
+        "edHkResetScene", edHkResetScene, "chkStartup", chkStartup, "ddlUpdChannel", ddlUpdChannel,
+        "btnPreFlightCC", btnPreFlightCC, "btnKioskPinCC", btnKioskPinCC,
+        "btnExportBundleCC", btnExportBundleCC, "ddlTestAlert", ddlTestAlert
+    )
+    JumpToSearchMatch(matchIdx := 0) {
+        idx := (matchIdx > 0) ? matchIdx : ddlCcSearchMatch.Value
+        if (idx < 1 || idx > ccSearchMatches.Length)
+            return false
+        entry := ccSearchMatches[idx]
+        tabs.Choose(entry.tab)
+        ; Re-assert Tab2 at HWND_BOTTOM so zero-flash ParentDialogSubclassProc parity holds
+        try DllCall("user32\SetWindowPos", "Ptr", tabs.Hwnd, "Ptr", 1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0013)
+        if (ccSearchCtrlMap.Has(entry.key)) {
+            targetCtrl := ccSearchCtrlMap[entry.key]
+            try targetCtrl.Focus()
+            if (IsSet(WindowFit) && WindowFit.HasMethod("ScrollControlIntoView"))
+                try WindowFit.ScrollControlIntoView(ccGui, targetCtrl)
+        }
+        lblStatus.Value := "Jumped to " entry.label " (" tabNames[entry.tab] ")"
+        return true
+    }
+    UpdateCcSearchMatches(*) {
+        q := Trim(edCcSearch.Value)
+        ccSearchMatches := FilterControlCenterSearchIndex(q)
+        ddlCcSearchMatch.Delete()
+        if (q = "") {
+            ddlCcSearchMatch.Add(["Type to search settings..."])
+            ddlCcSearchMatch.Choose(1)
+            return
+        }
+        if (ccSearchMatches.Length == 0) {
+            ddlCcSearchMatch.Add(["No matching settings"])
+            ddlCcSearchMatch.Choose(1)
+            return
+        }
+        disp := []
+        for _, m in ccSearchMatches
+            disp.Push(m.label "  (" tabNames[m.tab] ")")
+        ddlCcSearchMatch.Add(disp)
+        ddlCcSearchMatch.Choose(1)
+    }
+    edCcSearch.OnEvent("Change", UpdateCcSearchMatches)
+    ddlCcSearchMatch.OnEvent("Change", (*) => JumpToSearchMatch())
+    btnCcSearchJump.OnEvent("Click", (*) => JumpToSearchMatch())
+    btnCcSearchClear.OnEvent("Click", (*) => (edCcSearch.Value := "", UpdateCcSearchMatches(), edCcSearch.Focus()))
+    ccGui._searchEdit := edCcSearch
+    ccGui._searchJumpFn := JumpToSearchMatch
+    ccGui._searchUpdateFn := UpdateCcSearchMatches
 
     SyncControlsFromConfig() {
         ddlRouting.Choose(cfg.AudioRoutingMode >= 1 && cfg.AudioRoutingMode <= 3 ? cfg.AudioRoutingMode : 1)
@@ -3288,11 +3476,15 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         ccGui.Destroy()
     }
 
-    btnApply.OnEvent("Click", OnApplyClick)
+    btnApply.OnEvent("Click", (*) => (
+        (ccGui.FocusedCtrl == edCcSearch && ccSearchMatches.Length > 0) ? JumpToSearchMatch(1) : OnApplyClick()
+    ))
     btnClose.OnEvent("Click", CloseControlCenter)
     ccGui.OnEvent("Close", CloseControlCenter)
     ccGui.OnEvent("Escape", CloseControlCenter)
 
+    WindowFit.RegisterAnchor(ccGui, ddlCcSearchMatch, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, btnCcSearchJump, {R: 1})
     WindowFit.RegisterAnchor(ccGui, tabs, {W: 1, H: 1})
     ; Tab 1 explicit anchors
     WindowFit.RegisterAnchor(ccGui, ddlRouting, {W: 1})
@@ -3336,7 +3528,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     WindowFit.RegisterAnchor(ccGui, lblStatus, {W: 1, B: 1})
     WindowFit.RegisterAnchor(ccGui, btnApply, {R: 1, B: 1})
     WindowFit.RegisterAnchor(ccGui, btnClose, {R: 1, B: 1})
-    WindowFit.Show(ccGui, "w720 h570")
+    WindowFit.Show(ccGui, "w720 h600")
     return ccGui
 }
 
