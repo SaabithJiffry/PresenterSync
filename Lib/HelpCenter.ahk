@@ -1430,12 +1430,23 @@ ApplyDiagramBitmap(picCtrl, hBmp) {
 PopulateHelpListBox(lbCtrl, entries, showCategoryTag := true) {
     if (!IsObject(lbCtrl))
         return
-    lbCtrl.Delete()
-    items := []
-    for entry in entries
-        items.Push(showCategoryTag ? ("[" entry.cat "] " entry.title) : entry.title)
-    if (items.Length > 0) {
-        lbCtrl.Add(items)
-        lbCtrl.Choose(1)
+    hwnd := lbCtrl.Hwnd
+    ; Batch child-only ListBox updates (safe on child HWND; never called on top-level window)
+    if (hwnd)
+        try SendMessage(0x000B, 0, 0, hwnd) ; WM_SETREDRAW(FALSE)
+    try {
+        lbCtrl.Delete()
+        items := []
+        for entry in entries
+            items.Push(showCategoryTag ? ("[" entry.cat "] " entry.title) : entry.title)
+        if (items.Length > 0) {
+            lbCtrl.Add(items)
+            lbCtrl.Choose(1)
+        }
+    } finally {
+        if (hwnd) {
+            try SendMessage(0x000B, 1, 0, hwnd) ; WM_SETREDRAW(TRUE)
+            try DllCall("InvalidateRect", "Ptr", hwnd, "Ptr", 0, "Int", 0)
+        }
     }
 }

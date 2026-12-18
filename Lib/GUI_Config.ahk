@@ -818,7 +818,12 @@ class Theme {
         shouldExclude := (excludeFromCapture != "") ? !!excludeFromCapture : true
         if (IsSet(ProtectWindowFromCapture))
             try ProtectWindowFromCapture(guiObj.Hwnd, shouldExclude)
-        try guiObj.Opt("+0x02000000") ; WS_CLIPCHILDREN prevents parent redraw from erasing themed children
+        try {
+            guiObj.Opt("+0x02000000") ; WS_CLIPCHILDREN prevents parent redraw from erasing themed children
+            exSt := DllCall("user32\GetWindowLongPtr", "Ptr", guiObj.Hwnd, "Int", -20, "Ptr")
+            if !(exSt & 0x00080000) ; Skip WS_EX_LAYERED GDI+ pills; composite all standard dialogs atomically
+                guiObj.Opt("+E0x02000000") ; WS_EX_COMPOSITED eliminates tab-switch, diagram, and resize flashing
+        }
         try DllCall("uxtheme\SetWindowTheme", "Ptr", guiObj.Hwnd, "Str", isDark ? "DarkMode_Explorer" : "Explorer", "Ptr", 0)
         guiObj.BackColor := isDark ? UIConstants.DARK_BG : UIConstants.LIGHT_BG
         guiObj.SetFont("s10 w400 " (isDark ? "c" UIConstants.DARK_TEXT : "c" UIConstants.LIGHT_TEXT), this.UiFont)
@@ -877,6 +882,7 @@ class Theme {
             ctrl.Opt(isDark ? ("+Background" UIConstants.DARK_INPUT_BG " c" UIConstants.DARK_TEXT) : ("+Background" UIConstants.LIGHT_SURFACE " c" UIConstants.LIGHT_TEXT))
             DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", isDark ? "DarkMode_Explorer" : "Explorer", "Ptr", 0)
             if (ctrlType = "ListView") {
+                try SendMessage(0x1036, 0x00010000, 0x00010000, ctrl.Hwnd) ; LVS_EX_DOUBLEBUFFER
                 try {
                     hHdr := SendMessage(0x101F, 0, 0, ctrl.Hwnd) ; LVM_GETHEADER
                     if (hHdr) {
@@ -887,9 +893,10 @@ class Theme {
                 }
             }
         } else if (ctrlType = "GroupBox") {
+            try ctrl.Opt("+0x04000000") ; WS_CLIPSIBLINGS for clean WS_EX_COMPOSITED layering
             DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", "", "Str", "")
             this._AttachSubclass(ctrl.Hwnd, "gbSubclassPtr", 5, 0)
-            DllCall("InvalidateRect", "Ptr", ctrl.Hwnd, "Ptr", 0, "Int", 1)
+            DllCall("InvalidateRect", "Ptr", ctrl.Hwnd, "Ptr", 0, "Int", 0)
         } else if (ctrlType = "Progress") {
             DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", "", "Str", "")
             try SendMessage(0x2001, 0, isDark ? UIConstants.DARK_INPUT_BG_BGR : UIConstants.LIGHT_BORDER_BGR, ctrl.Hwnd) ; PBM_SETBKCOLOR
@@ -1489,36 +1496,21 @@ TabFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
 
     parentHwnd := DllCall("GetParent", "Ptr", hwnd, "Ptr")
     prevSel := -1
-    shouldCoalesce := false
-    if (uMsg == 0x0201) { ; WM_LBUTTONDOWN: coalesce only if clicking a different tab header
+    if (uMsg == 0x0201 || uMsg == 0x130C || uMsg == 0x1330 || (uMsg == 0x0100 && (wParam == 0x25 || wParam == 0x27))) {
         prevSel := SendMessage(0x130B, 0, 0, hwnd) ; TCM_GETCURSEL
-        hti := Buffer(12, 0)
-        mx := (lParam & 0xFFFF) - ((lParam & 0x8000) << 1)
-        my := ((lParam >> 16) & 0xFFFF) - (((lParam >> 16) & 0x8000) << 1)
-        NumPut("Int", mx, "Int", my, hti, 0)
-        hitIdx := SendMessage(0x130D, 0, hti.Ptr, hwnd) ; TCM_HITTEST
-        shouldCoalesce := (parentHwnd && hitIdx >= 0 && hitIdx != prevSel)
-    } else if (uMsg == 0x130C || uMsg == 0x1330 || (uMsg == 0x0100 && (wParam == 0x25 || wParam == 0x27))) {
-        prevSel := SendMessage(0x130B, 0, 0, hwnd)
-        shouldCoalesce := (parentHwnd != 0)
     }
 
-    if (shouldCoalesce)
-        SendMessage(0x000B, 0, 0, parentHwnd) ; WM_SETREDRAW(FALSE)
-    try {
-        res := DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
-    } finally {
-        if (shouldCoalesce)
-            SendMessage(0x000B, 1, 0, parentHwnd) ; WM_SETREDRAW(TRUE)
-    }
+    ; NEVER send WM_SETREDRAW(FALSE) to top-level parentHwnd: under DWM it clears WS_VISIBLE and blinks the entire window off-screen.
+    ; WS_EX_COMPOSITED + WS_CLIPCHILDREN on the dialog + HWND_BOTTOM/WS_CLIPSIBLINGS on Tab2 composites the tab switch atomically.
+    res := DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
 
     if (prevSel >= 0) {
         newSel := SendMessage(0x130B, 0, 0, hwnd)
         if (newSel != prevSel) {
             DllCall("SetWindowPos", "Ptr", hwnd, "Ptr", 1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0013) ; keep Tab at HWND_BOTTOM
             targetHwnd := parentHwnd ? parentHwnd : hwnd
-            ; Single non-erasing redraw (RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW, no RDW_ERASE flash)
-            DllCall("RedrawWindow", "Ptr", targetHwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0181)
+            ; Single coalesced non-erasing redraw (RDW_INVALIDATE | RDW_ALLCHILDREN, no RDW_ERASE flash)
+            DllCall("RedrawWindow", "Ptr", targetHwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0081)
         }
     }
     return res
@@ -1602,9 +1594,9 @@ GroupBoxFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
             strokeArgb := parentDark ? 0xFF3D3D3D : 0xFFD4D4D4
             txtBgr := parentDark ? UIConstants.DARK_TEXT_MUTED_BGR : UIConstants.LIGHT_TEXT_MUTED_BGR
 
+            ; Do NOT fill the entire interior rect: under WS_EX_COMPOSITED, filling rc would overpaint sibling controls inside the GroupBox.
+            ; The parent dialog / Tab2 card behind it already painted bgBgr; only draw the 1px rounded frame + header label strip.
             hBrBg := DllCall("CreateSolidBrush", "UInt", bgBgr, "Ptr")
-            if (hBrBg)
-                DllCall("FillRect", "Ptr", hdc, "Ptr", rc, "Ptr", hBrBg)
 
             txt := IsObject(ctrl) ? StrReplace(ctrl.Text, "&&", "&") : ""
             hFont := Theme.GetFont(hwnd, 600)

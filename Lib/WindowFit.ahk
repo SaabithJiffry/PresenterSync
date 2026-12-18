@@ -294,7 +294,12 @@ class WindowFit {
 
         if (wantResp && !WindowFit._autoEnabled.Has(hwnd))
             WindowFit._autoEnabled[hwnd] := opts
-        try g.Opt("+Resize +0x02000000") ; +Resize + WS_CLIPCHILDREN
+        try {
+            g.Opt("+Resize +0x02000000") ; +Resize + WS_CLIPCHILDREN
+            exSt := DllCall("user32\GetWindowLongPtr", "Ptr", hwnd, "Int", -20, "Ptr")
+            if !(exSt & 0x00080000)
+                g.Opt("+E0x02000000") ; WS_EX_COMPOSITED for flicker-free scroll/resize/tab painting
+        }
         if (wantCaptureSafe) {
             try DllCall("user32\SetWindowDisplayAffinity", "ptr", hwnd, "uint", 0x11)
         }
@@ -763,7 +768,7 @@ class WindowFit {
             if (IsSet(Theme) && Theme.HasMethod("RecalcTabHeaderSizes"))
                 try Theme.RecalcTabHeaderSizes(tc)
         }
-        DllCall("user32\RedrawWindow", "ptr", hwnd, "ptr", 0, "ptr", 0, "uint", 0x0185)
+        DllCall("user32\RedrawWindow", "ptr", hwnd, "ptr", 0, "ptr", 0, "uint", 0x0085)
         return true
     }
 
