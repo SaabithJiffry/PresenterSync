@@ -8,9 +8,15 @@
 
 ---
 
-## Core Capabilities (v10.4.0)
+## Core Capabilities (v10.4.1)
 
-### 0. What's New in v10.4.0
+### 0. What's New in v10.4.1
+* **Flush `168px` Text Mode Layer 4 & `80px` 2-Row Icon-Only Split + Vector Snowflake Icon:** Snaps Text Mode Layer 4 pills flush inside exact `168px` (`[STD 32] + 4 + [FRZ 44] + 4 + [Scene 84]`, zero left overhang), splits Icon-Only Mode (`80px`) into `[STD 38] + [FRZ Snowflake 38]` cleanly above a full-width `[Scene 80]` pill with exact `AnchorFromHwnd` lockstep, and renders an anti-aliased GDI+ vector Snowflake icon on `[FRZ]` across all 3 states.
+* **Zero-Flash Windows Tab & Dialog Switching:** Eliminates top-level `WM_SETREDRAW` `WS_VISIBLE` blinking and `WM_NCPAINT` flashes across Control Center, Primary Help, Remote Help, and all themed Windows dialogs in both Dark Mode and Light Mode.
+* **Universal Screen-Capture Exclusion Toggle (Windows Primary/Remote + Android Parity):** Default-ON **`Exclude HUDs & Windows from Screen Capture`** toggle (and Android **`Exclude HUDs & App Screens from Screen Capture`** `FLAG_SECURE` parity) updates all floating HUDs, overlays, quick menus, alert banners, and app dialogs live ON/OFF with zero restart.
+* **Complete Help & About Feature Audit Across All 4 Programs:** Updated Windows Primary, Windows Remote, Android Remote, and Browser Web Remote Help/About views with full coverage of OBS Freeze Filter, Staged Scene Reset, unified all-pill 4-gesture mapping, Feed Corrupted (SMPTE), dual-metric Mic alerts, Always-Interactive Dual-Channel Updater, and universal capture exclusion.
+
+### Previous Highlights (v10.4.0)
 * **Cross-Platform OBS Freeze Filter HUD & Alert Interlock:** Automatically detects scene-level and multi-source PiP OBS Freeze Filters, adds a compact Layer 4 `[STD] [FRZ] [Scene]` HUD on Windows Primary (default OFF on fresh installs), pairs `[FRZ]` with `[Scene]` on Android floating overlay + Status & Podium views, and adds guarded `0.6s` Long-Press Freeze controls on Browser Web Remote (Main & Podium)—while automatically interlocking `"Feed Frozen"` alerts without hiding signal-loss or corruption alarms.
 * **Staged Preview Scene Reset & Unified All-Pill 4-Gesture Customization:** Opt-in `ResetStagedScene` safely resets Studio Mode Preview sources while automatically skipping live Program sources and cancelling on mid-hold scene switches. A compact Indicator-Selector Settings UI unifies Single Tap (`0ms` fast bypass when Double Tap is Off), Double Tap, Long Press (`0.6s`), and Very Long Press (`1.4s`) across all 10 Windows Primary HUD pills, Android floating overlay pills, and lean Windows Remote pills.
 * **Accurate Camera, Smartboard & PiP Freeze Detection + Dual-Metric Mic Alerts:** Dual-slot PiP freeze monitoring evaluates Camera and Slides/Smartboard capture sources simultaneously, with noise-resilient MAD deadbands, taskbar-cropped coarse remote hashing, and single-slide Extended Display correlation. OBS `InputVolumeMeters` dual-metric parsing (`postFader` + pre-fader `inputPeak`) with `600ms` inter-word gap tolerance makes Voice-While-Muted and Dead-Air Mic alerts reliable across both default and non-default OBS microphones.
@@ -148,7 +154,7 @@ PresenterSync/
 
 ## Automated Verification Coverage
 
-* **Windows (AutoHotkey v2):** `68` executed automated suites (plus `test_live_socket_client.ahk` helper) including `tests\test_master_suite.ahk` (covering HUD rendering, OBS WS v5, UIA, Bridge, Watchdogs, Timeline, and Diagnostics) plus dedicated `v7.0.1`–`v10.4.0` feature, Protocol v2, RBAC, capture safety, operator console, real-dialog layout, freeze/corruption monitor, Freeze Filter HUD, staged scene reset, unified gestures, virtual desktop/alerts, dead-mic, relay sync, & static audit suites.
+* **Windows (AutoHotkey v2):** `69` executed automated suites (plus `test_live_socket_client.ahk` helper) including `tests\test_master_suite.ahk` (covering HUD rendering, OBS WS v5, UIA, Bridge, Watchdogs, Timeline, and Diagnostics) plus dedicated `v7.0.1`–`v10.4.1` feature, Protocol v2, RBAC, capture safety, operator console, real-dialog layout, freeze/corruption monitor, Freeze Filter HUD, staged scene reset, unified gestures, virtual desktop/alerts, dead-mic, relay sync, UI polish/capture/help, & static audit suites.
 * **Cross-Process & Cross-Language E2E (Python):** `15` live multi-process suites (`test_host_bridge.py`, `test_multi_remote_e2e.py`, `test_udp_discovery_e2e.py`, `test_windows_self_updater_e2e.py`, `test_v762_cross_lang_crypto.py`, `test_v901_web_remote_js_e2e.py`, `test_v1020_scene_reset_e2e.py`, `test_v1020_web_remote_responsive_pip.py`, `test_real_handlers_e2e.py`, and `test_e2e_01`..`06`) verifying Web Remote responsive/Float HUD/live browser UI, real HTTP/WS handlers, Source-level Reset, Crash Failover & Re-Promotion, Sleep/Wake & Rapid Transition Stress, Standalone Cutoff, PTT Mutual Exclusion, CLI `WM_COPYDATA`, Watchdogs, and AES-256-GCM parity.
 * **Android (JVM & Lint):** Full JVM unit test suite (`testDebugUnitTest`), `lintDebug`, and signed release APK verification (`-PrequireReleaseSigning=true`).
 
