@@ -294,11 +294,13 @@ class WindowFit {
 
         if (wantResp && !WindowFit._autoEnabled.Has(hwnd))
             WindowFit._autoEnabled[hwnd] := opts
+        try g.Opt("+Resize +0x02000000") ; +Resize + WS_CLIPCHILDREN (avoid WS_EX_COMPOSITED DWM/DarkMode NCPAINT flash)
+        ; Ensure any Tab/Tab2 controls sit at HWND_BOTTOM behind all siblings BEFORE first Show
         try {
-            g.Opt("+Resize +0x02000000") ; +Resize + WS_CLIPCHILDREN
-            exSt := DllCall("user32\GetWindowLongPtr", "Ptr", hwnd, "Int", -20, "Ptr")
-            if !(exSt & 0x00080000)
-                g.Opt("+E0x02000000") ; WS_EX_COMPOSITED for flicker-free scroll/resize/tab painting
+            for ctrl in g {
+                if (ctrl.Type = "Tab" || ctrl.Type = "Tab2")
+                    DllCall("user32\SetWindowPos", "Ptr", ctrl.Hwnd, "Ptr", 1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x001B)
+            }
         }
         if (wantCaptureSafe) {
             if (IsSet(ProtectWindowFromCapture)) {

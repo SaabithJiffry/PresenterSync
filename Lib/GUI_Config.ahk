@@ -597,6 +597,7 @@ class Theme {
     static btnSubclassPtr := 0
     static gbSubclassPtr := 0
     static hdrSubclassPtr := 0
+    static parentSubclassPtr := 0
     static _subclassedHwnds := Map()
     static UiFont := "Segoe UI"
     static initialized := false
@@ -645,7 +646,7 @@ class Theme {
                 try DllCall("comctl32\RemoveWindowSubclass", "Ptr", entry.hwnd, "Ptr", pfn, "Ptr", entry.uId)
         }
         this._subclassedHwnds.Clear()
-        for _, propName in ["hkSubclassPtr", "tabSubclassPtr", "staticSubclassPtr", "btnSubclassPtr", "gbSubclassPtr", "hdrSubclassPtr"] {
+        for _, propName in ["hkSubclassPtr", "tabSubclassPtr", "staticSubclassPtr", "btnSubclassPtr", "gbSubclassPtr", "hdrSubclassPtr", "parentSubclassPtr"] {
             if (this.%propName%) {
                 try CallbackFree(this.%propName%)
                 this.%propName% := 0
@@ -729,6 +730,7 @@ class Theme {
         this.btnSubclassPtr := CallbackCreate(ButtonFluentSubclassProc)
         this.gbSubclassPtr := CallbackCreate(GroupBoxFluentSubclassProc)
         this.hdrSubclassPtr := CallbackCreate(HeaderFluentSubclassProc)
+        this.parentSubclassPtr := CallbackCreate(ParentDialogSubclassProc)
         OnMessage(0x001A, WM_SETTINGCHANGE_Theme)
         this.initialized := true
     }
@@ -821,8 +823,8 @@ class Theme {
         try {
             guiObj.Opt("+0x02000000") ; WS_CLIPCHILDREN prevents parent redraw from erasing themed children
             exSt := DllCall("user32\GetWindowLongPtr", "Ptr", guiObj.Hwnd, "Int", -20, "Ptr")
-            if !(exSt & 0x00080000) ; Skip WS_EX_LAYERED GDI+ pills; composite all standard dialogs atomically
-                guiObj.Opt("+E0x02000000") ; WS_EX_COMPOSITED eliminates tab-switch, diagram, and resize flashing
+            if !(exSt & 0x00080000) ; Attach parent subclass to standard dialogs (swallows top-level WM_SETREDRAW DWM hide + dark-safe WM_ERASEBKGND)
+                this._AttachSubclass(guiObj.Hwnd, "parentSubclassPtr", 7, 0)
         }
         try DllCall("uxtheme\SetWindowTheme", "Ptr", guiObj.Hwnd, "Str", isDark ? "DarkMode_Explorer" : "Explorer", "Ptr", 0)
         guiObj.BackColor := isDark ? UIConstants.DARK_BG : UIConstants.LIGHT_BG
@@ -838,6 +840,7 @@ class Theme {
         ctrl._themeRole := role
         if (role = "tabButton" || role = "tabText")
             ctrl._inTab := true
+        try ctrl.Opt("+0x04000000") ; WS_CLIPSIBLINGS prevents Tab2 & overlapping sibling controls from overpainting each other
         if (guiObj.HasOwnProp("_themedCtrls"))
             guiObj._themedCtrls.Push(ctrl)
         this.ApplyToControl(ctrl, ctrlType, guiObj.HasOwnProp("_isDark") ? guiObj._isDark : "", role)
@@ -1215,7 +1218,15 @@ ButtonFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
             hFont := Theme.GetFont(hwnd, 400)
             DrawFluentControlText(hdcMem, btnTxt, 4, 0, w - 8, h, hFont, txtBgr, 0x0825)
 
-            DllCall("BitBlt", "Ptr", hdc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", hdcMem, "Int", 0, "Int", 0, "UInt", 0x00CC0020)
+            rcOff := A_PtrSize + 4
+            pL := Max(0, NumGet(ps, rcOff, "Int"))
+            pT := Max(0, NumGet(ps, rcOff + 4, "Int"))
+            pR := Min(w, NumGet(ps, rcOff + 8, "Int"))
+            pB := Min(h, NumGet(ps, rcOff + 12, "Int"))
+            if (pR > pL && pB > pT)
+                DllCall("BitBlt", "Ptr", hdc, "Int", pL, "Int", pT, "Int", pR - pL, "Int", pB - pT, "Ptr", hdcMem, "Int", pL, "Int", pT, "UInt", 0x00CC0020)
+            else
+                DllCall("BitBlt", "Ptr", hdc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", hdcMem, "Int", 0, "Int", 0, "UInt", 0x00CC0020)
             return 0
         } finally {
             if (pGraphics)
@@ -1304,7 +1315,15 @@ HotkeyFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
             hFont := Theme.GetFont(hwnd, false)
             DrawFluentControlText(hdcMem, dispTxt, 8, 0, w - 16, h - 2, hFont, txtBgr, 0x0024)
 
-            DllCall("BitBlt", "Ptr", hdc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", hdcMem, "Int", 0, "Int", 0, "UInt", 0x00CC0020)
+            rcOff := A_PtrSize + 4
+            pL := Max(0, NumGet(ps, rcOff, "Int"))
+            pT := Max(0, NumGet(ps, rcOff + 4, "Int"))
+            pR := Min(w, NumGet(ps, rcOff + 8, "Int"))
+            pB := Min(h, NumGet(ps, rcOff + 12, "Int"))
+            if (pR > pL && pB > pT)
+                DllCall("BitBlt", "Ptr", hdc, "Int", pL, "Int", pT, "Int", pR - pL, "Int", pB - pT, "Ptr", hdcMem, "Int", pL, "Int", pT, "UInt", 0x00CC0020)
+            else
+                DllCall("BitBlt", "Ptr", hdc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", hdcMem, "Int", 0, "Int", 0, "UInt", 0x00CC0020)
             return 0
         } finally {
             if (pGraphics)
@@ -1473,7 +1492,15 @@ TabFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
                 DrawFluentControlText(hdcMem, lbl, tx + 2, ty, tw - 4, th - 1, isSel ? hFontBold : hFontReg, isSel ? txtActiveBgr : txtMutedBgr, 0x0825)
             }
 
-            DllCall("BitBlt", "Ptr", hdc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", hdcMem, "Int", 0, "Int", 0, "UInt", 0x00CC0020)
+            rcOff := A_PtrSize + 4
+            pL := Max(0, NumGet(ps, rcOff, "Int"))
+            pT := Max(0, NumGet(ps, rcOff + 4, "Int"))
+            pR := Min(w, NumGet(ps, rcOff + 8, "Int"))
+            pB := Min(h, NumGet(ps, rcOff + 12, "Int"))
+            if (pR > pL && pB > pT)
+                DllCall("BitBlt", "Ptr", hdc, "Int", pL, "Int", pT, "Int", pR - pL, "Int", pB - pT, "Ptr", hdcMem, "Int", pL, "Int", pT, "UInt", 0x00CC0020)
+            else
+                DllCall("BitBlt", "Ptr", hdc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", hdcMem, "Int", 0, "Int", 0, "UInt", 0x00CC0020)
             return 0
         } finally {
             if (pPillBr)
@@ -1494,26 +1521,59 @@ TabFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
         }
     }
 
-    parentHwnd := DllCall("GetParent", "Ptr", hwnd, "Ptr")
     prevSel := -1
     if (uMsg == 0x0201 || uMsg == 0x130C || uMsg == 0x1330 || (uMsg == 0x0100 && (wParam == 0x25 || wParam == 0x27))) {
         prevSel := SendMessage(0x130B, 0, 0, hwnd) ; TCM_GETCURSEL
     }
 
-    ; NEVER send WM_SETREDRAW(FALSE) to top-level parentHwnd: under DWM it clears WS_VISIBLE and blinks the entire window off-screen.
-    ; WS_EX_COMPOSITED + WS_CLIPCHILDREN on the dialog + HWND_BOTTOM/WS_CLIPSIBLINGS on Tab2 composites the tab switch atomically.
+    ; Top-level WM_SETREDRAW from AHK's Tab2 SelectTab is neutralized by ParentDialogSubclassProc so WS_VISIBLE never drops.
     res := DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
 
     if (prevSel >= 0) {
         newSel := SendMessage(0x130B, 0, 0, hwnd)
         if (newSel != prevSel) {
-            DllCall("SetWindowPos", "Ptr", hwnd, "Ptr", 1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0013) ; keep Tab at HWND_BOTTOM
-            targetHwnd := parentHwnd ? parentHwnd : hwnd
-            ; Single coalesced non-erasing redraw (RDW_INVALIDATE | RDW_ALLCHILDREN, no RDW_ERASE flash)
-            DllCall("RedrawWindow", "Ptr", targetHwnd, "Ptr", 0, "Ptr", 0, "UInt", 0x0081)
+            if (DllCall("GetWindow", "Ptr", hwnd, "UInt", 2, "Ptr") != 0) ; only adjust if not already at HWND_BOTTOM
+                DllCall("SetWindowPos", "Ptr", hwnd, "Ptr", 1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x001B) ; HWND_BOTTOM | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW
+            ; Invalidate ONLY the tab control (non-erasing); sibling controls already received SW_HIDE/SW_SHOW invalidations.
+            DllCall("InvalidateRect", "Ptr", hwnd, "Ptr", 0, "Int", 0)
         }
     }
     return res
+}
+
+ParentDialogSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
+    if (uMsg == 0x0082) { ; WM_NCDESTROY
+        Theme._DetachSubclass(hwnd, "parentSubclassPtr", uIdSubclass)
+        return DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
+    }
+    if (uMsg == 0x000B) { ; WM_SETREDRAW
+        ; On visible top-level windows under DWM, DefWindowProc(WM_SETREDRAW, FALSE) clears WS_VISIBLE (causing a full-window blink/WM_NCPAINT).
+        ; Swallowing it on already-visible themed dialogs keeps WS_VISIBLE=1 continuously through AHK Tab2's SelectTab().
+        if (DllCall("user32\IsWindowVisible", "Ptr", hwnd, "Int"))
+            return 0
+    }
+    if (uMsg == 0x0014 && wParam) { ; WM_ERASEBKGND
+        guiObj := Theme.OpenWindows.Has(hwnd) ? Theme.OpenWindows[hwnd] : ""
+        isDark := (IsObject(guiObj) && guiObj.HasOwnProp("_isDark")) ? guiObj._isDark : Theme.IsDarkMode()
+        useSurface := false
+        dcHwnd := DllCall("user32\WindowFromDC", "Ptr", wParam, "Ptr")
+        if (dcHwnd && dcHwnd != hwnd) {
+            cObj := GuiCtrlFromHwnd(dcHwnd)
+            if (IsObject(cObj) && ((cObj.HasOwnProp("_inTab") && cObj._inTab) || (cObj.HasOwnProp("_themeRole") && (cObj._themeRole = "tabText" || cObj._themeRole = "tabMuted"))))
+                useSurface := true
+        }
+        bgBgr := isDark ? (useSurface ? UIConstants.DARK_SURFACE_BGR : UIConstants.DARK_BG_BGR) : (useSurface ? UIConstants.LIGHT_SURFACE_BGR : UIConstants.LIGHT_BG_BGR)
+        rc := Buffer(16, 0)
+        if (DllCall("GetClipBox", "Ptr", wParam, "Ptr", rc, "Int") <= 1)
+            DllCall("GetClientRect", "Ptr", hwnd, "Ptr", rc)
+        hBr := DllCall("CreateSolidBrush", "UInt", bgBgr, "Ptr")
+        if (hBr) {
+            try DllCall("FillRect", "Ptr", wParam, "Ptr", rc, "Ptr", hBr)
+            finally DllCall("DeleteObject", "Ptr", hBr)
+        }
+        return 1
+    }
+    return DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
 }
 
 StaticFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
@@ -1722,7 +1782,15 @@ HeaderFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
                 DllCall("MoveToEx", "Ptr", hdcMem, "Int", 0, "Int", h - 1, "Ptr", 0)
                 DllCall("LineTo", "Ptr", hdcMem, "Int", w, "Int", h - 1)
             }
-            DllCall("BitBlt", "Ptr", hdc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", hdcMem, "Int", 0, "Int", 0, "UInt", 0x00CC0020)
+            rcOff := A_PtrSize + 4
+            pL := Max(0, NumGet(ps, rcOff, "Int"))
+            pT := Max(0, NumGet(ps, rcOff + 4, "Int"))
+            pR := Min(w, NumGet(ps, rcOff + 8, "Int"))
+            pB := Min(h, NumGet(ps, rcOff + 12, "Int"))
+            if (pR > pL && pB > pT)
+                DllCall("BitBlt", "Ptr", hdc, "Int", pL, "Int", pT, "Int", pR - pL, "Int", pB - pT, "Ptr", hdcMem, "Int", pL, "Int", pT, "UInt", 0x00CC0020)
+            else
+                DllCall("BitBlt", "Ptr", hdc, "Int", 0, "Int", 0, "Int", w, "Int", h, "Ptr", hdcMem, "Int", 0, "Int", 0, "UInt", 0x00CC0020)
             return 0
         } finally {
             if (hdcMem && oldPen)

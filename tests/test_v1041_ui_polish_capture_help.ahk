@@ -101,15 +101,28 @@ AssertTrue(InStr(frzFn, "0xE769") == 0, "ApplyFreezeAppearance no longer uses 0x
 AssertTrue(InStr(frzFn, 'vector: "snowflake"') > 0, "ApplyFreezeAppearance renders GDI+ vector snowflake in Icon-Only Mode")
 
 ; =============================================================================
-; 3. Global Zero-Flash Verification (No Top-Level WM_SETREDRAW + WS_EX_COMPOSITED + Dark/Light Tab Switch)
+; 3. Global Zero-Flash Verification (ParentDialogSubclassProc WM_SETREDRAW Guard + WM_NCPAINT=0 + Dark/Light)
 ; =============================================================================
 guiCfgSrc := FileRead(A_ScriptDir "\..\Lib\GUI_Config.ahk", "UTF-8")
 tabProcStart := InStr(guiCfgSrc, "TabFluentSubclassProc(")
-tabProcEnd := InStr(guiCfgSrc, "StaticFluentSubclassProc(", , tabProcStart)
+tabProcEnd := InStr(guiCfgSrc, "ParentDialogSubclassProc(", , tabProcStart)
 tabProcSrc := SubStr(guiCfgSrc, tabProcStart, tabProcEnd - tabProcStart)
 AssertTrue(InStr(tabProcSrc, "SendMessage(0x000B") == 0, "TabFluentSubclassProc never sends WM_SETREDRAW(0/1) to top-level parentHwnd")
+AssertTrue(InStr(guiCfgSrc, "ParentDialogSubclassProc(") > 0, "Theme attaches ParentDialogSubclassProc to neutralize top-level WM_SETREDRAW DWM hide")
 
-; Live real-dialog tab switch smoke in Dark Mode and Light Mode (ControlCenter + HelpWindow)
+; Live real-dialog tab switch verification in Dark Mode and Light Mode (ControlCenter + HelpWindow)
+global g_FlashProbeStats := Map()
+_FlashProbeProc(hwnd, uMsg, wParam, lParam, uId, dwRef) {
+    global g_FlashProbeStats
+    res := DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
+    if (uMsg == 0x000B && !DllCall("user32\IsWindowVisible", "Ptr", hwnd, "Int"))
+        g_FlashProbeStats["visDrop"] := g_FlashProbeStats.Get("visDrop", 0) + 1
+    else if (uMsg == 0x0085)
+        g_FlashProbeStats["ncPaint"] := g_FlashProbeStats.Get("ncPaint", 0) + 1
+    return res
+}
+pFlashProbe := CallbackCreate(_FlashProbeProc)
+
 for _, mode in ["Dark", "Light"] {
     Theme.SetMode(mode)
     cc := ShowControlCenterWindow(cfg, state, 1)
@@ -117,22 +130,49 @@ for _, mode in ["Dark", "Light"] {
     ccEx := DllCall("user32\GetWindowLongPtr", "Ptr", cc.Hwnd, "Int", -20, "Ptr")
     ccSt := DllCall("user32\GetWindowLongPtr", "Ptr", cc.Hwnd, "Int", -16, "Ptr")
     AssertTrue((ccSt & 0x02000000) != 0, "ControlCenter has WS_CLIPCHILDREN in " mode " mode")
-    AssertTrue((ccEx & 0x02000000) != 0, "ControlCenter has WS_EX_COMPOSITED in " mode " mode")
+    AssertTrue((ccEx & 0x02000000) == 0, "ControlCenter avoids WS_EX_COMPOSITED DWM/DarkMode flash in " mode " mode")
     if (cc.HasOwnProp("_tabs") && IsObject(cc._tabs)) {
+        AssertEq(DllCall("GetWindow", "Ptr", cc._tabs.Hwnd, "UInt", 2, "Ptr"), 0, "ControlCenter Tab2 starts at HWND_BOTTOM before first switch (" mode ")")
+        g_FlashProbeStats := Map()
+        DllCall("comctl32\SetWindowSubclass", "Ptr", cc.Hwnd, "Ptr", pFlashProbe, "Ptr", 91, "Ptr", 0)
         Loop 6 {
             cc._tabs.Choose(A_Index)
             vis := DllCall("user32\IsWindowVisible", "Ptr", cc.Hwnd, "Int")
             AssertTrue(vis != 0, "ControlCenter remains visible switching to tab " A_Index " (" mode ")")
         }
+        DllCall("comctl32\RemoveWindowSubclass", "Ptr", cc.Hwnd, "Ptr", pFlashProbe, "Ptr", 91)
+        AssertEq(g_FlashProbeStats.Get("visDrop", 0), 0, "ControlCenter has 0 WS_VISIBLE drops across all tab switches (" mode ")")
+        AssertEq(g_FlashProbeStats.Get("ncPaint", 0), 0, "ControlCenter has 0 WM_NCPAINT flashes across all tab switches (" mode ")")
     }
     try WinClose("ahk_id " cc.Hwnd)
 
     hw := ShowHelpWindow(cfg, state)
     AssertTrue(IsObject(hw) && WinExist("ahk_id " hw.Hwnd), "HelpWindow opens cleanly in " mode " mode")
     hwEx := DllCall("user32\GetWindowLongPtr", "Ptr", hw.Hwnd, "Int", -20, "Ptr")
-    AssertTrue((hwEx & 0x02000000) != 0, "HelpWindow has WS_EX_COMPOSITED in " mode " mode")
+    hwSt := DllCall("user32\GetWindowLongPtr", "Ptr", hw.Hwnd, "Int", -16, "Ptr")
+    AssertTrue((hwSt & 0x02000000) != 0, "HelpWindow has WS_CLIPCHILDREN in " mode " mode")
+    AssertTrue((hwEx & 0x02000000) == 0, "HelpWindow avoids WS_EX_COMPOSITED DWM/DarkMode flash in " mode " mode")
+    hwTabs := ""
+    for ctrl in hw {
+        if (ctrl.Type = "Tab2") {
+            hwTabs := ctrl
+            break
+        }
+    }
+    if (IsObject(hwTabs)) {
+        AssertEq(DllCall("GetWindow", "Ptr", hwTabs.Hwnd, "UInt", 2, "Ptr"), 0, "HelpWindow Tab2 starts at HWND_BOTTOM before first switch (" mode ")")
+        g_FlashProbeStats := Map()
+        DllCall("comctl32\SetWindowSubclass", "Ptr", hw.Hwnd, "Ptr", pFlashProbe, "Ptr", 92, "Ptr", 0)
+        Loop 7 {
+            hwTabs.Choose(A_Index)
+        }
+        DllCall("comctl32\RemoveWindowSubclass", "Ptr", hw.Hwnd, "Ptr", pFlashProbe, "Ptr", 92)
+        AssertEq(g_FlashProbeStats.Get("visDrop", 0), 0, "HelpWindow has 0 WS_VISIBLE drops across all 7 tabs (" mode ")")
+        AssertEq(g_FlashProbeStats.Get("ncPaint", 0), 0, "HelpWindow has 0 WM_NCPAINT flashes across all 7 tabs (" mode ")")
+    }
     try WinClose("ahk_id " hw.Hwnd)
 }
+CallbackFree(pFlashProbe)
 
 ; =============================================================================
 ; 4. Universal Capture-Exclusion Toggle Parity (Primary + Remote + Android)
