@@ -3285,7 +3285,16 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
                 SyncSceneState(cfg, state, UnescapeJsonStr(matchScene[1]))
                 if (IsSet(NotifyFreezeMonitorSceneChanged))
                     try NotifyFreezeMonitorSceneChanged(state, cfg)
+                RefreshObsFreezeFilterState(cfg, state)
             }
+        }
+        else if (InStr(msg, '"eventType":"SceneItemEnableStateChanged"') || InStr(msg, '"eventType": "SceneItemEnableStateChanged"')
+            || InStr(msg, '"eventType":"SourceFilterCreated"') || InStr(msg, '"eventType": "SourceFilterCreated"')
+            || InStr(msg, '"eventType":"SourceFilterRemoved"') || InStr(msg, '"eventType": "SourceFilterRemoved"')) {
+            RefreshObsFreezeFilterState(cfg, state)
+        }
+        else if (InStr(msg, '"eventType":"SourceFilterEnableStateChanged"') || InStr(msg, '"eventType": "SourceFilterEnableStateChanged"')) {
+            _HandleObsSourceFilterEnableEvent(cfg, state, msg)
         }
         else if (InStr(msg, '"eventType":"CurrentPreviewSceneChanged"') || InStr(msg, '"eventType": "CurrentPreviewSceneChanged"')) {
             if (RegExMatch(msg, '"currentPreviewSceneName"\s*:\s*"((?:[^"\\]|\\.)*)"', &matchPrevScene) || RegExMatch(msg, '"sceneName"\s*:\s*"((?:[^"\\]|\\.)*)"', &matchPrevScene)) {
@@ -3410,7 +3419,11 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
         else if (InStr(msg, '"requestId":"InitSceneState"') || InStr(msg, '"requestId": "InitSceneState"')) {
             if (RegExMatch(msg, '"currentProgramSceneName"\s*:\s*"((?:[^"\\]|\\.)*)"', &matchScene) || RegExMatch(msg, '"sceneName"\s*:\s*"((?:[^"\\]|\\.)*)"', &matchScene)) {
                 SyncSceneState(cfg, state, UnescapeJsonStr(matchScene[1]))
+                RefreshObsFreezeFilterState(cfg, state)
             }
+        }
+        else if (RegExMatch(msg, '"requestId"\s*:\s*"(FreezeFilt(?:Scene|Crawl|Src):[^"]*)"', &mFfId)) {
+            _HandleObsFreezeFilterResponse(cfg, state, mFfId[1], msg)
         }
         else if (InStr(msg, '"requestId":"InitPreviewSceneState"') || InStr(msg, '"requestId": "InitPreviewSceneState"')) {
             if (RegExMatch(msg, '"currentPreviewSceneName"\s*:\s*"((?:[^"\\]|\\.)*)"', &matchPrevScene) || RegExMatch(msg, '"sceneName"\s*:\s*"((?:[^"\\]|\\.)*)"', &matchPrevScene)) {
@@ -4011,6 +4024,256 @@ ExecuteHostResetActiveScene(cfg, state) {
     }
     targetScene := state.HasOwnProp("currentSceneName") ? Trim(String(state.currentSceneName)) : ""
     return _StartRecursiveObsSceneReset(cfg, state, targetScene, false)
+}
+
+; ==============================================================================
+; #4 Dynamic Active-Scene OBS Freeze Filter Detection & PiP Multi-Filter Toggle
+; - Matches filterKind == "freeze_filter" first, then case-insensitive "freeze" name.
+; - PiP precedence: Scene-level Freeze Filter first; else ALL visible/enabled sources
+;   recursively across Groups/Nested Scenes toggled together as an atomic unit.
+; ==============================================================================
+FindMatchingFreezeFilter(filtersArr) {
+    if !(filtersArr is Array)
+        return ""
+    fallback := ""
+    for _, f in filtersArr {
+        if !(f is Map)
+            continue
+        fKind := f.Has("filterKind") ? StrLower(Trim(String(f["filterKind"]))) : ""
+        fName := f.Has("filterName") ? Trim(String(f["filterName"])) : ""
+        fEn := f.Has("filterEnabled") ? !!f["filterEnabled"] : false
+        if (fName = "")
+            continue
+        if (fKind = "freeze_filter")
+            return { filterName: fName, filterKind: fKind, enabled: fEn }
+        if (!IsObject(fallback) && InStr(StrLower(fName), "freeze"))
+            fallback := { filterName: fName, filterKind: fKind, enabled: fEn }
+    }
+    return fallback
+}
+
+ApplyFreezeFilterTargetsState(cfg, state, targets) {
+    if (!IsObject(state))
+        return false
+    prevAvail := state.HasOwnProp("freezeFilterAvailable") ? !!state.freezeFilterAvailable : false
+    prevEn := state.HasOwnProp("freezeFilterEnabled") ? !!state.freezeFilterEnabled : false
+    prevSrc := state.HasOwnProp("freezeFilterSource") ? String(state.freezeFilterSource) : ""
+    prevName := state.HasOwnProp("freezeFilterName") ? String(state.freezeFilterName) : ""
+
+    cleanTargets := (targets is Array) ? targets : []
+    state.freezeFilterTargets := cleanTargets
+    state.freezeFilterAvailable := (cleanTargets.Length > 0)
+    anyEn := false
+    for _, t in cleanTargets {
+        if (IsObject(t) && t.HasOwnProp("enabled") && t.enabled) {
+            anyEn := true
+            break
+        }
+    }
+    state.freezeFilterEnabled := state.freezeFilterAvailable && anyEn
+    if (cleanTargets.Length == 1) {
+        state.freezeFilterSource := cleanTargets[1].source
+        state.freezeFilterName := cleanTargets[1].filterName
+    } else if (cleanTargets.Length > 1) {
+        state.freezeFilterSource := cleanTargets.Length " sources"
+        state.freezeFilterName := cleanTargets[1].filterName
+    } else {
+        state.freezeFilterSource := ""
+        state.freezeFilterName := ""
+    }
+
+    if (prevEn != state.freezeFilterEnabled && IsSet(NotifyFreezeFilterInterlockChanged))
+        try NotifyFreezeFilterInterlockChanged(cfg, state, state.freezeFilterEnabled)
+
+    changed := (prevAvail != state.freezeFilterAvailable || prevEn != state.freezeFilterEnabled
+        || prevSrc != state.freezeFilterSource || prevName != state.freezeFilterName)
+    if (changed) {
+        if (IsSet(ApplyFreezeAppearance) && state.HasOwnProp("FreezeGui") && IsGuiValid(state.FreezeGui))
+            try ApplyFreezeAppearance(cfg, state)
+        if (IsSet(_NotifyHostTelemetryChanged)) {
+            try _NotifyHostTelemetryChanged(cfg, state, true)
+        } else if (IsSet(HostBridgeBroadcastMuteState)) {
+            try HostBridgeBroadcastMuteState(cfg, state)
+        }
+    }
+    return changed
+}
+
+RefreshObsFreezeFilterState(cfg, state) {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    sc := state.HasOwnProp("currentSceneName") ? Trim(String(state.currentSceneName)) : ""
+    if (sc = "" || !cfg.HasOwnProp("EnableWS") || !cfg.EnableWS || !state.HasOwnProp("obsConnected") || !state.obsConnected || !state.HasOwnProp("obsWs") || !IsObject(state.obsWs)) {
+        ApplyFreezeFilterTargetsState(cfg, state, [])
+        return false
+    }
+    seq := (state.HasOwnProp("_freezeFilterSeq") ? Integer(state._freezeFilterSeq) : 0) + 1
+    state._freezeFilterSeq := seq
+    tok := String(seq)
+    state._freezeFilterCtx := {
+        token: tok,
+        scene: sc,
+        pending: 1,
+        visited: Map("scn:" StrLower(sc), true),
+        checkedSources: Map(),
+        targets: []
+    }
+    return SendObsRequest(state.obsWs, "GetSourceFilterList", "FreezeFiltScene:" tok, '{"sourceName":"' EscapeJsonStr(sc) '"}')
+}
+
+_HandleObsFreezeFilterResponse(cfg, state, reqId, rawMsg) {
+    if (!IsObject(state) || !state.HasOwnProp("_freezeFilterCtx") || !IsObject(state._freezeFilterCtx))
+        return false
+    ctx := state._freezeFilterCtx
+    parsed := JsonCodec.Parse(rawMsg)
+    dObj := (IsObject(parsed) && (parsed is Map) && parsed.Has("d") && (parsed["d"] is Map)) ? parsed["d"] : ""
+    reqSt := (IsObject(dObj) && dObj.Has("requestStatus") && (dObj["requestStatus"] is Map)) ? dObj["requestStatus"] : ""
+    ok := (IsObject(reqSt) && reqSt.Has("result")) ? !!reqSt["result"] : !RegExMatch(rawMsg, '"result"\s*:\s*false')
+    rd := (IsObject(dObj) && dObj.Has("responseData") && (dObj["responseData"] is Map)) ? dObj["responseData"] : ""
+
+    if (SubStr(reqId, 1, 16) = "FreezeFiltScene:") {
+        if (SubStr(reqId, 17) != ctx.token)
+            return true
+        if (ok && IsObject(rd) && rd.Has("filters") && (rd["filters"] is Array)) {
+            m := FindMatchingFreezeFilter(rd["filters"])
+            if (IsObject(m)) {
+                ; Priority 1: Scene-level Freeze Filter wins over source-level filters
+                state._freezeFilterCtx := ""
+                ApplyFreezeFilterTargetsState(cfg, state, [{ source: ctx.scene, filterName: m.filterName, enabled: m.enabled, isSceneLevel: true }])
+                return true
+            }
+        }
+        ; Priority 2: Crawl visible sources inside active scene (recursively across Groups & Nested Scenes)
+        ctx.pending := 1
+        SendObsRequest(state.obsWs, "GetSceneItemList", "FreezeFiltCrawl:" ctx.token ":0:" ctx.scene, '{"sceneName":"' EscapeJsonStr(ctx.scene) '"}')
+        return true
+    }
+
+    if (SubStr(reqId, 1, 16) = "FreezeFiltCrawl:") {
+        parts := StrSplit(SubStr(reqId, 17), ":", , 3)
+        if (parts.Length < 3 || parts[1] != ctx.token)
+            return true
+        depth := Integer(parts[2])
+        ctx.pending -= 1
+        if (ok && IsObject(rd) && rd.Has("sceneItems") && (rd["sceneItems"] is Array)) {
+            for _, item in rd["sceneItems"] {
+                if !(item is Map)
+                    continue
+                if (item.Has("sceneItemEnabled") && !item["sceneItemEnabled"])
+                    continue
+                sName := item.Has("sourceName") ? Trim(String(item["sourceName"])) : ""
+                sType := item.Has("sourceType") ? Trim(String(item["sourceType"])) : ""
+                isGrp := item.Has("isGroup") ? !!item["isGroup"] : false
+                if (sName = "")
+                    continue
+                if ((isGrp || sType = "OBS_SOURCE_TYPE_SCENE") && depth < 6) {
+                    vKey := (isGrp ? "grp:" : "scn:") StrLower(sName)
+                    if (!ctx.visited.Has(vKey)) {
+                        ctx.visited[vKey] := true
+                        ctx.pending += 1
+                        rType := isGrp ? "GetGroupSceneItemList" : "GetSceneItemList"
+                        SendObsRequest(state.obsWs, rType, "FreezeFiltCrawl:" ctx.token ":" (depth + 1) ":" sName, '{"sceneName":"' EscapeJsonStr(sName) '"}')
+                    }
+                }
+                lowS := StrLower(sName)
+                if (!ctx.checkedSources.Has(lowS)) {
+                    ctx.checkedSources[lowS] := true
+                    ctx.pending += 1
+                    SendObsRequest(state.obsWs, "GetSourceFilterList", "FreezeFiltSrc:" ctx.token ":" sName, '{"sourceName":"' EscapeJsonStr(sName) '"}')
+                }
+            }
+        }
+        if (ctx.pending <= 0) {
+            state._freezeFilterCtx := ""
+            ApplyFreezeFilterTargetsState(cfg, state, ctx.targets)
+        }
+        return true
+    }
+
+    if (SubStr(reqId, 1, 14) = "FreezeFiltSrc:") {
+        parts := StrSplit(SubStr(reqId, 15), ":", , 2)
+        if (parts.Length < 2 || parts[1] != ctx.token)
+            return true
+        sName := parts[2]
+        ctx.pending -= 1
+        if (ok && IsObject(rd) && rd.Has("filters") && (rd["filters"] is Array)) {
+            m := FindMatchingFreezeFilter(rd["filters"])
+            if (IsObject(m))
+                ctx.targets.Push({ source: sName, filterName: m.filterName, enabled: m.enabled, isSceneLevel: false })
+        }
+        if (ctx.pending <= 0) {
+            state._freezeFilterCtx := ""
+            ApplyFreezeFilterTargetsState(cfg, state, ctx.targets)
+        }
+        return true
+    }
+    return false
+}
+
+_HandleObsSourceFilterEnableEvent(cfg, state, rawMsg) {
+    if (!IsObject(state))
+        return false
+    sName := RegExMatch(rawMsg, '"sourceName"\s*:\s*"((?:[^"\\]|\\.)*)"', &mS) ? UnescapeJsonStr(mS[1]) : ""
+    fName := RegExMatch(rawMsg, '"filterName"\s*:\s*"((?:[^"\\]|\\.)*)"', &mF) ? UnescapeJsonStr(mF[1]) : ""
+    fEn := RegExMatch(rawMsg, '"filterEnabled"\s*:\s*(true|false)', &mE) ? (mE[1] = "true") : ""
+    if (sName = "" || fName = "" || fEn = "")
+        return false
+    if (state.HasOwnProp("freezeFilterTargets") && (state.freezeFilterTargets is Array) && state.freezeFilterTargets.Length > 0) {
+        matched := false
+        for _, t in state.freezeFilterTargets {
+            if (StrLower(t.source) = StrLower(sName) && StrLower(t.filterName) = StrLower(fName)) {
+                t.enabled := fEn
+                matched := true
+            }
+        }
+        if (matched) {
+            ApplyFreezeFilterTargetsState(cfg, state, state.freezeFilterTargets)
+            return true
+        }
+    }
+    if (InStr(StrLower(fName), "freeze"))
+        RefreshObsFreezeFilterState(cfg, state)
+    return false
+}
+
+ExecuteHostToggleFreezeFilter(cfg, state, desiredEnabled := "") {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    if (!state.HasOwnProp("freezeFilterAvailable") || !state.freezeFilterAvailable)
+        return false
+    if (!state.HasOwnProp("freezeFilterTargets") || !(state.freezeFilterTargets is Array) || state.freezeFilterTargets.Length == 0)
+        return false
+    if (!cfg.HasOwnProp("EnableWS") || !cfg.EnableWS || !state.HasOwnProp("obsConnected") || !state.obsConnected || !state.HasOwnProp("obsWs") || !IsObject(state.obsWs))
+        return false
+
+    curOn := state.HasOwnProp("freezeFilterEnabled") && state.freezeFilterEnabled
+    targetOn := (desiredEnabled = "") ? !curOn : !!desiredEnabled
+    sentAny := false
+    for _, t in state.freezeFilterTargets {
+        payload := '{"sourceName":"' EscapeJsonStr(t.source) '","filterName":"' EscapeJsonStr(t.filterName) '","filterEnabled":' (targetOn ? "true" : "false") '}'
+        if (SendObsRequest(state.obsWs, "SetSourceFilterEnabled", "ToggleFreezeFilter", payload)) {
+            t.enabled := targetOn
+            sentAny := true
+        }
+    }
+    if (sentAny) {
+        ApplyFreezeFilterTargetsState(cfg, state, state.freezeFilterTargets)
+        if (IsSet(SessionTimeline) && (cfg is Config))
+            try SessionTimeline.Record("Scene", targetOn ? ("Freeze Filter ON (" state.freezeFilterSource ")") : ("Freeze Filter OFF (" state.freezeFilterSource ")"), state)
+    }
+    return sentAny
+}
+
+DispatchFreezeFilterHotkey(cfg, state) {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    if (A_IsSuspended || (IsSet(Theme) && Theme.SuspendLockCount > 0))
+        return false
+    if (state.HasOwnProp("hotkeysSuspended") && state.hotkeysSuspended)
+        return false
+    if (state.HasOwnProp("kioskLocked") && state.kioskLocked)
+        return false
+    return ExecuteHostToggleFreezeFilter(cfg, state)
 }
 
 ExecuteHostAudioHandoff(cfg, state, mode := "both") {

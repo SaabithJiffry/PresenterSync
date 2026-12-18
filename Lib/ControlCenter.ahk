@@ -823,6 +823,11 @@ ChangeAppHotkeysUI(cfg, state := "", *) {
             cfg.ResetSceneHotkey := (StrLower(rsRaw) = "none") ? "" : rsRaw
             cfg.Write("Settings", "ResetSceneHotkey", cfg.ResetSceneHotkey)
         }
+        if (values.Has("freezeFilter")) {
+            ffRaw := Trim(values["freezeFilter"])
+            cfg.FreezeFilterHotkey := (StrLower(ffRaw) = "none") ? "" : ffRaw
+            cfg.Write("Settings", "FreezeFilterHotkey", cfg.FreezeFilterHotkey)
+        }
         cfg.Write("Settings", "PptHotkey", cfg.PptHotkey)
         cfg.Write("Settings", "WsHotkey", cfg.WsHotkey)
         cfg.Write("Settings", "ZoomHotkey", cfg.ZoomHotkey)
@@ -848,7 +853,9 @@ ChangeAppHotkeysUI(cfg, state := "", *) {
         {type: "Text", opts: "xm y+8 w160 h25 +0x200", text: "Remote Setup / QR Info:"},
         {type: "Shortcut", id: "remoteInfo", opts: "x+10 yp w310 h25", value: cfg.RemoteInfoHotkey, captureTitle: "Capture Remote Setup Shortcut", anchor: {W: 1}, btnAnchor: {R: 1}},
         {type: "Text", opts: "xm y+8 w160 h25 +0x200", text: "Reset Active OBS Source:"},
-        {type: "Shortcut", id: "resetScene", opts: "x+10 yp w310 h25", value: cfg.ResetSceneHotkey, captureTitle: "Capture Reset Active Source", anchor: {W: 1}, btnAnchor: {R: 1}}
+        {type: "Shortcut", id: "resetScene", opts: "x+10 yp w310 h25", value: cfg.ResetSceneHotkey, captureTitle: "Capture Reset Active Source", anchor: {W: 1}, btnAnchor: {R: 1}},
+        {type: "Text", opts: "xm y+8 w160 h25 +0x200", text: "Toggle OBS Freeze Filter:"},
+        {type: "Shortcut", id: "freezeFilter", opts: "x+10 yp w310 h25", value: cfg.FreezeFilterHotkey, captureTitle: "Capture Toggle Freeze Filter", anchor: {W: 1}, btnAnchor: {R: 1}}
     ]
 
     return BuildSettingsWindow("Edit App Shortcuts", elements, SaveAppHk, {
@@ -2115,7 +2122,7 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
             cfg.Write("Settings", "ThemeMode", tm)
             Theme.SetMode(tm)
         }
-        for bProp in ["ShowIndicator", "ShowExtraHuds", "ShowRow2RecChatHud", "ShowRow3StudioSceneHud", "ShowSecondaryMicHud", "ShowText", "MonoIcon", "SleekCorners", "AggressivePulse", "EnableHudClickActions", "EnableMagneticSnap", "HudAutoDodge", "HudClickThrough", "ExcludeFromCapture", "ExcludeSecondaryFromCapture", "ConfirmBeforeStopRecording", "ExitBrbSafelyMuted"] {
+        for bProp in ["ShowIndicator", "ShowExtraHuds", "ShowRow2RecChatHud", "ShowRow3StudioSceneHud", "ShowFreezeHud", "ShowSecondaryMicHud", "ShowText", "MonoIcon", "SleekCorners", "AggressivePulse", "EnableHudClickActions", "EnableMagneticSnap", "HudAutoDodge", "HudClickThrough", "ExcludeFromCapture", "ExcludeSecondaryFromCapture", "ConfirmBeforeStopRecording", "ExitBrbSafelyMuted"] {
             if vals.HasOwnProp(bProp) {
                 cfg.%bProp% := !!vals.%bProp%
                 cfg.WriteBool("Settings", bProp, cfg.%bProp%)
@@ -2124,6 +2131,7 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
         anyExtraOn := (vals.HasOwnProp("ShowZoomLayerHud") && vals.ShowZoomLayerHud)
             || (vals.HasOwnProp("ShowRow2RecChatHud") && vals.ShowRow2RecChatHud)
             || (vals.HasOwnProp("ShowRow3StudioSceneHud") && vals.ShowRow3StudioSceneHud)
+            || (vals.HasOwnProp("ShowFreezeHud") && vals.ShowFreezeHud)
             || (vals.HasOwnProp("ShowStreamHud") && vals.ShowStreamHud)
         if (anyExtraOn && (!vals.HasOwnProp("ShowExtraHuds") || vals.ShowExtraHuds)) {
             cfg.ShowExtraHuds := true
@@ -2645,19 +2653,21 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     btnResetSecPos.OnEvent("Click", (*) => ResetSecondaryTrayPosition(cfg, state))
 
     chkShowRow2 := ccGui.Add("Checkbox", "x32 y430 w310 h22" (cfg.ShowRow2RecChatHud ? " Checked" : ""), "Show OBS Rec && VCam HUD (Row 3)")
-    chkShowRow3 := ccGui.Add("Checkbox", "x360 y430 w320 h22" (cfg.ShowRow3StudioSceneHud ? " Checked" : ""), "Show Studio && Scene HUD (Row 4)")
+    chkShowRow3 := ccGui.Add("Checkbox", "x360 y430 w170 h22" (cfg.ShowRow3StudioSceneHud ? " Checked" : ""), "Studio && Scene (Row 4)")
+    chkShowFreeze := ccGui.Add("Checkbox", "x534 y430 w148 h22" (cfg.ShowFreezeHud ? " Checked" : ""), "Freeze HUD (Row 4)")
     chkExcludeCapture := ccGui.Add("Checkbox", "x32 y456 w310 h22" (cfg.ExcludeFromCapture ? " Checked" : ""), "Hide HUD from Screen Share / Capture")
     chkExcludeSecCapture := ccGui.Add("Checkbox", "x360 y456 w320 h22" (cfg.ExcludeSecondaryFromCapture ? " Checked" : ""), "Hide Secondary Pill from Capture")
     chkShowZoomLayer := ccGui.Add("Checkbox", "x32 y480 w310 h22" (cfg.ShowZoomLayerHud ? " Checked" : ""), "Show Zoom Chat && Zoom Rec HUD (Row 2)")
     btnHudGestures := ccGui.Add("Button", "x360 y478 w320 h26", "Configure HUD Gestures && Reset Delay...")
     Theme.RegisterControl(ccGui, chkShowRow2, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkShowRow3, "Checkbox", "tabText")
+    Theme.RegisterControl(ccGui, chkShowFreeze, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkExcludeCapture, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkExcludeSecCapture, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkShowZoomLayer, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, btnHudGestures, "Button", "tabButton")
     btnHudGestures.OnEvent("Click", (*) => ShowHudGestureSettingsUI(cfg, state, "primary"))
-    for _, _optChk in [chkShowRow2, chkShowRow3, chkShowZoomLayer, chkStreamHud] {
+    for _, _optChk in [chkShowRow2, chkShowRow3, chkShowFreeze, chkShowZoomLayer, chkStreamHud] {
         _optChk.OnEvent("Click", ((c, *) => (c.Value ? chkShowExtra.Value := 1 : 0)).Bind(_optChk))
     }
 
@@ -2931,6 +2941,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         chkShowExtra.Value := cfg.ShowExtraHuds ? 1 : 0
         chkShowRow2.Value := cfg.ShowRow2RecChatHud ? 1 : 0
         chkShowRow3.Value := cfg.ShowRow3StudioSceneHud ? 1 : 0
+        chkShowFreeze.Value := cfg.ShowFreezeHud ? 1 : 0
         chkShowZoomLayer.Value := cfg.ShowZoomLayerHud ? 1 : 0
         chkSecondaryMic.Value := cfg.ShowSecondaryMicHud ? 1 : 0
         chkShowText.Value := cfg.ShowText ? 1 : 0
@@ -3063,6 +3074,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
             ShowZoomLayerHud: chkShowZoomLayer.Value,
             ShowRow2RecChatHud: chkShowRow2.Value,
             ShowRow3StudioSceneHud: chkShowRow3.Value,
+            ShowFreezeHud: chkShowFreeze.Value,
             ShowSecondaryMicHud: chkSecondaryMic.Value,
             ShowText: chkShowText.Value,
             MonoIcon: chkMonoIcon.Value,

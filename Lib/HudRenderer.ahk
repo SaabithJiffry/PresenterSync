@@ -376,15 +376,21 @@ ApplyStudioAppearance(cfg, state) {
     contentArgb := Gdip.HexToArgb(ic)
 
     if (cfg.ShowText) {
-        stIconW := Round(UIConstants.STUDIO_ICON_W * cfg.IndicatorScale)
-        stIconX := Round(UIConstants.STUDIO_ICON_X * cfg.IndicatorScale)
-        stGap := Round(UIConstants.LABEL_GAP_X * cfg.IndicatorScale)
-        stTextX := stIconX + stIconW + stGap
-        stTextW := Max(UIConstants.MIN_TEXT_WIDTH, state.studioW - stTextX - stIconX)
-        stIconSize := Max(1, Round(UIConstants.STUDIO_ICON_SIZE_TEXT * cfg.IndicatorScale))
+        compactStd := state.HasOwnProp("freezeW") && state.freezeW > 0
         stTextSize := Max(1, Round(UIConstants.STUDIO_TEXT_SIZE * cfg.IndicatorScale))
-        iconCfg := {text: Chr(0xE7F4), font: state.IconFont, size: stIconSize, color: contentArgb, x: stIconX, w: stIconW}
-        labelCfg := {text: "STUDIO", size: stTextSize, bold: true, color: contentArgb, x: stTextX, w: stTextW, align: 0}
+        if (compactStd) {
+            iconCfg := ""
+            labelCfg := {text: "STD", size: stTextSize, bold: true, color: contentArgb, x: 2, w: Max(1, pos.studioW - 4), align: 1, autoFit: true}
+        } else {
+            stIconW := Round(UIConstants.STUDIO_ICON_W * cfg.IndicatorScale)
+            stIconX := Round(UIConstants.STUDIO_ICON_X * cfg.IndicatorScale)
+            stGap := Round(UIConstants.LABEL_GAP_X * cfg.IndicatorScale)
+            stTextX := stIconX + stIconW + stGap
+            stTextW := Max(UIConstants.MIN_TEXT_WIDTH, state.studioW - stTextX - stIconX)
+            stIconSize := Max(1, Round(UIConstants.STUDIO_ICON_SIZE_TEXT * cfg.IndicatorScale))
+            iconCfg := {text: Chr(0xE7F4), font: state.IconFont, size: stIconSize, color: contentArgb, x: stIconX, w: stIconW}
+            labelCfg := {text: "STUDIO", size: stTextSize, bold: true, color: contentArgb, x: stTextX, w: stTextW, align: 0}
+        }
     } else {
         stIconSize := Max(1, Round(UIConstants.STUDIO_ICON_SIZE_ONLY * cfg.IndicatorScale))
         iconCfg := {text: Chr(0xE7F4), font: state.IconFont, size: stIconSize, color: contentArgb, x: 0, w: pos.studioW}
@@ -393,6 +399,49 @@ ApplyStudioAppearance(cfg, state) {
 
     studioHold := state.HasOwnProp("studioHoldProgress") ? Float(state.studioHoldProgress) : 0.0
     return Gdip.RenderPill(state.StudioGui.Hwnd, pos.studioX, pos.studioY, pos.studioW, pos.studioH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.studioH), iconCfg, labelCfg, 0.0, 0, studioHold, 0xFFA78BFA)
+}
+
+ApplyFreezeAppearance(cfg, state) {
+    if (!IsObject(state) || !state.HasOwnProp("FreezeGui") || !IsGuiValid(state.FreezeGui))
+        return false
+    pos := ComputeHudLayout(state, state.savedX, state.savedY, cfg)
+    if (!pos.HasOwnProp("freezeW") || pos.freezeW <= 0)
+        return false
+    avail := state.HasOwnProp("freezeFilterAvailable") && state.freezeFilterAvailable
+    isFrozen := avail && state.HasOwnProp("freezeFilterEnabled") && state.freezeFilterEnabled
+    if (isFrozen) {
+        bg := UIConstants.COLOR_FREEZE_ON
+        brd := UIConstants.BORDER_FREEZE_ON
+        ic := cfg.MonoIcon ? UIConstants.ICON_FREEZE_ON : "FFFFFF"
+        lbl := "FROZEN"
+        alpha := state.baseAlpha
+    } else if (avail) {
+        bg := UIConstants.COLOR_FREEZE_OFF
+        brd := UIConstants.BORDER_FREEZE_OFF
+        ic := cfg.MonoIcon ? UIConstants.ICON_FREEZE_OFF : "D1D5DB"
+        lbl := "FRZ"
+        alpha := state.baseAlpha
+    } else {
+        bg := UIConstants.COLOR_FREEZE_UNAVAIL
+        brd := UIConstants.BORDER_FREEZE_UNAVAIL
+        ic := UIConstants.ICON_FREEZE_UNAVAIL
+        lbl := "NO FRZ"
+        alpha := Min(state.baseAlpha, 165)
+    }
+    contentArgb := Gdip.HexToArgb(ic)
+    if (cfg.ShowText) {
+        frzTextSize := Max(1, Round(UIConstants.STUDIO_TEXT_SIZE * cfg.IndicatorScale))
+        iconCfg := ""
+        labelCfg := {text: lbl, size: frzTextSize, bold: true, color: contentArgb, x: 2, w: Max(1, pos.freezeW - 4), align: 1, autoFit: true}
+    } else {
+        frzIconSize := Max(1, Round(UIConstants.STUDIO_ICON_SIZE_ONLY * cfg.IndicatorScale))
+        iconCfg := {text: Chr(0xE769), font: state.IconFont, size: frzIconSize, color: contentArgb, x: 0, w: pos.freezeW}
+        labelCfg := ""
+    }
+    frzHold := avail && state.HasOwnProp("freezeHoldProgress") ? Float(state.freezeHoldProgress) : 0.0
+    frzStage := state.HasOwnProp("freezeHoldStage") ? Integer(state.freezeHoldStage) : 0
+    ringArgb := (frzStage >= 2) ? 0xFF38BDF8 : 0xFFF59E0B
+    return Gdip.RenderPill(state.FreezeGui.Hwnd, pos.freezeX, pos.freezeY, pos.freezeW, pos.freezeH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), alpha, GetCornerRadius(cfg, pos.freezeH), iconCfg, labelCfg, 0.0, 0, frzHold, ringArgb)
 }
 
 ToggleStreamHud(cfg, state := "", *) {
@@ -408,7 +457,7 @@ ToggleStreamHud(cfg, state := "", *) {
 DisableAllExtraHuds(cfg, state := "", rebuildTrayFn := "", *) {
     if (!IsObject(cfg))
         return false
-    for _, k in ["ShowExtraHuds", "ShowZoomLayerHud", "ShowRow2RecChatHud", "ShowRow3StudioSceneHud", "ShowStreamHud", "ShowSecondaryMicHud"] {
+    for _, k in ["ShowExtraHuds", "ShowZoomLayerHud", "ShowRow2RecChatHud", "ShowRow3StudioSceneHud", "ShowFreezeHud", "ShowStreamHud", "ShowSecondaryMicHud"] {
         if (cfg.HasOwnProp(k))
             cfg.%k% := false
         try cfg.WriteBool("Settings", k, false)
@@ -443,8 +492,8 @@ _EmitWatchdogAlert(cfg, state, diagCat, diagEvt, diagDetail, timelineMsg, banner
 
 _GetHudGuiPropNames(includeSecondary := true) {
     return includeSecondary
-        ? ["MicGui", "SecondaryMicGui", "ChatGui", "ZoomRecGui", "RecGui", "VCamGui", "StudioGui", "SceneGui", "StreamGui", "BitrateGui"]
-        : ["MicGui", "ChatGui", "ZoomRecGui", "RecGui", "VCamGui", "StudioGui", "SceneGui", "StreamGui", "BitrateGui"]
+        ? ["MicGui", "SecondaryMicGui", "ChatGui", "ZoomRecGui", "RecGui", "VCamGui", "StudioGui", "FreezeGui", "SceneGui", "StreamGui", "BitrateGui"]
+        : ["MicGui", "ChatGui", "ZoomRecGui", "RecGui", "VCamGui", "StudioGui", "FreezeGui", "SceneGui", "StreamGui", "BitrateGui"]
 }
 
 _FormatBitratePillLabel(kbps, healthState := "healthy", isReconn := false) {
@@ -727,6 +776,7 @@ RenderAllHudPills(cfg, state) {
     ApplyRecAppearance(cfg, state)
     ApplyVCamAppearance(cfg, state)
     ApplyStudioAppearance(cfg, state)
+    ApplyFreezeAppearance(cfg, state)
     ApplySceneAppearance(cfg, state)
     ApplyStreamAppearance(cfg, state)
     ApplyBitrateAppearance(cfg, state)
@@ -2630,26 +2680,31 @@ GetHudTierFlags(cfg) {
     ;   Layer 1: MicGui
     ;   Layer 2 (rowZoom): ChatGui + ZoomRecGui (Zoom/Conferencing dedicated tier)
     ;   Layer 3 (row2 / rowObsRec): RecGui + VCamGui (OBS Recording + Virtual Camera)
-    ;   Layer 4 (row3 / rowStudioScene): StudioGui + SceneGui
+    ;   Layer 4 (row3 / rowStudioScene): StudioGui + FreezeGui + SceneGui
     ;   Layer 5 (row4 / rowStream): StreamGui + BitrateGui
     if (!IsObject(cfg))
-        return { rowZoom: true, row2: true, row3: true, row4: true, showZoomChat: true, showZoomRec: true }
+        return { rowZoom: true, row2: true, row3: true, row4: true, showZoomChat: true, showZoomRec: true, showStudioScene: true, showFreeze: false }
     showExtra := cfg.HasOwnProp("ShowExtraHuds") ? !!cfg.ShowExtraHuds : true
     zFlag := (!cfg.HasOwnProp("ShowZoomLayerHud") || cfg.ShowZoomLayerHud)
     zChat := (!cfg.HasOwnProp("ShowZoomChatHud") || cfg.ShowZoomChatHud)
     zRec := (!cfg.HasOwnProp("ShowZoomRecHud") || cfg.ShowZoomRecHud)
     r2Flag := (!cfg.HasOwnProp("ShowRow2RecChatHud") || cfg.ShowRow2RecChatHud)
     r3Flag := (!cfg.HasOwnProp("ShowRow3StudioSceneHud") || cfg.ShowRow3StudioSceneHud)
+    frzFlag := (cfg.HasOwnProp("ShowFreezeHud") && cfg.ShowFreezeHud)
     strmFlag := (!cfg.HasOwnProp("ShowStreamHud") || cfg.ShowStreamHud)
     enableWS := cfg.HasOwnProp("EnableWS") ? !!cfg.EnableWS : true
     enableZoom := cfg.HasOwnProp("EnableZoom") ? !!cfg.EnableZoom : false
+    showStdScn := !!(showExtra && enableWS && r3Flag)
+    showFrz := !!(showExtra && enableWS && frzFlag)
     return {
         rowZoom: !!(showExtra && enableZoom && zFlag && (zChat || zRec)),
         row2: !!(showExtra && enableWS && r2Flag),
-        row3: !!(showExtra && enableWS && r3Flag),
+        row3: !!(showStdScn || showFrz),
         row4: !!(showExtra && enableWS && strmFlag),
         showZoomChat: zChat,
-        showZoomRec: zRec
+        showZoomRec: zRec,
+        showStudioScene: showStdScn,
+        showFreeze: showFrz
     }
 }
 
@@ -2976,11 +3031,14 @@ ComputeHudLayout(state, anchorX, anchorY, cfg := "") {
     recW := state.HasOwnProp("recW") ? state.recW : 40
     vcW := state.HasOwnProp("vcamW") ? state.vcamW : 34
     stuW := state.HasOwnProp("studioW") ? state.studioW : 28
+    frzW := state.HasOwnProp("freezeW") ? state.freezeW : 0
     scnW := state.HasOwnProp("sceneW") ? state.sceneW : 46
+    r3Gap := (state.HasOwnProp("row3Gap") && state.row3Gap > 0) ? state.row3Gap : gap
+    r3OffX := state.HasOwnProp("row3OffsetX") ? state.row3OffsetX : 0
     strmW := state.HasOwnProp("streamW") ? state.streamW : 40
     brW := state.HasOwnProp("bitrateW") ? state.bitrateW : Max(8, state.baseWidth - gap - strmW)
 
-    ; Gapless 5-layer stacking bottom->top: L1 Mic -> L2 Zoom -> L3 OBS Rec+VCam -> L4 Studio+Scene -> L5 Stream+Bitrate
+    ; Gapless 5-layer stacking bottom->top: L1 Mic -> L2 Zoom -> L3 OBS Rec+VCam -> L4 Studio+Freeze+Scene -> L5 Stream+Bitrate
     cursorY := anchorY
     zoomY := cursorY - zoomH - gap
     if (tiers.HasOwnProp("rowZoom") && tiers.rowZoom)
@@ -2995,6 +3053,22 @@ ComputeHudLayout(state, anchorX, anchorY, cfg := "") {
 
     chatX := anchorX
     zRecX := (chatW > 0) ? (anchorX + chatW + gap) : anchorX
+
+    row3StartX := anchorX + r3OffX
+    if (r3OffX < 0 && IsSet(CaptureSafety)) {
+        mons := CaptureSafety.GetMonitorWorkAreas()
+        for _, m in mons {
+            if (anchorX >= m.left && anchorX < m.right && anchorY >= m.top && anchorY < m.bottom) {
+                if (row3StartX < m.left)
+                    row3StartX := m.left
+                break
+            }
+        }
+    }
+    studioX := row3StartX
+    freezeX := (stuW > 0) ? (studioX + stuW + r3Gap) : row3StartX
+    sceneX := (frzW > 0) ? (freezeX + frzW + r3Gap) : (studioX + stuW + r3Gap)
+
     return {
         micX: anchorX,
         micY: anchorY,
@@ -3016,11 +3090,15 @@ ComputeHudLayout(state, anchorX, anchorY, cfg := "") {
         vcamY: recY,
         vcamW: vcW,
         vcamH: recH,
-        studioX: anchorX,
+        studioX: studioX,
         studioY: row3Y,
         studioW: stuW,
         studioH: r3H,
-        sceneX: anchorX + stuW + gap,
+        freezeX: freezeX,
+        freezeY: row3Y,
+        freezeW: frzW,
+        freezeH: r3H,
+        sceneX: sceneX,
         sceneY: row3Y,
         sceneW: scnW,
         sceneH: r3H,
@@ -3054,9 +3132,11 @@ UpdateHudLayout(state, anchorX := "", anchorY := "", skipHwnd := 0) {
         state.RecGui.Move(pos.recX, pos.recY, pos.recW, pos.recH)
     if (IsObject(state.VCamGui) && state.VCamGui.Hwnd != skipHwnd)
         state.VCamGui.Move(pos.vcamX, pos.vcamY, pos.vcamW, pos.vcamH)
-    if (IsObject(state.StudioGui) && state.StudioGui.Hwnd != skipHwnd)
+    if (IsObject(state.StudioGui) && state.StudioGui.Hwnd != skipHwnd && pos.studioW > 0)
         state.StudioGui.Move(pos.studioX, pos.studioY, pos.studioW, pos.studioH)
-    if (IsObject(state.SceneGui) && state.SceneGui.Hwnd != skipHwnd)
+    if (state.HasOwnProp("FreezeGui") && IsObject(state.FreezeGui) && state.FreezeGui.Hwnd != skipHwnd && pos.freezeW > 0)
+        state.FreezeGui.Move(pos.freezeX, pos.freezeY, pos.freezeW, pos.freezeH)
+    if (IsObject(state.SceneGui) && state.SceneGui.Hwnd != skipHwnd && pos.sceneW > 0)
         state.SceneGui.Move(pos.sceneX, pos.sceneY, pos.sceneW, pos.sceneH)
     if (IsObject(state.StreamGui) && state.StreamGui.Hwnd != skipHwnd)
         state.StreamGui.Move(pos.streamX, pos.streamY, pos.streamW, pos.streamH)
@@ -3146,15 +3226,36 @@ UpdateHudVisibility(cfg, state) {
     }
 
     if (tiers.row3 && !tallyDotMode) {
-        ApplyStudioAppearance(cfg, state)
-        state.StudioGui.Show(Format("NoActivate x{} y{} w{} h{}", pos.studioX, pos.studioY, pos.studioW, pos.studioH))
-        ApplySceneAppearance(cfg, state)
-        state.SceneGui.Show(Format("NoActivate x{} y{} w{} h{}", pos.sceneX, pos.sceneY, pos.sceneW, pos.sceneH))
+        if (tiers.showStudioScene && pos.studioW > 0 && IsObject(state.StudioGui)) {
+            ApplyStudioAppearance(cfg, state)
+            state.StudioGui.Show(Format("NoActivate x{} y{} w{} h{}", pos.studioX, pos.studioY, pos.studioW, pos.studioH))
+        } else if (IsObject(state.StudioGui)) {
+            state.StudioGui.Hide()
+        }
+        if (tiers.showFreeze && pos.freezeW > 0 && state.HasOwnProp("FreezeGui") && IsObject(state.FreezeGui)) {
+            ApplyFreezeAppearance(cfg, state)
+            state.FreezeGui.Show(Format("NoActivate x{} y{} w{} h{}", pos.freezeX, pos.freezeY, pos.freezeW, pos.freezeH))
+        } else if (state.HasOwnProp("FreezeGui") && IsObject(state.FreezeGui)) {
+            state.FreezeGui.Hide()
+        }
+        if (tiers.showStudioScene && pos.sceneW > 0 && IsObject(state.SceneGui)) {
+            ApplySceneAppearance(cfg, state)
+            state.SceneGui.Show(Format("NoActivate x{} y{} w{} h{}", pos.sceneX, pos.sceneY, pos.sceneW, pos.sceneH))
+        } else {
+            if (state.HasOwnProp("sceneMarqueeTimerFn") && state.sceneMarqueeTimerFn)
+                SetTimer(state.sceneMarqueeTimerFn, 0)
+            if (IsObject(state.SceneGui))
+                state.SceneGui.Hide()
+        }
     } else {
         if (state.HasOwnProp("sceneMarqueeTimerFn") && state.sceneMarqueeTimerFn)
             SetTimer(state.sceneMarqueeTimerFn, 0)
-        state.StudioGui.Hide()
-        state.SceneGui.Hide()
+        if (IsObject(state.StudioGui))
+            state.StudioGui.Hide()
+        if (state.HasOwnProp("FreezeGui") && IsObject(state.FreezeGui))
+            state.FreezeGui.Hide()
+        if (IsObject(state.SceneGui))
+            state.SceneGui.Hide()
     }
 
     if (tiers.row4 && !tallyDotMode) {
@@ -3341,6 +3442,7 @@ IsHudHwnd(state, hwnd) {
         || (IsObject(state.RecGui) && hwnd == state.RecGui.Hwnd)
         || (IsObject(state.VCamGui) && hwnd == state.VCamGui.Hwnd)
         || (IsObject(state.StudioGui) && hwnd == state.StudioGui.Hwnd)
+        || (state.HasOwnProp("FreezeGui") && IsObject(state.FreezeGui) && hwnd == state.FreezeGui.Hwnd)
         || (IsObject(state.SceneGui) && hwnd == state.SceneGui.Hwnd)
         || (IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd)
         || (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd)
@@ -3365,9 +3467,21 @@ AnchorFromHwnd(state, hwnd, X, Y) {
         X := X - state.recW - state.hudGap
         Y := Y + rzOff + r2Off
     } else if (IsObject(state.StudioGui) && hwnd == state.StudioGui.Hwnd) {
+        r3OffX := state.HasOwnProp("row3OffsetX") ? state.row3OffsetX : 0
+        X := X - r3OffX
+        Y := Y + rzOff + r2Off + r3Off
+    } else if (state.HasOwnProp("FreezeGui") && IsObject(state.FreezeGui) && hwnd == state.FreezeGui.Hwnd) {
+        r3OffX := state.HasOwnProp("row3OffsetX") ? state.row3OffsetX : 0
+        r3Gap := (state.HasOwnProp("row3Gap") && state.row3Gap > 0) ? state.row3Gap : state.hudGap
+        stuW := state.HasOwnProp("studioW") ? state.studioW : 0
+        X := X - r3OffX - (stuW > 0 ? (stuW + r3Gap) : 0)
         Y := Y + rzOff + r2Off + r3Off
     } else if (IsObject(state.SceneGui) && hwnd == state.SceneGui.Hwnd) {
-        X := X - state.studioW - state.hudGap
+        r3OffX := state.HasOwnProp("row3OffsetX") ? state.row3OffsetX : 0
+        r3Gap := (state.HasOwnProp("row3Gap") && state.row3Gap > 0) ? state.row3Gap : state.hudGap
+        stuW := state.HasOwnProp("studioW") ? state.studioW : 0
+        frzW := state.HasOwnProp("freezeW") ? state.freezeW : 0
+        X := X - r3OffX - stuW - r3Gap - (frzW > 0 ? (frzW + r3Gap) : 0)
         Y := Y + rzOff + r2Off + r3Off
     } else if (IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd) {
         Y := Y + rzOff + r2Off + r3Off + r4Off
@@ -3917,7 +4031,7 @@ WaitStudioLongPress(startMX, startMY, downTick, onProgressFn := "") {
     return "tap"
 }
 
-WaitTwoStagePillGesture(startMX, startMY, downTick, mapping, onProgressFn := "", longMs := 600, veryLongMs := 1400, tapMaxMs := 320, dragSlop := 4) {
+WaitTwoStagePillGesture(startMX, startMY, downTick, mapping, onProgressFn := "", longMs := 600, veryLongMs := 1400, tapMaxMs := 320, dragSlop := 4, cancelCheckFn := "") {
     hasLong := IsObject(mapping) && mapping.HasOwnProp("long") && mapping.long != "Off"
     hasVeryLong := IsObject(mapping) && mapping.HasOwnProp("veryLong") && mapping.veryLong != "Off"
     longMs := Max(300, Integer(longMs))
@@ -3927,6 +4041,8 @@ WaitTwoStagePillGesture(startMX, startMY, downTick, mapping, onProgressFn := "",
     lastStage := -1
     try {
         while (GetKeyState("LButton", "P")) {
+            if (IsObject(cancelCheckFn) && cancelCheckFn.Call())
+                return { verdict: "cancel", elapsedMs: A_TickCount - downTick }
             MouseGetPos(&mx, &my)
             if (Abs(mx - startMX) > dragSlop || Abs(my - startMY) > dragSlop)
                 return { verdict: "drag", elapsedMs: A_TickCount - downTick }
@@ -4072,6 +4188,13 @@ ExecutePrimaryPillGestureAction(cfg, state, pillKey, actionName, gestureKind := 
     if (act = "ResetActiveScene") {
         if (IsSet(ExecuteHostResetActiveScene))
             return ExecuteHostResetActiveScene(cfg, state)
+        return false
+    }
+    if (act = "ToggleFreezeFilter" || act = "EnableFreezeFilter" || act = "DisableFreezeFilter") {
+        if (IsSet(ExecuteHostToggleFreezeFilter)) {
+            mode := (act = "EnableFreezeFilter") ? "enable" : ((act = "DisableFreezeFilter") ? "disable" : "toggle")
+            return ExecuteHostToggleFreezeFilter(cfg, state, mode)
+        }
         return false
     }
     return false
@@ -4251,8 +4374,65 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
         dragInitiated := true
     }
 
+    if (clickActionsEnabled && state.HasOwnProp("FreezeGui") && IsObject(state.FreezeGui) && hwnd == state.FreezeGui.Hwnd) {
+        frzAvail := state.HasOwnProp("freezeFilterAvailable") && state.freezeFilterAvailable
+        if (!frzAvail) {
+            ; Non-triggerable when unavailable; still allow drag (>4px) when unlocked
+            noFrzMap := { single: "Off", double: "Off", long: "Off", veryLong: "Off" }
+            noFrzRes := WaitTwoStagePillGesture(startMX, startMY, downTick, noFrzMap, "", UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
+            if (noFrzRes.verdict != "drag") {
+                CoordMode("Mouse", prevMouseMode)
+                if (IsSet(ShowCaptureSafeMicroToast))
+                    ShowCaptureSafeMicroToast("No Freeze filter on active scene", UIConstants.TOOLTIP_DURATION_MS)
+                return
+            }
+            if (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition) {
+                CoordMode("Mouse", prevMouseMode)
+                return
+            }
+            dragInitiated := true
+        } else {
+            frzMap := ResolvePillGestureMapping(cfg, "freeze", "primary")
+            startScene := state.HasOwnProp("currentSceneName") ? state.currentSceneName : ""
+            UpdateFreezeHold(p, stg := 0) {
+                curHold := state.HasOwnProp("freezeHoldProgress") ? Float(state.freezeHoldProgress) : 0.0
+                curStg := state.HasOwnProp("freezeHoldStage") ? state.freezeHoldStage : 0
+                if (p != curHold || stg != curStg) {
+                    state.freezeHoldProgress := p
+                    state.freezeHoldStage := stg
+                    ApplyFreezeAppearance(cfg, state)
+                }
+            }
+            frzCancelFn := () => (!state.HasOwnProp("freezeFilterAvailable") || !state.freezeFilterAvailable || (state.HasOwnProp("currentSceneName") && state.currentSceneName != startScene))
+            frzRes := WaitTwoStagePillGesture(startMX, startMY, downTick, frzMap, UpdateFreezeHold, UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS, 320, 4, frzCancelFn)
+            if (frzRes.verdict = "long" || frzRes.verdict = "very_long") {
+                CoordMode("Mouse", prevMouseMode)
+                act := (frzRes.verdict = "very_long") ? frzMap.veryLong : frzMap.long
+                ExecutePrimaryPillGestureAction(cfg, state, "freeze", act, frzRes.verdict)
+                return
+            }
+            if (frzRes.verdict = "tap") {
+                CoordMode("Mouse", prevMouseMode)
+                if (frzMap.single = "Off" && frzMap.double = "Off") {
+                    if (IsSet(ShowCaptureSafeMicroToast))
+                        ShowCaptureSafeMicroToast("Hold Freeze pill (0.6s) to toggle Freeze filter", UIConstants.TOOLTIP_DURATION_MS)
+                } else {
+                    DispatchPillTapWithDoubleTap(state, "freeze", frzMap.single, frzMap.double, (a, gk) => ExecutePrimaryPillGestureAction(cfg, state, "freeze", a, gk))
+                }
+                return
+            }
+            if (frzRes.verdict = "cancel" || (cfg.HasOwnProp("LockHudPosition") && cfg.LockHudPosition)) {
+                CoordMode("Mouse", prevMouseMode)
+                return
+            }
+            dragInitiated := true
+        }
+    }
+
     if (clickActionsEnabled && IsObject(state.SceneGui) && hwnd == state.SceneGui.Hwnd) {
         scMap := ResolvePillGestureMapping(cfg, "scene", "primary")
+        startProgScene := state.HasOwnProp("currentSceneName") ? state.currentSceneName : ""
+        startPrevScene := state.HasOwnProp("previewSceneName") ? state.previewSceneName : ""
         UpdateSceneHold(p, stg := 0) {
             curHold := state.HasOwnProp("sceneHoldProgress") ? Float(state.sceneHoldProgress) : 0.0
             curStg := state.HasOwnProp("sceneHoldStage") ? state.sceneHoldStage : 0
@@ -4262,7 +4442,8 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
                 ApplySceneAppearance(cfg, state, true)
             }
         }
-        scRes := WaitTwoStagePillGesture(startMX, startMY, downTick, scMap, UpdateSceneHold, UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
+        scCancelFn := () => ((state.HasOwnProp("currentSceneName") && state.currentSceneName != startProgScene) || (state.HasOwnProp("previewSceneName") && state.previewSceneName != startPrevScene))
+        scRes := WaitTwoStagePillGesture(startMX, startMY, downTick, scMap, UpdateSceneHold, UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS, 320, 4, scCancelFn)
         if (scRes.verdict = "long" || scRes.verdict = "very_long") {
             CoordMode("Mouse", prevMouseMode)
             act := (scRes.verdict = "very_long") ? scMap.veryLong : scMap.long
@@ -4329,6 +4510,7 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
     state.currentAlpha := (state.HasOwnProp("isAutoDodged") && state.isAutoDodged) ? Min(state.baseAlpha, UIConstants.DODGE_ALPHA) : state.baseAlpha
     ApplyMicAppearance(cfg, state)
     if (!IsHudSuppressed(cfg) && cfg.ShowExtraHuds && cfg.EnableWS) {
+        ApplyFreezeAppearance(cfg, state)
         ApplySceneAppearance(cfg, state)
         if (!cfg.HasOwnProp("ShowStreamHud") || cfg.ShowStreamHud) {
             ApplyStreamAppearance(cfg, state)
@@ -4403,7 +4585,7 @@ WM_DISPLAYCHANGE(cfg, state, *) {
 ToggleHudOptionAndRebuild(cfg, state, propName, cfgSection, refreshFn, rebuildTrayFn, afterFn := "") {
     cfg.%propName% := !cfg.%propName%
     cfg.WriteBool(cfgSection, propName, cfg.%propName%)
-    if (cfg.%propName% && cfgSection = "Settings" && (propName = "ShowZoomLayerHud" || propName = "ShowRow2RecChatHud" || propName = "ShowRow3StudioSceneHud" || propName = "ShowStreamHud")) {
+    if (cfg.%propName% && cfgSection = "Settings" && (propName = "ShowZoomLayerHud" || propName = "ShowRow2RecChatHud" || propName = "ShowRow3StudioSceneHud" || propName = "ShowFreezeHud" || propName = "ShowStreamHud")) {
         if (!cfg.HasOwnProp("ShowExtraHuds") || !cfg.ShowExtraHuds) {
             cfg.ShowExtraHuds := true
             try cfg.WriteBool("Settings", "ShowExtraHuds", true)

@@ -141,6 +141,16 @@ class UIConstants {
     static BORDER_STUDIO_ON := 0xED3A7C
     static ICON_STUDIO_ON := "4C1D95"
 
+    static COLOR_FREEZE_ON := "0284C7"
+    static BORDER_FREEZE_ON := 0xF8BD38
+    static ICON_FREEZE_ON := "E0F2FE"
+    static COLOR_FREEZE_OFF := "374151"
+    static BORDER_FREEZE_OFF := 0x514137
+    static ICON_FREEZE_OFF := "9CA3AF"
+    static COLOR_FREEZE_UNAVAIL := "1E293B"
+    static BORDER_FREEZE_UNAVAIL := 0x554133
+    static ICON_FREEZE_UNAVAIL := "64748B"
+
     static COLOR_STREAM_OFF := "374151"
     static ICON_STREAM_OFF := "9CA3AF"
     static COLOR_STREAM_LIVE := "E11D48"
@@ -1767,6 +1777,7 @@ class Config {
     ShowZoomRecHud := true
     ShowRow2RecChatHud := false
     ShowRow3StudioSceneHud := false
+    ShowFreezeHud := false
     ShowSecondaryMicHud := false
     HudVisibilityMode := "Always"
     ThemeMode := "System"
@@ -1842,6 +1853,11 @@ class Config {
     SuspendHotkey := "^!+F12"
     RemoteInfoHotkey := "None"
     ResetSceneHotkey := ""
+    FreezeFilterHotkey := ""
+    FreezeSingleTapAction := "Off"
+    FreezeDoubleTapAction := "Off"
+    FreezeLongPressAction := "ToggleFreezeFilter"
+    FreezeVeryLongPressAction := "Off"
     SceneResetDelayMs := 150
     GestureConfigVersion := 0
     MicSingleTapAction := "ToggleMute"
@@ -2071,6 +2087,7 @@ class Config {
         this.ShowZoomRecHud := this.ReadBool("Settings", "ShowZoomRecHud", true)
         this.ShowRow2RecChatHud := this.ReadBool("Settings", "ShowRow2RecChatHud", false)
         this.ShowRow3StudioSceneHud := this.ReadBool("Settings", "ShowRow3StudioSceneHud", false)
+        this.ShowFreezeHud := this.ReadBool("Settings", "ShowFreezeHud", false)
         this.ShowSecondaryMicHud := this.ReadBool("Settings", "ShowSecondaryMicHud", false)
         this.HudVisibilityMode := NormalizeHudVisibilityMode(this.Read("Settings", "HudVisibilityMode", "Always"))
         rawTheme := StrLower(Trim(this.Read("Settings", "ThemeMode", "System")))
@@ -2151,6 +2168,13 @@ class Config {
         this.ResetSceneHotkey := Trim(this.Read("Settings", "ResetSceneHotkey", ""))
         if (StrLower(this.ResetSceneHotkey) = "none")
             this.ResetSceneHotkey := ""
+        this.FreezeFilterHotkey := Trim(this.Read("Settings", "FreezeFilterHotkey", ""))
+        if (StrLower(this.FreezeFilterHotkey) = "none")
+            this.FreezeFilterHotkey := ""
+        this.FreezeSingleTapAction := NormalizePillGestureAction("freeze", this.Read("Gestures", "FreezeSingleTapAction", "Off"), "Off")
+        this.FreezeDoubleTapAction := NormalizePillGestureAction("freeze", this.Read("Gestures", "FreezeDoubleTapAction", "Off"), "Off")
+        this.FreezeLongPressAction := NormalizePillGestureAction("freeze", this.Read("Gestures", "FreezeLongPressAction", "ToggleFreezeFilter"), "ToggleFreezeFilter")
+        this.FreezeVeryLongPressAction := NormalizePillGestureAction("freeze", this.Read("Gestures", "FreezeVeryLongPressAction", "Off"), "Off")
         this.EnableRemoteConnections := this.ReadBool("Settings", "EnableRemoteConnections", true)
         this.IncludeVirtualAdapters := this.ReadBool("Settings", "IncludeVirtualAdapters", false)
         this.SuspendHotkey := this.Read("Settings", "SuspendHotkey", "^!+F12")
@@ -2242,6 +2266,7 @@ class Config {
         this.ShowZoomRecHud := true
         this.ShowRow2RecChatHud := false
         this.ShowRow3StudioSceneHud := false
+        this.ShowFreezeHud := false
         this.ShowSecondaryMicHud := false
         this.ThemeMode := "System"
         this.HudColorPreset := "Standard"
@@ -2271,6 +2296,7 @@ class Config {
         this.Write("Settings", "ShowZoomRecHud", 1)
         this.Write("Settings", "ShowRow2RecChatHud", 0)
         this.Write("Settings", "ShowRow3StudioSceneHud", 0)
+        this.Write("Settings", "ShowFreezeHud", 0)
         this.Write("Settings", "ShowSecondaryMicHud", 0)
         this.Write("Settings", "ThemeMode", "System")
         this.Write("Settings", "HudColorPreset", "Standard")
@@ -2354,6 +2380,7 @@ class Config {
             { sec: "Settings", key: "ShowZoomRecHud", prop: "ShowZoomRecHud", kind: "bool" },
             { sec: "Settings", key: "ShowRow2RecChatHud", prop: "ShowRow2RecChatHud", kind: "bool" },
             { sec: "Settings", key: "ShowRow3StudioSceneHud", prop: "ShowRow3StudioSceneHud", kind: "bool" },
+            { sec: "Settings", key: "ShowFreezeHud", prop: "ShowFreezeHud", kind: "bool" },
             { sec: "Settings", key: "ShowSecondaryMicHud", prop: "ShowSecondaryMicHud", kind: "bool" },
             { sec: "Settings", key: "ThemeMode", prop: "ThemeMode", kind: "str" },
             { sec: "Settings", key: "HudColorPreset", prop: "HudColorPreset", kind: "str" },
@@ -2412,6 +2439,7 @@ class Config {
             { sec: "Settings", key: "IncludeVirtualAdapters", prop: "IncludeVirtualAdapters", kind: "bool" },
             { sec: "Settings", key: "RemoteInfoHotkey", prop: "RemoteInfoHotkey", kind: "str" },
             { sec: "Settings", key: "ResetSceneHotkey", prop: "ResetSceneHotkey", kind: "str" },
+            { sec: "Settings", key: "FreezeFilterHotkey", prop: "FreezeFilterHotkey", kind: "str" },
             { sec: "Settings", key: "SceneResetDelayMs", prop: "SceneResetDelayMs", kind: "int" },
             { sec: "Settings", key: "FreezeMonitorEnabled", prop: "FreezeMonitorEnabled", kind: "bool" },
             { sec: "Settings", key: "FreezeMonitorMode", prop: "FreezeMonitorMode", kind: "str" },
@@ -2979,20 +3007,63 @@ class OverlayState {
         }
         this.vcamW := Max(UIConstants.MIN_TEXT_WIDTH, this.baseWidth - this.hudGap - this.recW)
 
-        ; Layer 4: Studio + Scene (StudioGui + SceneGui)
-        minStudioW := Round((this.baseWidth - this.hudGap) * UIConstants.STUDIO_WIDTH_RATIO)
-        if (cfg.ShowText) {
-            stIconW := Round(UIConstants.STUDIO_ICON_W * cfg.IndicatorScale)
-            stIconX := Round(UIConstants.STUDIO_ICON_X * cfg.IndicatorScale)
-            stGap := Round(UIConstants.LABEL_GAP_X * cfg.IndicatorScale)
-            stTextSize := Max(1, Round(UIConstants.STUDIO_TEXT_SIZE * cfg.IndicatorScale))
-            reqStudioW := stIconX + stIconW + stGap + Gdip.MeasureTextWidth("STUDIO", "Segoe UI", stTextSize, 1) + stIconX
-            this.studioW := Max(minStudioW, reqStudioW)
-        } else {
-            this.studioW := minStudioW
-        }
+        ; Layer 4: Studio + Freeze Filter + Scene ([STD 36px] +4+ [FRZ 48px] +4+ [Scene 102px] = 194px @ 1.0x, right-flush)
+        showStdScn := (!IsObject(cfg) || !cfg.HasOwnProp("ShowRow3StudioSceneHud") || cfg.ShowRow3StudioSceneHud)
+        showFrz := (IsObject(cfg) && cfg.HasOwnProp("ShowFreezeHud") && cfg.ShowFreezeHud)
+        if (!this.HasOwnProp("FreezeGui"))
+            this.FreezeGui := ""
+        if (!this.HasOwnProp("freezeFilterAvailable"))
+            this.freezeFilterAvailable := false
+        if (!this.HasOwnProp("freezeFilterEnabled"))
+            this.freezeFilterEnabled := false
+        if (!this.HasOwnProp("freezeFilterSource"))
+            this.freezeFilterSource := ""
+        if (!this.HasOwnProp("freezeFilterName"))
+            this.freezeFilterName := ""
+        if (!this.HasOwnProp("freezeFilterTargets"))
+            this.freezeFilterTargets := []
+        if (!this.HasOwnProp("freezeHoldProgress"))
+            this.freezeHoldProgress := 0.0
+        if (!this.HasOwnProp("freezeHoldStage"))
+            this.freezeHoldStage := 0
 
-        this.sceneW := Max(UIConstants.MIN_TEXT_WIDTH, this.baseWidth - this.hudGap - this.studioW)
+        if (showStdScn && showFrz) {
+            this.row3Gap := Max(UIConstants.MIN_HUD_GAP, Round(4 * cfg.IndicatorScale))
+            if (cfg.ShowText) {
+                this.studioW := Round(36 * cfg.IndicatorScale)
+                this.freezeW := Round(48 * cfg.IndicatorScale)
+                this.sceneW := Round(102 * cfg.IndicatorScale)
+                row3TotalW := this.studioW + this.row3Gap + this.freezeW + this.row3Gap + this.sceneW
+                this.row3OffsetX := this.baseWidth - row3TotalW ; right-flush (-26px @ 1.0x)
+            } else {
+                this.studioW := Max(16, Round((this.baseWidth - 2 * this.row3Gap) / 3.0))
+                this.freezeW := this.studioW
+                this.sceneW := Max(UIConstants.MIN_TEXT_WIDTH, this.baseWidth - 2 * this.row3Gap - this.studioW - this.freezeW)
+                this.row3OffsetX := 0
+            }
+        } else if (showFrz && !showStdScn) {
+            this.row3Gap := this.hudGap
+            this.studioW := 0
+            this.sceneW := 0
+            this.freezeW := cfg.ShowText ? Round(54 * cfg.IndicatorScale) : Round(36 * cfg.IndicatorScale)
+            this.row3OffsetX := this.baseWidth - this.freezeW
+        } else {
+            this.row3Gap := this.hudGap
+            this.freezeW := 0
+            this.row3OffsetX := 0
+            minStudioW := Round((this.baseWidth - this.hudGap) * UIConstants.STUDIO_WIDTH_RATIO)
+            if (cfg.ShowText) {
+                stIconW := Round(UIConstants.STUDIO_ICON_W * cfg.IndicatorScale)
+                stIconX := Round(UIConstants.STUDIO_ICON_X * cfg.IndicatorScale)
+                stGap := Round(UIConstants.LABEL_GAP_X * cfg.IndicatorScale)
+                stTextSize := Max(1, Round(UIConstants.STUDIO_TEXT_SIZE * cfg.IndicatorScale))
+                reqStudioW := stIconX + stIconW + stGap + Gdip.MeasureTextWidth("STUDIO", "Segoe UI", stTextSize, 1) + stIconX
+                this.studioW := Max(minStudioW, reqStudioW)
+            } else {
+                this.studioW := minStudioW
+            }
+            this.sceneW := Max(UIConstants.MIN_TEXT_WIDTH, this.baseWidth - this.hudGap - this.studioW)
+        }
 
         ; Layer 5: Streaming + Live Bitrate (StreamGui + BitrateGui)
         minStreamW := Round((this.baseWidth - this.hudGap) * UIConstants.STREAM_WIDTH_RATIO)
@@ -3328,6 +3399,8 @@ GetAllowedPillGestureActions(pillKind) {
         return ["Off", "ToggleMute", "MuteOnly", "UnmuteOnly", "ResetActiveScene"]
     if (pk = "rec")
         return ["Off", "StartRec", "PauseResumeRec", "StopRec", "ToggleRec"]
+    if (pk = "freeze")
+        return ["Off", "ToggleFreezeFilter", "EnableFreezeFilter", "DisableFreezeFilter"]
     return ["Off", "TransitionScene", "OpenSceneMenu", "ResetActiveScene"]
 }
 
@@ -3343,7 +3416,10 @@ GetPillGestureDisplayLabel(actionId) {
         "ToggleRec", "Start / Pause Recording",
         "TransitionScene", "Transition Scene",
         "OpenSceneMenu", "Open Scene Switcher",
-        "ResetActiveScene", "Reset Active OBS Source"
+        "ResetActiveScene", "Reset Active OBS Source",
+        "ToggleFreezeFilter", "Toggle Freeze Filter",
+        "EnableFreezeFilter", "Enable Freeze Filter",
+        "DisableFreezeFilter", "Disable Freeze Filter"
     )
     return labels.Has(actionId) ? labels[actionId] : actionId
 }
@@ -3371,13 +3447,14 @@ GetDefaultPillGestures(surface := "primary") {
     return Map(
         "MicSingleTapAction", "ToggleMute", "MicDoubleTapAction", "Off", "MicLongPressAction", "Off", "MicVeryLongPressAction", "Off",
         "RecSingleTapAction", "Off", "RecDoubleTapAction", "Off", "RecLongPressAction", "PauseResumeRec", "RecVeryLongPressAction", "StopRec",
-        "SceneSingleTapAction", "Off", "SceneDoubleTapAction", "Off", "SceneLongPressAction", "TransitionScene", "SceneVeryLongPressAction", "ResetActiveScene"
+        "SceneSingleTapAction", "Off", "SceneDoubleTapAction", "Off", "SceneLongPressAction", "TransitionScene", "SceneVeryLongPressAction", "ResetActiveScene",
+        "FreezeSingleTapAction", "Off", "FreezeDoubleTapAction", "Off", "FreezeLongPressAction", "ToggleFreezeFilter", "FreezeVeryLongPressAction", "Off"
     )
 }
 
 ResolvePillGestureMapping(cfg, pillKind, surface := "primary") {
     pk := StrLower(Trim(String(pillKind)))
-    pref := (pk = "mic") ? "Mic" : ((pk = "rec") ? "Rec" : "Scene")
+    pref := (pk = "mic") ? "Mic" : ((pk = "rec") ? "Rec" : ((pk = "freeze") ? "Freeze" : "Scene"))
     defs := GetDefaultPillGestures(surface)
     sDef := defs[pref "SingleTapAction"], dDef := defs[pref "DoubleTapAction"]
     lDef := defs[pref "LongPressAction"], vlDef := defs[pref "VeryLongPressAction"]

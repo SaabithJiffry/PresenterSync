@@ -798,6 +798,16 @@ EvaluateSceneFreezeSample(cfg, state, sample, nowTick := "") {
         return state.sceneFreezeState
     }
 
+    ; #4 Freeze Filter Alert Interlock: when OBS Freeze Filter is intentionally enabled,
+    ; suppress Tier 2/3 MAD==0 false-positive "frozen" alerts while keeping Tier 1/1.5 active!
+    if (state.HasOwnProp("freezeFilterEnabled") && state.freezeFilterEnabled) {
+        fst.camFreezeSince := 0
+        fst.slidesFreezeSince := 0
+        if (state.sceneFreezeState = "frozen")
+            _ClearFreezeStateToOk(cfg, state, fst, true)
+        return state.sceneFreezeState
+    }
+
     ; Noise-resilient motion deadband (#11):
     ; - Capture-card / MJPEG quantization noise <= 0.85 MAD still counts as frozen.
     ; - Require 2 consecutive moving frames (> 0.85) OR single strong motion (>= 2.5) to auto-clear.
@@ -1046,9 +1056,29 @@ NotifyFreezeMonitorSceneChanged(state, cfg := "") {
     if (!IsObject(fst))
         return
     fst.prevObsLuma := ""
+    fst.secPrevObsLuma := ""
     fst.crawlCtx := ""
     fst.pollInFlight := false
     _ClearFreezeStateToOk(cfg, state, fst, IsObject(cfg))
+}
+
+; #4 Freeze Filter Interlock hook: immediately clears active "frozen" banner on enable, resets baseline cleanly on disable
+NotifyFreezeFilterInterlockChanged(cfg, state, isEnabled) {
+    fst := EnsureFreezeState(state)
+    if (!IsObject(fst))
+        return false
+    fst.camFreezeSince := 0
+    fst.slidesFreezeSince := 0
+    fst.secSlidesFreezeSince := 0
+    if (isEnabled) {
+        if (state.HasOwnProp("sceneFreezeState") && state.sceneFreezeState = "frozen")
+            _ClearFreezeStateToOk(cfg, state, fst, IsObject(cfg))
+    } else {
+        fst.prevObsLuma := ""
+        fst.secPrevObsLuma := ""
+        fst.lastFrameChangeTick := A_TickCount
+    }
+    return true
 }
 
 _PollSceneFreezeTick(cfg, state, *) {
@@ -1233,6 +1263,12 @@ EvaluateSecondarySlidesFreezeSample(cfg, state, secSourceName, secLuma, localCha
     if (secLuma.HasOwnProp("corruption") && IsObject(secLuma.corruption) && secLuma.corruption.detected) {
         _SetSceneFreezeAlertState(cfg, state, fst, "corrupted", secSourceName, secLuma.corruption.reason, t)
         fst.secPrevObsLuma := secLuma.samples
+        return state.sceneFreezeState
+    }
+    if (state.HasOwnProp("freezeFilterEnabled") && state.freezeFilterEnabled) {
+        fst.secSlidesFreezeSince := 0
+        if (state.sceneFreezeState = "frozen" && state.sceneFreezeSource = secSourceName)
+            _ClearFreezeStateToOk(cfg, state, fst, true)
         return state.sceneFreezeState
     }
     secMad := IsObject(fst.secPrevObsLuma) ? ComputeLumaMad(fst.secPrevObsLuma, secLuma.samples) : -1.0
