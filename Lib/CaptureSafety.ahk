@@ -576,7 +576,7 @@ class VirtualDesktopHelper {
             DllCall("user32\ShowWindow", "Ptr", hwnd, "Int", 4) ; SW_SHOWNOACTIVATE
             DllCall("user32\SetWindowPos", "Ptr", hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213) ; HWND_TOPMOST | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
             if (CaptureSafety.TrackedWindows.Has(hwnd))
-                CaptureSafety.ProtectWindow(hwnd, CaptureSafety.GlobalExcludeEnabled)
+                CaptureSafety.ProtectWindow(hwnd, CaptureSafety.TrackedWindows[hwnd].exclude)
         }
         return true
     }
