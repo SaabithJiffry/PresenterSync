@@ -471,6 +471,54 @@ class Gdip {
         return surf
     }
 
+    static DrawSnowflakeIcon(pGraphics, cx, cy, radius, argb, strokeW := 1.6) {
+        if (!pGraphics || radius <= 1.0)
+            return false
+        pPen := 0
+        try {
+            DllCall("gdiplus\GdipCreatePen1", "UInt", argb, "Float", Float(strokeW), "Int", 2, "Ptr*", &pPen)
+            if (!pPen)
+                return false
+            DllCall("gdiplus\GdipSetPenStartCap", "Ptr", pPen, "Int", 2) ; LineCapRound
+            DllCall("gdiplus\GdipSetPenEndCap", "Ptr", pPen, "Int", 2)   ; LineCapRound
+
+            static PI := 3.141592653589793
+            static DEG2RAD := 3.141592653589793 / 180.0
+            r := Float(radius)
+            branchBase := r * 0.56
+            branchLen := r * 0.34
+
+            ; 3 full diameters (= 6 symmetric crystal spokes, vertical axis aligned)
+            Loop 3 {
+                ang := (-90.0 + (A_Index - 1) * 60.0) * DEG2RAD
+                dx := Cos(ang) * r
+                dy := Sin(ang) * r
+                DllCall("gdiplus\GdipDrawLine", "Ptr", pGraphics, "Ptr", pPen
+                    , "Float", Float(cx) - dx, "Float", Float(cy) - dy
+                    , "Float", Float(cx) + dx, "Float", Float(cy) + dy)
+            }
+
+            ; 6 symmetric V-chevrons along each spoke tip
+            Loop 6 {
+                ang := (-90.0 + (A_Index - 1) * 60.0) * DEG2RAD
+                bx := Float(cx) + Cos(ang) * branchBase
+                by := Float(cy) + Sin(ang) * branchBase
+                angL := ang + (42.0 * DEG2RAD)
+                angR := ang - (42.0 * DEG2RAD)
+                DllCall("gdiplus\GdipDrawLine", "Ptr", pGraphics, "Ptr", pPen
+                    , "Float", bx, "Float", by
+                    , "Float", bx + Cos(angL) * branchLen, "Float", by + Sin(angL) * branchLen)
+                DllCall("gdiplus\GdipDrawLine", "Ptr", pGraphics, "Ptr", pPen
+                    , "Float", bx, "Float", by
+                    , "Float", bx + Cos(angR) * branchLen, "Float", by + Sin(angR) * branchLen)
+            }
+            return true
+        } finally {
+            if (pPen)
+                DllCall("gdiplus\GdipDeletePen", "Ptr", pPen)
+        }
+    }
+
     static RenderPill(hwnd, x, y, w, h, bgArgb, borderArgb, alpha, radius, iconCfg := "", labelCfg := "", meterLevel := 0.0, meterArgb := 0, holdProgress := 0.0, holdArgb := 0) {
         if (!this._token)
             this.Startup()
@@ -535,8 +583,16 @@ class Gdip {
                 this.DrawRoundedRectPerimeterProgress(pGraphics, 0, 0, w, h, radius, holdProgress, holdCol, holdStroke)
             }
 
-            if (IsObject(iconCfg) && iconCfg.text != "") {
-                this.DrawText(pGraphics, iconCfg.text, iconCfg.font, iconCfg.size, 0, iconCfg.color, iconCfg.x, 0, iconCfg.w, h, 1, 1)
+            if (IsObject(iconCfg)) {
+                if (iconCfg.HasOwnProp("vector") && iconCfg.vector = "snowflake") {
+                    icX := iconCfg.HasOwnProp("x") ? Float(iconCfg.x) : 0.0
+                    icW := iconCfg.HasOwnProp("w") ? Float(iconCfg.w) : Float(w)
+                    icR := iconCfg.HasOwnProp("radius") ? Float(iconCfg.radius) : (Min(icW, Float(h)) * 0.30)
+                    icSw := iconCfg.HasOwnProp("strokeW") ? Float(iconCfg.strokeW) : Max(1.2, Min(3.0, icR * 0.175))
+                    this.DrawSnowflakeIcon(pGraphics, icX + (icW / 2.0), Float(h) / 2.0, icR, iconCfg.color, icSw)
+                } else if (iconCfg.HasOwnProp("text") && iconCfg.text != "") {
+                    this.DrawText(pGraphics, iconCfg.text, iconCfg.font, iconCfg.size, 0, iconCfg.color, iconCfg.x, 0, iconCfg.w, h, 1, 1)
+                }
             }
             if (IsObject(labelCfg)) {
                 hasDraws := labelCfg.HasOwnProp("draws") && IsObject(labelCfg.draws) && labelCfg.draws.Length > 0

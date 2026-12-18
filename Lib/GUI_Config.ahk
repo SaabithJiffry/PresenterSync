@@ -3092,7 +3092,9 @@ class OverlayState {
         }
         this.vcamW := Max(UIConstants.MIN_TEXT_WIDTH, this.baseWidth - this.hudGap - this.recW)
 
-        ; Layer 4: Studio + Freeze Filter + Scene ([STD 36px] +4+ [FRZ 48px] +4+ [Scene 102px] = 194px @ 1.0x, right-flush)
+        ; Layer 4: Studio + Freeze Filter + Scene
+        ;   Text Mode (168px flush):  [STD 32px] + 4 + [FRZ 44px] + 4 + [Scene 84px] = 168px exact
+        ;   Icon-Only (80px 2-row):   Upper [STD 38px] + 4 + [FRZ 38px] = 80px above Lower [Scene 80px]
         showStdScn := (!IsObject(cfg) || !cfg.HasOwnProp("ShowRow3StudioSceneHud") || cfg.ShowRow3StudioSceneHud)
         showFrz := (IsObject(cfg) && cfg.HasOwnProp("ShowFreezeHud") && cfg.ShowFreezeHud)
         if (!this.HasOwnProp("FreezeGui"))
@@ -3112,30 +3114,30 @@ class OverlayState {
         if (!this.HasOwnProp("freezeHoldStage"))
             this.freezeHoldStage := 0
 
+        this.row3SubGap := Max(UIConstants.MIN_HUD_GAP, Round(4 * cfg.IndicatorScale))
+        this.row3OffsetX := 0
+        this.row3TwoRow := false
+
         if (showStdScn && showFrz) {
             this.row3Gap := Max(UIConstants.MIN_HUD_GAP, Round(4 * cfg.IndicatorScale))
             if (cfg.ShowText) {
-                this.studioW := Round(36 * cfg.IndicatorScale)
-                this.freezeW := Round(48 * cfg.IndicatorScale)
-                this.sceneW := Round(102 * cfg.IndicatorScale)
-                row3TotalW := this.studioW + this.row3Gap + this.freezeW + this.row3Gap + this.sceneW
-                this.row3OffsetX := this.baseWidth - row3TotalW ; right-flush (-26px @ 1.0x)
-            } else {
-                this.studioW := Max(16, Round((this.baseWidth - 2 * this.row3Gap) / 3.0))
-                this.freezeW := this.studioW
+                this.studioW := Round(32 * cfg.IndicatorScale)
+                this.freezeW := Round(44 * cfg.IndicatorScale)
                 this.sceneW := Max(UIConstants.MIN_TEXT_WIDTH, this.baseWidth - 2 * this.row3Gap - this.studioW - this.freezeW)
-                this.row3OffsetX := 0
+            } else {
+                this.row3TwoRow := true
+                this.studioW := Round((this.baseWidth - this.row3Gap) / 2.0)
+                this.freezeW := Max(UIConstants.MIN_TEXT_WIDTH, this.baseWidth - this.row3Gap - this.studioW)
+                this.sceneW := this.baseWidth
             }
         } else if (showFrz && !showStdScn) {
             this.row3Gap := this.hudGap
             this.studioW := 0
             this.sceneW := 0
-            this.freezeW := cfg.ShowText ? Round(54 * cfg.IndicatorScale) : Round(36 * cfg.IndicatorScale)
-            this.row3OffsetX := this.baseWidth - this.freezeW
+            this.freezeW := this.baseWidth
         } else {
             this.row3Gap := this.hudGap
             this.freezeW := 0
-            this.row3OffsetX := 0
             minStudioW := Round((this.baseWidth - this.hudGap) * UIConstants.STUDIO_WIDTH_RATIO)
             if (cfg.ShowText) {
                 stIconW := Round(UIConstants.STUDIO_ICON_W * cfg.IndicatorScale)

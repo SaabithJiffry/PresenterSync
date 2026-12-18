@@ -69,7 +69,7 @@ AssertEq(cfg.ShowFreezeHud, false, "DisableAllExtraHuds clears ShowFreezeHud")
 AssertEq(cfg.ShowRow3StudioSceneHud, false, "DisableAllExtraHuds clears ShowRow3StudioSceneHud")
 AssertEq(cfg.ShowExtraHuds, false, "DisableAllExtraHuds clears ShowExtraHuds")
 
-; 2. Layer 4 geometry (194px right-flush @ 1.0x + partial hide + AnchorFromHwnd lockstep)
+; 2. Layer 4 geometry (168px flush Text Mode + 80px 2-row Icon-Only Mode + partial hide + AnchorFromHwnd lockstep)
 cfg.EnableWS := true
 cfg.ShowExtraHuds := true
 cfg.ShowRow3StudioSceneHud := true
@@ -78,22 +78,25 @@ cfg.ShowText := true
 cfg.IndicatorScale := 1.0
 state.ComputeDimensions(cfg)
 AssertEq(state.baseWidth, 168, "Base stack width is 168px at 1.0x")
-AssertEq(state.studioW, 36, "Compact STD width is 36px when Freeze pill is shown")
-AssertEq(state.freezeW, 48, "FRZ width is 48px at 1.0x")
-AssertEq(state.sceneW, 102, "Scene width is 102px when Freeze pill is shown")
+AssertEq(state.studioW, 32, "Compact STD width is 32px when Freeze pill is shown")
+AssertEq(state.freezeW, 44, "FRZ width is 44px at 1.0x")
+AssertEq(state.sceneW, 84, "Scene width is 84px when Freeze pill is shown")
 AssertEq(state.row3Gap, 4, "Row 3 gap is 4px when 3 pills shown")
-AssertEq(state.row3OffsetX, -26, "Row 3 offset is -26px (168 - 194 = -26 right-flush)")
+AssertEq(state.row3OffsetX, 0, "Row 3 offset is 0px (32+4+44+4+84 = 168px flush)")
+AssertEq(state.row3TwoRow, false, "Text Mode uses single-row Layer 4")
 
 pos := ComputeHudLayout(state, 500, 500, cfg)
-AssertEq(pos.studioX, 474, "studioX = 500 - 26 = 474")
-AssertEq(pos.freezeX, 514, "freezeX = 474 + 36 + 4 = 514")
-AssertEq(pos.sceneX, 566, "sceneX = 514 + 48 + 4 = 566")
+AssertEq(pos.studioX, 500, "studioX == micX (500, zero left overhang)")
+AssertEq(pos.freezeX, 536, "freezeX = 500 + 32 + 4 = 536")
+AssertEq(pos.sceneX, 584, "sceneX = 536 + 44 + 4 = 584")
 AssertEq(pos.sceneX + pos.sceneW, 500 + 168, "Row 4 right edge is flush with 168px stack")
 
-; Stub HWNDs for AnchorFromHwnd lockstep
+; Stub HWNDs for AnchorFromHwnd lockstep (Text Mode + Monitor 2 negative coords)
 state.StudioGui := { Hwnd: 1001 }
 state.FreezeGui := { Hwnd: 1002 }
 state.SceneGui := { Hwnd: 1003 }
+state.StreamGui := { Hwnd: 1004 }
+state.BitrateGui := { Hwnd: 1005 }
 aStd := AnchorFromHwnd(state, 1001, pos.studioX, pos.studioY)
 aFrz := AnchorFromHwnd(state, 1002, pos.freezeX, pos.freezeY)
 aScn := AnchorFromHwnd(state, 1003, pos.sceneX, pos.sceneY)
@@ -104,15 +107,63 @@ AssertEq(aFrz.y, 500, "AnchorFromHwnd(FreezeGui).y recovers 500")
 AssertEq(aScn.x, 500, "AnchorFromHwnd(SceneGui).x recovers 500")
 AssertEq(aScn.y, 500, "AnchorFromHwnd(SceneGui).y recovers 500")
 
-; Partial hide: Freeze ON, Studio+Scene OFF -> standalone right-flush [FRZ 54px]
+; Icon-Only Mode (80px): 2-row Layer 4 split ([STD 38px] + 4 + [FRZ 38px] above [Scene 80px])
+cfg.ShowText := false
+cfg.ShowRow2RecChatHud := true
+cfg.ShowStreamHud := true
+state.ComputeDimensions(cfg)
+AssertEq(state.baseWidth, 80, "Icon-Only base width is 80px at 1.0x")
+AssertEq(state.row3TwoRow, true, "Icon-Only Mode enables 2-row Layer 4 split")
+AssertEq(state.studioW, 38, "Icon-Only STD width is 38px")
+AssertEq(state.freezeW, 38, "Icon-Only FRZ width is 38px")
+AssertEq(state.sceneW, 80, "Icon-Only Scene width is full 80px")
+AssertEq(state.studioW + state.row3Gap + state.freezeW, 80, "Icon-Only STD + 4 + FRZ == 80px exact")
+
+posIcon := ComputeHudLayout(state, -1200, 300, cfg)
+AssertEq(posIcon.row3TwoRow, true, "ComputeHudLayout reports row3TwoRow=true in Icon-Only Mode")
+AssertEq(posIcon.sceneX, -1200, "Icon-Only Scene X flush with Mic X on Monitor 2 negative coords")
+AssertEq(posIcon.sceneW, 80, "Icon-Only Scene W == 80px")
+AssertEq(posIcon.studioX, -1200, "Icon-Only STD X flush with Mic X")
+AssertEq(posIcon.freezeX, -1200 + 38 + 4, "Icon-Only FRZ X == anchorX + 38 + 4")
+AssertEq(posIcon.studioY, posIcon.freezeY, "Icon-Only STD and FRZ share upper sub-row Y")
+AssertEq(posIcon.sceneY - (posIcon.studioY + posIcon.studioH), 4, "Icon-Only upper sub-row sits 4px above Scene")
+AssertEq(posIcon.recY - (posIcon.sceneY + posIcon.sceneH), state.hudGap, "Icon-Only Scene sits hudGap above Layer 3")
+AssertEq(posIcon.studioY - (posIcon.streamY + posIcon.streamH), state.hudGap, "Icon-Only Layer 5 sits hudGap above upper Layer 4")
+
+aIconStd := AnchorFromHwnd(state, 1001, posIcon.studioX, posIcon.studioY)
+aIconFrz := AnchorFromHwnd(state, 1002, posIcon.freezeX, posIcon.freezeY)
+aIconScn := AnchorFromHwnd(state, 1003, posIcon.sceneX, posIcon.sceneY)
+aIconStr := AnchorFromHwnd(state, 1004, posIcon.streamX, posIcon.streamY)
+aIconBit := AnchorFromHwnd(state, 1005, posIcon.bitrateX, posIcon.bitrateY)
+AssertEq(aIconStd.x, -1200, "Icon-Only AnchorFromHwnd(StudioGui).x exact on negative coords")
+AssertEq(aIconStd.y, 300, "Icon-Only AnchorFromHwnd(StudioGui).y exact on negative coords")
+AssertEq(aIconFrz.x, -1200, "Icon-Only AnchorFromHwnd(FreezeGui).x exact on negative coords")
+AssertEq(aIconFrz.y, 300, "Icon-Only AnchorFromHwnd(FreezeGui).y exact on negative coords")
+AssertEq(aIconScn.x, -1200, "Icon-Only AnchorFromHwnd(SceneGui).x exact on negative coords")
+AssertEq(aIconScn.y, 300, "Icon-Only AnchorFromHwnd(SceneGui).y exact on negative coords")
+AssertEq(aIconStr.y, 300, "Icon-Only AnchorFromHwnd(StreamGui).y exact above 2-row Layer 4")
+AssertEq(aIconBit.y, 300, "Icon-Only AnchorFromHwnd(BitrateGui).y exact above 2-row Layer 4")
+
+; Icon-Only partial hide: Freeze ON, Studio+Scene OFF -> single-row flush 80px (zero dead gap)
+cfg.ShowRow3StudioSceneHud := false
+cfg.ShowFreezeHud := true
+state.ComputeDimensions(cfg)
+AssertEq(state.row3TwoRow, false, "Icon-Only standalone FRZ collapses to single row")
+AssertEq(state.freezeW, 80, "Icon-Only standalone FRZ spans 80px flush")
+posIconFrzOnly := ComputeHudLayout(state, 500, 500, cfg)
+AssertEq(posIconFrzOnly.freezeY - (posIconFrzOnly.streamY + posIconFrzOnly.streamH), state.hudGap, "Icon-Only standalone FRZ leaves zero dead vertical gap to Layer 5")
+
+; Text Mode partial hide: Freeze ON, Studio+Scene OFF -> standalone flush [FRZ 168px]
+cfg.ShowText := true
 cfg.ShowRow3StudioSceneHud := false
 cfg.ShowFreezeHud := true
 state.ComputeDimensions(cfg)
 AssertEq(state.studioW, 0, "studioW is 0 when Studio/Scene hidden")
 AssertEq(state.sceneW, 0, "sceneW is 0 when Studio/Scene hidden")
-AssertEq(state.freezeW, 54, "Standalone FRZ width is 54px")
-AssertEq(state.row3OffsetX, 114, "Standalone FRZ offset is 114px (168 - 54)")
+AssertEq(state.freezeW, 168, "Standalone Text FRZ spans full 168px flush")
+AssertEq(state.row3OffsetX, 0, "Standalone FRZ offset is 0px (flush inside 168px)")
 posAlone := ComputeHudLayout(state, 500, 500, cfg)
+AssertEq(posAlone.freezeX, 500, "Standalone FRZ left edge is flush with 168px stack")
 AssertEq(posAlone.freezeX + posAlone.freezeW, 500 + 168, "Standalone FRZ right edge is flush with 168px stack")
 aFrzAlone := AnchorFromHwnd(state, 1002, posAlone.freezeX, posAlone.freezeY)
 AssertEq(aFrzAlone.x, 500, "AnchorFromHwnd(FreezeGui) standalone recovers 500")
@@ -123,7 +174,10 @@ cfg.ShowFreezeHud := false
 state.ComputeDimensions(cfg)
 AssertEq(state.freezeW, 0, "freezeW is 0 when ShowFreezeHud is false")
 AssertEq(state.row3OffsetX, 0, "row3OffsetX is 0 when Freeze hidden")
+AssertEq(state.row3TwoRow, false, "row3TwoRow is false when Freeze hidden")
 AssertEq(state.studioW + state.hudGap + state.sceneW, 168, "Classic Studio + Scene equals 168px")
+state.StreamGui := ""
+state.BitrateGui := ""
 
 ; 3. OBS Freeze Filter detection & PiP multi-filter rule
 fArr1 := [
@@ -254,6 +308,29 @@ AssertEq(ancScene.x, 0, "P1-2: AnchorFromHwnd(SceneGui) returns exact anchorX=0 
 state.StudioGui := ""
 state.FreezeGui := ""
 state.SceneGui := ""
+
+; Live GDI+ Snowflake vector smoke in Icon-Only Mode (all 3 states + hold ring, zero crash)
+Gdip.Startup()
+frzTestGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x80000 +E0x08000000 -DPIScale")
+state.FreezeGui := frzTestGui
+cfg.ShowRow3StudioSceneHud := true
+cfg.ShowFreezeHud := true
+cfg.ShowText := false
+cfg.IndicatorScale := 1.0
+state.ComputeDimensions(cfg)
+state.freezeFilterAvailable := true
+state.freezeFilterEnabled := true
+state.freezeHoldProgress := 0.5
+state.freezeHoldStage := 1
+AssertEq(ApplyFreezeAppearance(cfg, state), true, "Snowflake Icon-Only renders FROZEN state with hold ring")
+state.freezeFilterEnabled := false
+state.freezeHoldProgress := 0.0
+AssertEq(ApplyFreezeAppearance(cfg, state), true, "Snowflake Icon-Only renders FRZ ready state")
+state.freezeFilterAvailable := false
+AssertEq(ApplyFreezeAppearance(cfg, state), true, "Snowflake Icon-Only renders NO FRZ unavailable state")
+Gdip.ReleaseSurface(frzTestGui.Hwnd)
+frzTestGui.Destroy()
+state.FreezeGui := ""
 
 ; Unavailable target returns false cleanly without sending
 state.freezeFilterAvailable := false

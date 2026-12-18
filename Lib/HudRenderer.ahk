@@ -412,13 +412,13 @@ ApplyFreezeAppearance(cfg, state) {
     if (isFrozen) {
         bg := UIConstants.COLOR_FREEZE_ON
         brd := UIConstants.BORDER_FREEZE_ON
-        ic := cfg.MonoIcon ? UIConstants.ICON_FREEZE_ON : "FFFFFF"
+        ic := cfg.MonoIcon ? UIConstants.ICON_FREEZE_ON : (cfg.ShowText ? "FFFFFF" : "E0F2FE")
         lbl := "FROZEN"
         alpha := state.baseAlpha
     } else if (avail) {
         bg := UIConstants.COLOR_FREEZE_OFF
         brd := UIConstants.BORDER_FREEZE_OFF
-        ic := cfg.MonoIcon ? UIConstants.ICON_FREEZE_OFF : "D1D5DB"
+        ic := cfg.MonoIcon ? UIConstants.ICON_FREEZE_OFF : "CBD5E1"
         lbl := "FRZ"
         alpha := state.baseAlpha
     } else {
@@ -434,8 +434,8 @@ ApplyFreezeAppearance(cfg, state) {
         iconCfg := ""
         labelCfg := {text: lbl, size: frzTextSize, bold: true, color: contentArgb, x: 2, w: Max(1, pos.freezeW - 4), align: 1, autoFit: true}
     } else {
-        frzIconSize := Max(1, Round(UIConstants.STUDIO_ICON_SIZE_ONLY * cfg.IndicatorScale))
-        iconCfg := {text: Chr(0xE769), font: state.IconFont, size: frzIconSize, color: contentArgb, x: 0, w: pos.freezeW}
+        sfRadius := Max(4.0, Min(Float(pos.freezeW), Float(pos.freezeH)) * 0.30)
+        iconCfg := {vector: "snowflake", color: contentArgb, x: 0, w: pos.freezeW, radius: sfRadius, strokeW: Max(1.2, Min(3.0, sfRadius * 0.175))}
         labelCfg := ""
     }
     frzHold := avail && state.HasOwnProp("freezeHoldProgress") ? Float(state.freezeHoldProgress) : 0.0
@@ -2718,7 +2718,10 @@ GetHudStackBounds(cfg, state) {
     if (IsObject(cfg) && (cfg is Config)) {
         t := GetHudTierFlags(cfg)
         zoomH := state.HasOwnProp("zoomRowHeight") ? state.zoomRowHeight : 30
-        extraTopPad := (t.rowZoom ? (zoomH + state.hudGap) : 0) + (t.row2 ? (state.recHeight + state.hudGap) : 0) + (t.row3 ? (state.row3Height + state.hudGap) : 0) + (t.row4 ? (state.row4Height + state.hudGap) : 0)
+        r3SubGap := (state.HasOwnProp("row3SubGap") && state.row3SubGap > 0) ? state.row3SubGap : 4
+        r3TwoRow := (state.HasOwnProp("row3TwoRow") && state.row3TwoRow && ((state.HasOwnProp("studioW") && state.studioW > 0) || (state.HasOwnProp("freezeW") && state.freezeW > 0)) && (state.HasOwnProp("sceneW") && state.sceneW > 0))
+        r3SpanH := r3TwoRow ? ((2 * state.row3Height) + r3SubGap) : state.row3Height
+        extraTopPad := (t.rowZoom ? (zoomH + state.hudGap) : 0) + (t.row2 ? (state.recHeight + state.hudGap) : 0) + (t.row3 ? (r3SpanH + state.hudGap) : 0) + (t.row4 ? (state.row4Height + state.hudGap) : 0)
     }
     return {
         left: state.savedX,
@@ -3039,11 +3042,14 @@ ComputeHudLayout(state, anchorX, anchorY, cfg := "") {
     frzW := state.HasOwnProp("freezeW") ? state.freezeW : 0
     scnW := state.HasOwnProp("sceneW") ? state.sceneW : 46
     r3Gap := (state.HasOwnProp("row3Gap") && state.row3Gap > 0) ? state.row3Gap : gap
-    r3OffX := state.HasOwnProp("row3OffsetX") ? state.row3OffsetX : 0
+    r3SubGap := (state.HasOwnProp("row3SubGap") && state.row3SubGap > 0) ? state.row3SubGap : Max(UIConstants.MIN_HUD_GAP, Round(4 * (IsObject(cfg) && cfg.HasOwnProp("IndicatorScale") ? cfg.IndicatorScale : 1.0)))
+    hasUpper := (stuW > 0 || frzW > 0)
+    hasLower := (scnW > 0)
+    isTwoRow := (state.HasOwnProp("row3TwoRow") && state.row3TwoRow && hasUpper && hasLower)
     strmW := state.HasOwnProp("streamW") ? state.streamW : 40
     brW := state.HasOwnProp("bitrateW") ? state.bitrateW : Max(8, state.baseWidth - gap - strmW)
 
-    ; Gapless 5-layer stacking bottom->top: L1 Mic -> L2 Zoom -> L3 OBS Rec+VCam -> L4 Studio+Freeze+Scene -> L5 Stream+Bitrate
+    ; Gapless 5-layer stacking bottom->top: L1 Mic -> L2 Zoom -> L3 OBS Rec+VCam -> L4 Studio+Freeze+Scene (1-row Text / 2-row Icon-Only) -> L5 Stream+Bitrate
     cursorY := anchorY
     zoomY := cursorY - zoomH - gap
     if (tiers.HasOwnProp("rowZoom") && tiers.rowZoom)
@@ -3051,29 +3057,39 @@ ComputeHudLayout(state, anchorX, anchorY, cfg := "") {
     recY := cursorY - recH - gap
     if (tiers.row2)
         cursorY := recY
-    row3Y := cursorY - r3H - gap
+    row3LowerY := cursorY - r3H - gap
+    row3UpperY := isTwoRow ? (row3LowerY - r3H - r3SubGap) : row3LowerY
     if (tiers.row3)
-        cursorY := row3Y
+        cursorY := row3UpperY
     row4Y := cursorY - r4H - gap
 
     chatX := anchorX
     zRecX := (chatW > 0) ? (anchorX + chatW + gap) : anchorX
 
-    row3StartX := anchorX + r3OffX
-    if (r3OffX < 0 && IsSet(CaptureSafety)) {
-        mons := CaptureSafety.GetMonitorWorkAreas()
-        for _, m in mons {
-            if (anchorX >= m.left && anchorX < m.right && anchorY >= m.top && anchorY < m.bottom) {
-                if (row3StartX < m.left)
-                    row3StartX := m.left
-                break
-            }
+    state._row3ActualOffsetX := 0
+    if (isTwoRow) {
+        if (stuW > 0 && frzW > 0) {
+            studioX := anchorX
+            freezeX := anchorX + stuW + r3Gap
+        } else if (stuW > 0) {
+            studioX := anchorX + Round((state.baseWidth - stuW) / 2.0)
+            freezeX := anchorX
+        } else {
+            studioX := anchorX
+            freezeX := anchorX + Round((state.baseWidth - frzW) / 2.0)
         }
+        sceneX := anchorX
+        studioY := row3UpperY
+        freezeY := row3UpperY
+        sceneY := row3LowerY
+    } else {
+        studioX := anchorX
+        freezeX := (stuW > 0) ? (studioX + stuW + r3Gap) : anchorX
+        sceneX := (frzW > 0) ? (freezeX + frzW + r3Gap) : ((stuW > 0) ? (studioX + stuW + r3Gap) : anchorX)
+        studioY := row3LowerY
+        freezeY := row3LowerY
+        sceneY := row3LowerY
     }
-    state._row3ActualOffsetX := row3StartX - anchorX
-    studioX := row3StartX
-    freezeX := (stuW > 0) ? (studioX + stuW + r3Gap) : row3StartX
-    sceneX := (frzW > 0) ? (freezeX + frzW + r3Gap) : (studioX + stuW + r3Gap)
 
     return {
         micX: anchorX,
@@ -3097,17 +3113,18 @@ ComputeHudLayout(state, anchorX, anchorY, cfg := "") {
         vcamW: vcW,
         vcamH: recH,
         studioX: studioX,
-        studioY: row3Y,
+        studioY: studioY,
         studioW: stuW,
         studioH: r3H,
         freezeX: freezeX,
-        freezeY: row3Y,
+        freezeY: freezeY,
         freezeW: frzW,
         freezeH: r3H,
         sceneX: sceneX,
-        sceneY: row3Y,
+        sceneY: sceneY,
         sceneW: scnW,
         sceneH: r3H,
+        row3TwoRow: isTwoRow,
         streamX: anchorX,
         streamY: row4Y,
         streamW: strmW,
@@ -3457,9 +3474,16 @@ IsHudHwnd(state, hwnd) {
 AnchorFromHwnd(state, hwnd, X, Y) {
     tiers := (IsObject(state) && state.HasProp("hudCfg") && IsObject(state.hudCfg)) ? GetHudTierFlags(state.hudCfg) : GetHudTierFlags("")
     zoomH := state.HasOwnProp("zoomRowHeight") ? state.zoomRowHeight : 30
+    stuW := state.HasOwnProp("studioW") ? state.studioW : 0
+    frzW := state.HasOwnProp("freezeW") ? state.freezeW : 0
+    scnW := state.HasOwnProp("sceneW") ? state.sceneW : 0
+    r3Gap := (state.HasOwnProp("row3Gap") && state.row3Gap > 0) ? state.row3Gap : state.hudGap
+    r3SubGap := (state.HasOwnProp("row3SubGap") && state.row3SubGap > 0) ? state.row3SubGap : 4
+    isTwoRow := (state.HasOwnProp("row3TwoRow") && state.row3TwoRow && (stuW > 0 || frzW > 0) && scnW > 0)
     rzOff := (tiers.HasOwnProp("rowZoom") && tiers.rowZoom) ? (zoomH + state.hudGap) : 0
     r2Off := tiers.row2 ? (state.recHeight + state.hudGap) : 0
-    r3Off := tiers.row3 ? (state.row3Height + state.hudGap) : 0
+    r3LowerOff := tiers.row3 ? (state.row3Height + state.hudGap) : 0
+    r3UpperOff := tiers.row3 ? (isTwoRow ? (state.row3Height + r3SubGap + state.row3Height + state.hudGap) : (state.row3Height + state.hudGap)) : 0
     r4Off := tiers.row4 ? (state.row4Height + state.hudGap) : 0
     if (IsObject(state.ChatGui) && hwnd == state.ChatGui.Hwnd) {
         Y := Y + rzOff
@@ -3473,27 +3497,24 @@ AnchorFromHwnd(state, hwnd, X, Y) {
         X := X - state.recW - state.hudGap
         Y := Y + rzOff + r2Off
     } else if (IsObject(state.StudioGui) && hwnd == state.StudioGui.Hwnd) {
-        r3OffX := state.HasOwnProp("_row3ActualOffsetX") ? state._row3ActualOffsetX : (state.HasOwnProp("row3OffsetX") ? state.row3OffsetX : 0)
-        X := X - r3OffX
-        Y := Y + rzOff + r2Off + r3Off
+        if (isTwoRow && frzW <= 0 && stuW > 0)
+            X := X - Round((state.baseWidth - stuW) / 2.0)
+        Y := Y + rzOff + r2Off + r3UpperOff
     } else if (state.HasOwnProp("FreezeGui") && IsObject(state.FreezeGui) && hwnd == state.FreezeGui.Hwnd) {
-        r3OffX := state.HasOwnProp("_row3ActualOffsetX") ? state._row3ActualOffsetX : (state.HasOwnProp("row3OffsetX") ? state.row3OffsetX : 0)
-        r3Gap := (state.HasOwnProp("row3Gap") && state.row3Gap > 0) ? state.row3Gap : state.hudGap
-        stuW := state.HasOwnProp("studioW") ? state.studioW : 0
-        X := X - r3OffX - (stuW > 0 ? (stuW + r3Gap) : 0)
-        Y := Y + rzOff + r2Off + r3Off
+        if (isTwoRow && stuW <= 0 && frzW > 0)
+            X := X - Round((state.baseWidth - frzW) / 2.0)
+        else
+            X := X - (stuW > 0 ? (stuW + r3Gap) : 0)
+        Y := Y + rzOff + r2Off + r3UpperOff
     } else if (IsObject(state.SceneGui) && hwnd == state.SceneGui.Hwnd) {
-        r3OffX := state.HasOwnProp("_row3ActualOffsetX") ? state._row3ActualOffsetX : (state.HasOwnProp("row3OffsetX") ? state.row3OffsetX : 0)
-        r3Gap := (state.HasOwnProp("row3Gap") && state.row3Gap > 0) ? state.row3Gap : state.hudGap
-        stuW := state.HasOwnProp("studioW") ? state.studioW : 0
-        frzW := state.HasOwnProp("freezeW") ? state.freezeW : 0
-        X := X - r3OffX - stuW - r3Gap - (frzW > 0 ? (frzW + r3Gap) : 0)
-        Y := Y + rzOff + r2Off + r3Off
+        if (!isTwoRow)
+            X := X - (stuW > 0 ? (stuW + r3Gap) : 0) - (frzW > 0 ? (frzW + r3Gap) : 0)
+        Y := Y + rzOff + r2Off + r3LowerOff
     } else if (IsObject(state.StreamGui) && hwnd == state.StreamGui.Hwnd) {
-        Y := Y + rzOff + r2Off + r3Off + r4Off
+        Y := Y + rzOff + r2Off + r3UpperOff + r4Off
     } else if (state.HasOwnProp("BitrateGui") && IsObject(state.BitrateGui) && hwnd == state.BitrateGui.Hwnd) {
         X := X - state.streamW - state.hudGap
-        Y := Y + rzOff + r2Off + r3Off + r4Off
+        Y := Y + rzOff + r2Off + r3UpperOff + r4Off
     }
     return {x: X, y: Y}
 }
