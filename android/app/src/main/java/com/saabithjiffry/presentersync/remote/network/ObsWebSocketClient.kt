@@ -27,6 +27,7 @@ interface ObsSessionCallbacks {
     fun onPreviewSceneChanged(sceneName: String) {}
     fun onSceneListChanged(scenes: List<String>) {}
     fun onSceneTransitionError(requestId: String, code: Int, comment: String) {}
+    fun onFreezeFilterStateChanged(available: Boolean, enabled: Boolean, sourceName: String, filterName: String) {}
     fun onMicError()
     fun onMicRecovered()
     fun onCloseRemoteSignal()
@@ -45,6 +46,11 @@ class ObsWebSocketClient(
     private val closed = AtomicBoolean(false)
     private val identified = AtomicBoolean(false)
     private val resetInFlight = AtomicBoolean(false)
+    private val freezeLock = Any()
+    private data class ObsFreezeTarget(val source: String, val filterName: String, var enabled: Boolean)
+    private val freezeTargets = ArrayList<ObsFreezeTarget>()
+    private var freezeProbeSeq = 0
+    private var currentFreezeScene = ""
     private val resetWatchdogFuture = AtomicReference<ScheduledFuture<*>?>(null)
     private val resetScheduler = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "ObsResetSceneWorker").apply { isDaemon = true }
@@ -202,7 +208,29 @@ class ObsWebSocketClient(
                         ).trim()
                         if (sceneName.isNotEmpty()) {
                             callbacks.onProgramSceneChanged(sceneName)
+                            probeFreezeFilterForScene(sceneName)
                         }
+                    }
+                    "SourceFilterEnableStateChanged" -> {
+                        val srcName = eventData.optString("sourceName", "").trim()
+                        val fltName = eventData.optString("filterName", "").trim()
+                        val fltEn = eventData.optBoolean("filterEnabled", false)
+                        if (srcName.isNotEmpty() && fltName.isNotEmpty()) {
+                            var updated = false
+                            synchronized(freezeLock) {
+                                for (t in freezeTargets) {
+                                    if (t.source == srcName && t.filterName == fltName) {
+                                        t.enabled = fltEn
+                                        updated = true
+                                    }
+                                }
+                            }
+                            if (updated) emitFreezeFilterCallback()
+                        }
+                    }
+                    "SourceFilterCreated", "SourceFilterRemoved", "SceneItemEnableStateChanged" -> {
+                        val curSc = synchronized(freezeLock) { currentFreezeScene }
+                        if (curSc.isNotEmpty()) probeFreezeFilterForScene(curSc)
                     }
                     "CurrentPreviewSceneChanged" -> {
                         val sceneName = eventData.optString(
@@ -287,6 +315,7 @@ class ObsWebSocketClient(
                             ).trim()
                             if (sceneName.isNotEmpty()) {
                                 callbacks.onProgramSceneChanged(sceneName)
+                                probeFreezeFilterForScene(sceneName)
                             }
                         }
                     }
@@ -310,6 +339,7 @@ class ObsWebSocketClient(
                             val curProg = respData.optString("currentProgramSceneName", "").trim()
                             if (curProg.isNotEmpty()) {
                                 callbacks.onProgramSceneChanged(curProg)
+                                probeFreezeFilterForScene(curProg)
                             }
                             val curPrev = respData.optString("currentPreviewSceneName", "").trim()
                             if (curPrev.isNotEmpty()) {
@@ -328,6 +358,10 @@ class ObsWebSocketClient(
                         reqId.startsWith("ResetSceneList:") || reqId.startsWith("ResetSceneCrawl:") ||
                             reqId.startsWith("ResetCheckDshow:") || reqId.startsWith("ResetVerifyDshow:") -> {
                             handleRecursiveSceneResetResponse(reqId, resultOk, respData)
+                        }
+                        reqId.startsWith("FrzProbeScn:") || reqId.startsWith("FrzProbeItems:") ||
+                            reqId.startsWith("FrzProbeSrc:") -> {
+                            handleFreezeProbeResponse(reqId, resultOk, respData)
                         }
                     }
                 }
@@ -427,6 +461,127 @@ class ObsWebSocketClient(
 
     fun sendGetSceneList(): Boolean =
         sendRequest("GetSceneList", "InitRemoteSceneList", null)
+
+    fun probeFreezeFilterForScene(sceneName: String) {
+        val clean = sceneName.trim()
+        if (clean.isEmpty()) return
+        val seq = synchronized(freezeLock) {
+            currentFreezeScene = clean
+            freezeTargets.clear()
+            ++freezeProbeSeq
+        }
+        callbacks.onFreezeFilterStateChanged(false, false, "", "")
+        sendRequest("GetSourceFilterList", "FrzProbeScn:$seq:$clean", JSONObject().apply {
+            put("sourceName", clean)
+        })
+    }
+
+    private fun findMatchingFreezeFilter(filters: JSONArray?): Pair<String, Boolean>? {
+        if (filters == null) return null
+        var fallback: Pair<String, Boolean>? = null
+        for (i in 0 until filters.length()) {
+            val f = filters.optJSONObject(i) ?: continue
+            val name = f.optString("filterName", "").trim()
+            val kind = f.optString("filterKind", "").trim().lowercase()
+            val en = f.optBoolean("filterEnabled", false)
+            if (name.isEmpty()) continue
+            if (kind == "freeze_filter") return name to en
+            if (fallback == null && name.lowercase().contains("freeze")) fallback = name to en
+        }
+        return fallback
+    }
+
+    private fun emitFreezeFilterCallback() {
+        val (avail, en, src, flt) = synchronized(freezeLock) {
+            if (freezeTargets.isEmpty()) {
+                arrayOf<Any>(false, false, "", "")
+            } else {
+                val anyEn = freezeTargets.any { it.enabled }
+                val srcLabel = if (freezeTargets.size > 1) "${freezeTargets.size} sources" else freezeTargets[0].source
+                arrayOf<Any>(true, anyEn, srcLabel, freezeTargets[0].filterName)
+            }
+        }
+        callbacks.onFreezeFilterStateChanged(avail as Boolean, en as Boolean, src as String, flt as String)
+    }
+
+    private fun handleFreezeProbeResponse(reqId: String, ok: Boolean, rd: JSONObject?) {
+        val parts = reqId.split(":", limit = 3)
+        if (parts.size < 3) return
+        val seq = parts[1].toIntOrNull() ?: return
+        val name = parts[2]
+        synchronized(freezeLock) {
+            if (seq != freezeProbeSeq) return
+        }
+        if (!ok || rd == null) return
+        when (parts[0]) {
+            "FrzProbeScn" -> {
+                val hit = findMatchingFreezeFilter(rd.optJSONArray("filters"))
+                if (hit != null) {
+                    synchronized(freezeLock) {
+                        freezeTargets.clear()
+                        freezeTargets.add(ObsFreezeTarget(name, hit.first, hit.second))
+                    }
+                    emitFreezeFilterCallback()
+                } else {
+                    sendRequest("GetSceneItemList", "FrzProbeItems:$seq:$name", JSONObject().apply {
+                        put("sceneName", name)
+                    })
+                }
+            }
+            "FrzProbeItems" -> {
+                val items = rd.optJSONArray("sceneItems") ?: return
+                for (i in 0 until items.length()) {
+                    val it = items.optJSONObject(i) ?: continue
+                    if (!it.optBoolean("sceneItemEnabled", true)) continue
+                    val src = it.optString("sourceName", "").trim()
+                    if (src.isNotEmpty()) {
+                        sendRequest("GetSourceFilterList", "FrzProbeSrc:$seq:$src", JSONObject().apply {
+                            put("sourceName", src)
+                        })
+                    }
+                }
+            }
+            "FrzProbeSrc" -> {
+                val hit = findMatchingFreezeFilter(rd.optJSONArray("filters")) ?: return
+                synchronized(freezeLock) {
+                    if (seq != freezeProbeSeq) return
+                    if (freezeTargets.none { it.source == name && it.filterName == hit.first }) {
+                        freezeTargets.add(ObsFreezeTarget(name, hit.first, hit.second))
+                    }
+                }
+                emitFreezeFilterCallback()
+            }
+        }
+    }
+
+    fun sendToggleFreezeFilter(mode: String = "toggle"): Boolean {
+        val targetsSnap = synchronized(freezeLock) { freezeTargets.map { it.copy() } }
+        if (targetsSnap.isEmpty()) return false
+        val anyEn = targetsSnap.any { it.enabled }
+        val nextEn = when (mode.trim().lowercase()) {
+            "enable" -> true
+            "disable" -> false
+            else -> !anyEn
+        }
+        var sentAny = false
+        for (t in targetsSnap) {
+            if (sendRequest("SetSourceFilterEnabled", "RemoteSetFreezeFilter", JSONObject().apply {
+                    put("sourceName", t.source)
+                    put("filterName", t.filterName)
+                    put("filterEnabled", nextEn)
+                })
+            ) {
+                sentAny = true
+            }
+        }
+        if (sentAny) {
+            synchronized(freezeLock) {
+                for (t in freezeTargets) t.enabled = nextEn
+            }
+            emitFreezeFilterCallback()
+        }
+        return sentAny
+    }
 
     fun sendResetSceneSources(sceneName: String, resetDelayMs: Long = 150L): Boolean {
         val clean = sceneName.trim()

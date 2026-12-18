@@ -12,6 +12,8 @@ global g_TestErrors := []
 #Include ..\Lib\OBS_Network.ahk
 #Include ..\Lib\GUI_Config.ahk
 #Include ..\Lib\HudRenderer.ahk
+#Include ..\Lib\HostBridge.ahk
+#Include ..\Lib\WebRemoteUI.ahk
 
 class _MockObsWs {
     sent := []
@@ -221,6 +223,34 @@ state.freezeFilterTargets := []
 okUnavail := ExecuteHostToggleFreezeFilter(cfg, state, "toggle")
 AssertEq(okUnavail, false, "ExecuteHostToggleFreezeFilter returns false when unavailable")
 AssertEq(mockWs.sent.Length, 1, "No OBS request sent when unavailable")
+
+; 6. M3.2 Protocol v2: HostBridge RBAC, HostBridge & Relay serialization, and WebRemoteUI controls
+AssertEq(HostCompanionBridge.HasPermissionForCmd("Director", "toggle_freeze_filter"), true, "RBAC allows toggle_freeze_filter for Director")
+AssertEq(HostCompanionBridge.HasPermissionForCmd("Presenter", "toggle_freeze_filter"), true, "RBAC allows toggle_freeze_filter for Presenter")
+AssertEq(HostCompanionBridge.HasPermissionForCmd("Tally-Only", "toggle_freeze_filter"), false, "RBAC blocks toggle_freeze_filter for Tally-Only")
+
+state.freezeFilterAvailable := true
+state.freezeFilterEnabled := true
+state.freezeFilterSource := "HDMI Smartboard"
+state.freezeFilterName := "Freeze"
+mockBridge := { cfg: cfg, state: state, stateSeq: 9, _EnsureBootId: (this) => "boot-1" }
+mockBridge.base := HostCompanionBridge.Prototype
+hbJson := mockBridge._BuildStateFieldsJson()
+AssertTrue(InStr(hbJson, '"freezeFilterAvailable":true') > 0, "HostBridge serializes freezeFilterAvailable=true")
+AssertTrue(InStr(hbJson, '"freezeFilterEnabled":true') > 0, "HostBridge serializes freezeFilterEnabled=true")
+AssertTrue(InStr(hbJson, '"freezeFilterSource":"HDMI Smartboard"') > 0, "HostBridge serializes freezeFilterSource")
+AssertTrue(InStr(hbJson, '"freezeFilterName":"Freeze"') > 0, "HostBridge serializes freezeFilterName")
+
+relayJson := FormatRelayStatePayload(cfg, state)
+AssertTrue(InStr(relayJson, '"freezeFilterAvailable":true') > 0, "Relay serializes freezeFilterAvailable=true")
+AssertTrue(InStr(relayJson, '"freezeFilterEnabled":true') > 0, "Relay serializes freezeFilterEnabled=true")
+AssertTrue(InStr(relayJson, '"freezeFilterSource":"HDMI Smartboard"') > 0, "Relay serializes freezeFilterSource")
+
+webHtml := BuildWebRemoteHtml("10.3.0", 4456)
+AssertTrue(InStr(webHtml, 'id="freezeFilterBtn"') > 0, "Web Remote includes Main Deck freezeFilterBtn")
+AssertTrue(InStr(webHtml, 'id="podiumFreezeBtn"') > 0, "Web Remote includes Podium podiumFreezeBtn")
+AssertTrue(InStr(webHtml, 'toggle_freeze_filter') > 0, "Web Remote sends toggle_freeze_filter command")
+AssertTrue(InStr(webHtml, 'bindFreezeHold("freezeFilterBtn")') > 0, "Web Remote binds 600ms guarded hold on freezeFilterBtn")
 
 ; Cleanup
 if FileExist(tmpIni)

@@ -51,6 +51,10 @@ data class BridgeTelemetryState(
     val sceneFreezeSource: String = "",
     val sceneFreezeReason: String = "",
     val sceneFreezeSinceMs: Long = 0L,
+    val freezeFilterAvailable: Boolean = false,
+    val freezeFilterEnabled: Boolean = false,
+    val freezeFilterSource: String = "",
+    val freezeFilterName: String = "",
     val hostAppVersion: String = ""
 )
 
@@ -303,6 +307,10 @@ class HostBridgeClient(
                             sceneFreezeSource = obj.optString("sceneFreezeSource", ""),
                             sceneFreezeReason = obj.optString("sceneFreezeReason", ""),
                             sceneFreezeSinceMs = obj.optLong("sceneFreezeSinceMs", 0L).coerceAtLeast(0L),
+                            freezeFilterAvailable = obj.optBoolean("freezeFilterAvailable", false),
+                            freezeFilterEnabled = obj.optBoolean("freezeFilterEnabled", false),
+                            freezeFilterSource = obj.optString("freezeFilterSource", ""),
+                            freezeFilterName = obj.optString("freezeFilterName", ""),
                             hostAppVersion = obj.optString("appVersion", "").ifBlank { obj.optString("version", "") }.trim()
                         )
                         callbacks.onMuteStateChanged(muted, mode, mic)
@@ -514,6 +522,24 @@ class HostBridgeClient(
     fun sendTransitionScene(source: String = "director"): Boolean = sendDeviceAction("transition_scene", source)
 
     fun sendResetActiveScene(source: String = "hud"): Boolean = sendDeviceAction("reset_active_scene", source)
+
+    fun sendToggleFreezeFilter(mode: String = "toggle", source: String = "hud"): Boolean {
+        if (!authenticated) return false
+        val ws = webSocket ?: return false
+        val cleanMode = when (mode.trim().lowercase()) {
+            "enable" -> "enable"
+            "disable" -> "disable"
+            else -> "toggle"
+        }
+        val payload = JSONObject().apply {
+            put("type", "toggle_freeze_filter")
+            put("cmdId", nextCmdId())
+            put("mode", cleanMode)
+            put("deviceId", deviceId)
+            put("source", source)
+        }.toString()
+        return ws.send(payload)
+    }
 
     fun sendSwitchScene(sceneName: String, source: String = "director"): Boolean {
         val clean = sceneName.trim()

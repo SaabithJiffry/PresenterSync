@@ -11,6 +11,9 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
+import android.widget.Toast
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -122,6 +125,7 @@ internal fun buildPodiumSceneChipModels(
 internal fun resolvePodiumScenePickerSecurePolicy(hideFromScreenCapture: Boolean): SecureFlagPolicy =
     if (hideFromScreenCapture) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PodiumDeckScreen(
     app: PresenterSyncRemoteApp,
@@ -265,7 +269,57 @@ fun PodiumDeckScreen(
                     border = BorderStroke(1.dp, Color(0xFF38BDF8).copy(alpha = 0.65f)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF38BDF8))
                 ) {
-                    Text("↺ Reset Scene", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                    Text("↺ Reset", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                }
+                val pFrzAvail = conn.connected && conn.freezeFilterAvailable
+                val pFrzOn = pFrzAvail && conn.freezeFilterEnabled
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = when {
+                        pFrzOn -> Color(0xFF0284C7)
+                        pFrzAvail -> Color(0xFF374151)
+                        else -> Color(0xFF1E293B)
+                    }.copy(alpha = if (pFrzAvail && canControl) 1f else 0.62f),
+                    border = BorderStroke(
+                        1.dp,
+                        when {
+                            pFrzOn -> Color(0xFF38BDF8)
+                            pFrzAvail -> Color(0xFF4B5563)
+                            else -> Color(0xFF334155)
+                        }
+                    ),
+                    modifier = Modifier
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .combinedClickable(
+                            enabled = canControl,
+                            onClick = {
+                                val msg = if (pFrzAvail) "Hold FRZ (0.6s) to toggle Freeze filter" else "No Freeze filter on active scene"
+                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            },
+                            onLongClick = {
+                                if (pFrzAvail) {
+                                    podiumRunWithCooldown(deckTapGate, 250L) {
+                                        app.connectionManager.sendToggleFreezeFilter("toggle", "podium")
+                                    }
+                                } else {
+                                    Toast.makeText(context, "No Freeze filter on active scene", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        )
+                ) {
+                    Box(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (pFrzOn) "FROZEN" else if (pFrzAvail) "FRZ" else "NO FRZ",
+                            fontWeight = FontWeight.Bold,
+                            color = if (pFrzOn) Color.White else if (pFrzAvail) Color(0xFFE5E7EB) else Color(0xFF64748B),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
 

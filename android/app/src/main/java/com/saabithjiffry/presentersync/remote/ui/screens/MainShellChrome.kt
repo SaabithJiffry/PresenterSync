@@ -505,6 +505,7 @@ internal fun RemoteDashboardScreen(
                                     onPptPrev = { app.connectionManager.sendPptPrev("status_card") },
                                     onPptNext = { app.connectionManager.sendPptNext("status_card") },
                                     onToggleRecord = { app.connectionManager.sendToggleRecord("status_card") },
+                                    onToggleFreezeFilter = { app.connectionManager.sendToggleFreezeFilter("toggle", "status_card") },
                                     onSelectProfile = { pid ->
                                         if (app.configStore.switchToProfile(pid) != null) {
                                             if (conn.serviceRunning) {
@@ -570,6 +571,7 @@ internal fun RemoteDashboardScreen(
                                     onToggleText = { v -> app.configStore.update { it.copy(showText = v) } },
                                     onResetPosition = { app.configStore.resetPosition() },
                                     onToggleSceneIndicator = { v -> app.configStore.update { it.copy(showSceneIndicator = v) } },
+                                    onToggleFreezeIndicator = { v -> app.configStore.update { it.copy(showFreezeIndicator = v) } },
                                     onResetScenePosition = { app.configStore.resetScenePosition() }
                                 )
 
@@ -608,6 +610,7 @@ internal fun RemoteDashboardScreen(
                             onPptPrev = { app.connectionManager.sendPptPrev("status_card") },
                             onPptNext = { app.connectionManager.sendPptNext("status_card") },
                             onToggleRecord = { app.connectionManager.sendToggleRecord("status_card") },
+                            onToggleFreezeFilter = { app.connectionManager.sendToggleFreezeFilter("toggle", "status_card") },
                             onSelectProfile = { pid ->
                                 if (app.configStore.switchToProfile(pid) != null) {
                                     if (conn.serviceRunning) {
@@ -668,6 +671,7 @@ internal fun RemoteDashboardScreen(
                             onToggleText = { v -> app.configStore.update { it.copy(showText = v) } },
                             onResetPosition = { app.configStore.resetPosition() },
                             onToggleSceneIndicator = { v -> app.configStore.update { it.copy(showSceneIndicator = v) } },
+                            onToggleFreezeIndicator = { v -> app.configStore.update { it.copy(showFreezeIndicator = v) } },
                             onResetScenePosition = { app.configStore.resetScenePosition() }
                         )
 

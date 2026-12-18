@@ -1335,6 +1335,10 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
     frzSrc := (IsObject(state) && state.HasOwnProp("sceneFreezeSource")) ? String(state.sceneFreezeSource) : ""
     frzRsn := (IsObject(state) && state.HasOwnProp("sceneFreezeReason")) ? String(state.sceneFreezeReason) : ""
     frzSince := (IsObject(state) && state.HasOwnProp("sceneFreezeSinceMs") && IsInteger(state.sceneFreezeSinceMs)) ? Max(0, Integer(state.sceneFreezeSinceMs)) : 0
+    ffAvail := (IsObject(state) && state.HasOwnProp("freezeFilterAvailable") && state.freezeFilterAvailable) ? true : false
+    ffEn := (IsObject(state) && state.HasOwnProp("freezeFilterEnabled") && state.freezeFilterEnabled) ? true : false
+    ffSrc := (IsObject(state) && state.HasOwnProp("freezeFilterSource")) ? String(state.freezeFilterSource) : ""
+    ffName := (IsObject(state) && state.HasOwnProp("freezeFilterName")) ? String(state.freezeFilterName) : ""
 
     sceneList := _GetHostSceneListForRelay(state)
     studioAct := (IsObject(state) && state.HasOwnProp("studioModeActive") && state.studioModeActive) ? true : false
@@ -1382,6 +1386,10 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
             . ',"sceneFreezeSource":"' EscapeJsonStr(frzSrc) '"'
             . ',"sceneFreezeReason":"' EscapeJsonStr(frzRsn) '"'
             . ',"sceneFreezeSinceMs":' frzSince
+            . ',"freezeFilterAvailable":' (ffAvail ? "true" : "false")
+            . ',"freezeFilterEnabled":' (ffEn ? "true" : "false")
+            . ',"freezeFilterSource":"' EscapeJsonStr(ffSrc) '"'
+            . ',"freezeFilterName":"' EscapeJsonStr(ffName) '"'
             . ',"activeScene":"' EscapeJsonStr(activeScene) '"'
             . ',"scenes":' scJson '}'
     }
@@ -1725,7 +1733,11 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             sceneFreezeState: ((_sfs := _RelayJsonExtractStr(plain, "sceneFreezeState")) != "" ? _sfs : "ok"),
             sceneFreezeSource: _RelayJsonExtractStr(plain, "sceneFreezeSource"),
             sceneFreezeReason: _RelayJsonExtractStr(plain, "sceneFreezeReason"),
-            sceneFreezeSinceMs: Max(0, _RelayJsonExtractInt(plain, "sceneFreezeSinceMs", 0))
+            sceneFreezeSinceMs: Max(0, _RelayJsonExtractInt(plain, "sceneFreezeSinceMs", 0)),
+            freezeFilterAvailable: _RelayJsonExtractBool(plain, "freezeFilterAvailable", false),
+            freezeFilterEnabled: _RelayJsonExtractBool(plain, "freezeFilterEnabled", false),
+            freezeFilterSource: _RelayJsonExtractStr(plain, "freezeFilterSource"),
+            freezeFilterName: _RelayJsonExtractStr(plain, "freezeFilterName")
         }
     }
 
@@ -2097,6 +2109,11 @@ HandleHostRelayMessage(cfg, state, ws, rawMsg) {
             TriggerObsSceneTransition(cfg, state, true)
     } else if (pkt.cmd = "reset_active_scene") {
         ExecuteHostResetActiveScene(cfg, state)
+    } else if (pkt.cmd = "toggle_freeze_filter") {
+        fMode := StrLower(Trim(String(pkt.data)))
+        if (fMode != "enable" && fMode != "disable")
+            fMode := "toggle"
+        ExecuteHostToggleFreezeFilter(cfg, state, fMode)
     } else if (pkt.cmd = "timer_start") {
         dur := IsInteger(Trim(String(pkt.data))) ? Integer(Trim(String(pkt.data))) : 0
         StartHostPresenterTimer(cfg, state, dur)

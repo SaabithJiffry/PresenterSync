@@ -121,6 +121,10 @@ data class ConnectionUiState(
     val sceneFreezeSource: String = "",
     val sceneFreezeReason: String = "",
     val sceneFreezeSinceMs: Long = 0L,
+    val freezeFilterAvailable: Boolean = false,
+    val freezeFilterEnabled: Boolean = false,
+    val freezeFilterSource: String = "",
+    val freezeFilterName: String = "",
     val hostAppVersion: String = "",
     val versionMismatchDismissedKey: String = ""
 ) {
@@ -528,6 +532,10 @@ class ConnectionManager(
             sceneFreezeSource = "",
             sceneFreezeReason = "",
             sceneFreezeSinceMs = 0L,
+            freezeFilterAvailable = false,
+            freezeFilterEnabled = false,
+            freezeFilterSource = "",
+            freezeFilterName = "",
             hostAppVersion = "",
             isStandby = if (clearSessionTelemetry) false else cur.isStandby,
             standbyScene = if (clearSessionTelemetry) "BRB" else cur.standbyScene,
@@ -1190,6 +1198,21 @@ class ConnectionManager(
                     _uiState.value = _uiState.value.copy(scenes = scenes)
                 }
 
+                override fun onFreezeFilterStateChanged(
+                    available: Boolean,
+                    enabled: Boolean,
+                    sourceName: String,
+                    filterName: String
+                ) {
+                    if (gen != generation.get()) return
+                    _uiState.value = _uiState.value.copy(
+                        freezeFilterAvailable = available,
+                        freezeFilterEnabled = available && enabled,
+                        freezeFilterSource = if (available) sourceName else "",
+                        freezeFilterName = if (available) filterName else ""
+                    )
+                }
+
                 override fun onSceneTransitionError(requestId: String, code: Int, comment: String) {
                     if (gen != generation.get()) return
                     DiagnosticLogger.recordBreadcrumb(
@@ -1380,6 +1403,10 @@ class ConnectionManager(
                             sceneFreezeSource = telemetry.sceneFreezeSource,
                             sceneFreezeReason = telemetry.sceneFreezeReason,
                             sceneFreezeSinceMs = telemetry.sceneFreezeSinceMs,
+                            freezeFilterAvailable = telemetry.freezeFilterAvailable,
+                            freezeFilterEnabled = telemetry.freezeFilterAvailable && telemetry.freezeFilterEnabled,
+                            freezeFilterSource = telemetry.freezeFilterSource,
+                            freezeFilterName = telemetry.freezeFilterName,
                             hostAppVersion = telemetry.hostAppVersion
                         )
                     )
@@ -1652,6 +1679,10 @@ class ConnectionManager(
             sceneFreezeSource = telemetry.sceneFreezeSource,
             sceneFreezeReason = telemetry.sceneFreezeReason,
             sceneFreezeSinceMs = telemetry.sceneFreezeSinceMs,
+            freezeFilterAvailable = telemetry.freezeFilterAvailable,
+            freezeFilterEnabled = telemetry.freezeFilterAvailable && telemetry.freezeFilterEnabled,
+            freezeFilterSource = telemetry.freezeFilterSource,
+            freezeFilterName = telemetry.freezeFilterName,
             hostAppVersion = telemetry.hostAppVersion.ifBlank { prev.hostAppVersion }
         )
         if (activeVoiceWarn && !prev.voiceWhileMuted && configStore.current.enableVoiceWhileMutedAlert) {
@@ -2107,6 +2138,45 @@ class ConnectionManager(
             },
             relayAction = { it.sendResetActiveScene() }
         )
+
+    fun sendToggleFreezeFilter(mode: String = "toggle", source: String = "hud"): Boolean {
+        if (_uiState.value.isTallyOnly) {
+            _events.tryEmit(RemoteEvent.ToastMessage("Read-only Tally-Only role cannot toggle Freeze Filter."))
+            return false
+        }
+        if (!_uiState.value.freezeFilterAvailable) {
+            _events.tryEmit(RemoteEvent.ToastMessage("No Freeze filter on active scene"))
+            return false
+        }
+        return sendDirectorAction(
+            bridgeAction = { it.sendToggleFreezeFilter(mode, source) },
+            obsAction = { obs -> obs.sendToggleFreezeFilter(mode) },
+            relayAction = { it.sendToggleFreezeFilter(mode) }
+        )
+    }
+
+    fun executeFreezeGestureAction(
+        action: com.saabithjiffry.presentersync.remote.input.FreezeGestureAction,
+        source: String = "hud"
+    ): Boolean {
+        if (_uiState.value.isTallyOnly) {
+            _events.tryEmit(RemoteEvent.ToastMessage("Read-only Tally-Only role cannot toggle Freeze Filter."))
+            return false
+        }
+        if (!_uiState.value.freezeFilterAvailable) {
+            _events.tryEmit(RemoteEvent.ToastMessage("No Freeze filter on active scene"))
+            return false
+        }
+        return when (action) {
+            com.saabithjiffry.presentersync.remote.input.FreezeGestureAction.NONE -> false
+            com.saabithjiffry.presentersync.remote.input.FreezeGestureAction.TOGGLE_FREEZE_FILTER ->
+                sendToggleFreezeFilter("toggle", source)
+            com.saabithjiffry.presentersync.remote.input.FreezeGestureAction.ENABLE_FREEZE_FILTER ->
+                sendToggleFreezeFilter("enable", source)
+            com.saabithjiffry.presentersync.remote.input.FreezeGestureAction.DISABLE_FREEZE_FILTER ->
+                sendToggleFreezeFilter("disable", source)
+        }
+    }
 
     fun executeRecordGestureAction(
         action: com.saabithjiffry.presentersync.remote.input.RecordGestureAction,

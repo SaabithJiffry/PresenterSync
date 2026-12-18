@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.saabithjiffry.presentersync.remote.input.BubbleGestureAction
 import com.saabithjiffry.presentersync.remote.input.BubbleGestureConfig
+import com.saabithjiffry.presentersync.remote.input.FreezeGestureAction
 import com.saabithjiffry.presentersync.remote.input.GenericGestureConfig
 import com.saabithjiffry.presentersync.remote.input.RecordGestureAction
 import com.saabithjiffry.presentersync.remote.input.SceneGestureAction
@@ -164,6 +165,7 @@ data class RemoteConfig(
 
     val showIndicator: Boolean = true,
     val showSceneIndicator: Boolean = false,
+    val showFreezeIndicator: Boolean = false,
     val groupSceneWithMicHud: Boolean = true,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val hudColorPreset: String = "Standard",
@@ -199,6 +201,10 @@ data class RemoteConfig(
     val recDoubleTapAction: RecordGestureAction = RecordGestureAction.NONE,
     val recLongPressAction: RecordGestureAction = RecordGestureAction.PAUSE_RESUME_REC,
     val recVeryLongPressAction: RecordGestureAction = RecordGestureAction.STOP_REC,
+    val freezeSingleTapAction: FreezeGestureAction = FreezeGestureAction.NONE,
+    val freezeDoubleTapAction: FreezeGestureAction = FreezeGestureAction.NONE,
+    val freezeLongPressAction: FreezeGestureAction = FreezeGestureAction.TOGGLE_FREEZE_FILTER,
+    val freezeVeryLongPressAction: FreezeGestureAction = FreezeGestureAction.NONE,
     val enableMagneticSnap: Boolean = true,
     val hudClickThrough: Boolean = false,
     val hdmiHdcpRecoveryEnabled: Boolean = false,
@@ -264,6 +270,17 @@ data class RemoteConfig(
         longPressAction = recLongPressAction,
         veryLongPressAction = recVeryLongPressAction,
         noneAction = RecordGestureAction.NONE,
+        longPressDurationMs = longPressDurationMs.toLong(),
+        veryLongPressDurationMs = veryLongPressDurationMs.toLong()
+    )
+
+    fun toFreezeGestureConfig(): GenericGestureConfig<FreezeGestureAction> = GenericGestureConfig(
+        enabled = enableHudClickActions,
+        singleTapAction = freezeSingleTapAction,
+        doubleTapAction = freezeDoubleTapAction,
+        longPressAction = freezeLongPressAction,
+        veryLongPressAction = freezeVeryLongPressAction,
+        noneAction = FreezeGestureAction.NONE,
         longPressDurationMs = longPressDurationMs.toLong(),
         veryLongPressDurationMs = veryLongPressDurationMs.toLong()
     )
@@ -455,6 +472,7 @@ class RemoteConfigStore private constructor(
             hotkeysSuspended = prefs.getBoolean("hotkeysSuspended", false),
             showIndicator = prefs.getBoolean("showIndicator", true),
             showSceneIndicator = showScenePref,
+            showFreezeIndicator = prefs.getBoolean("showFreezeIndicator", false),
             groupSceneWithMicHud = prefs.getBoolean("groupSceneWithMicHud", true),
             themeMode = ThemeMode.fromRaw(prefs.getString("themeMode", "System")),
             hudColorPreset = HudColorPalettes.normalize(prefs.getString("hudColorPreset", "Standard").orEmpty()),
@@ -493,6 +511,14 @@ class RemoteConfigStore private constructor(
             recDoubleTapAction = recDouble,
             recLongPressAction = recLong,
             recVeryLongPressAction = recVeryLong,
+            freezeSingleTapAction = prefs.getString("freezeSingleTapAction", null)?.let { FreezeGestureAction.fromRaw(it) }
+                ?: FreezeGestureAction.NONE,
+            freezeDoubleTapAction = prefs.getString("freezeDoubleTapAction", null)?.let { FreezeGestureAction.fromRaw(it) }
+                ?: FreezeGestureAction.NONE,
+            freezeLongPressAction = prefs.getString("freezeLongPressAction", null)?.let { FreezeGestureAction.fromRaw(it) }
+                ?: FreezeGestureAction.TOGGLE_FREEZE_FILTER,
+            freezeVeryLongPressAction = prefs.getString("freezeVeryLongPressAction", null)?.let { FreezeGestureAction.fromRaw(it) }
+                ?: FreezeGestureAction.NONE,
             enableMagneticSnap = prefs.getBoolean("enableMagneticSnap", true),
             hudClickThrough = prefs.getBoolean("hudClickThrough", false),
             hdmiHdcpRecoveryEnabled = prefs.getBoolean("hdmiHdcpRecoveryEnabled", false),
@@ -641,6 +667,10 @@ class RemoteConfigStore private constructor(
             sceneDoubleTapAction = SceneGestureAction.OPEN_SCENE_MENU,
             sceneLongPressAction = SceneGestureAction.TRANSITION_SCENE,
             sceneVeryLongPressAction = SceneGestureAction.RESET_ACTIVE_SCENE,
+            freezeSingleTapAction = FreezeGestureAction.NONE,
+            freezeDoubleTapAction = FreezeGestureAction.NONE,
+            freezeLongPressAction = FreezeGestureAction.TOGGLE_FREEZE_FILTER,
+            freezeVeryLongPressAction = FreezeGestureAction.NONE,
             longPressDurationMs = 600,
             veryLongPressDurationMs = 1400,
             enableMagneticSnap = true,
@@ -763,6 +793,7 @@ class RemoteConfigStore private constructor(
             .putBoolean("hotkeysSuspended", c.hotkeysSuspended)
             .putBoolean("showIndicator", c.showIndicator)
             .putBoolean("showSceneIndicator", c.showSceneIndicator)
+            .putBoolean("showFreezeIndicator", c.showFreezeIndicator)
             .putBoolean("groupSceneWithMicHud", c.groupSceneWithMicHud)
             .putString("themeMode", c.themeMode.label)
             .putString("hudColorPreset", c.hudColorPreset)
@@ -808,6 +839,10 @@ class RemoteConfigStore private constructor(
             .putString("recDoubleTapAction", c.recDoubleTapAction.rawValue)
             .putString("recLongPressAction", c.recLongPressAction.rawValue)
             .putString("recVeryLongPressAction", c.recVeryLongPressAction.rawValue)
+            .putString("freezeSingleTapAction", c.freezeSingleTapAction.rawValue)
+            .putString("freezeDoubleTapAction", c.freezeDoubleTapAction.rawValue)
+            .putString("freezeLongPressAction", c.freezeLongPressAction.rawValue)
+            .putString("freezeVeryLongPressAction", c.freezeVeryLongPressAction.rawValue)
             .putBoolean("enableMagneticSnap", c.enableMagneticSnap)
             .putBoolean("hudClickThrough", c.hudClickThrough)
             .putBoolean("hdmiHdcpRecoveryEnabled", c.hdmiHdcpRecoveryEnabled)

@@ -89,6 +89,7 @@ class ScenePillCanvasView(context: Context) : View(context) {
     private var connState: ConnectionUiState = ConnectionUiState()
     private var currentAlpha: Int = AppConstants.OPACITY_FROSTED
     private var maxContainerWidthPx: Int = 0
+    private var pairedWithFreeze: Boolean = false
     private var holdStage: BubbleHoldStage = BubbleHoldStage.IDLE
     private var holdProgress: Float = 0f
 
@@ -110,15 +111,18 @@ class ScenePillCanvasView(context: Context) : View(context) {
         cfg: RemoteConfig,
         conn: ConnectionUiState,
         alpha: Int = cfg.opacityLevel,
-        maxContainerWidthPx: Int = this.maxContainerWidthPx
+        maxContainerWidthPx: Int = this.maxContainerWidthPx,
+        pairedWithFreeze: Boolean = this.pairedWithFreeze
     ) {
         val textBefore = ScenePillMetricsCalculator.formatSceneDisplayText(connState)
         val layoutChanged = config.indicatorScale != cfg.indicatorScale ||
-            this.maxContainerWidthPx != maxContainerWidthPx
+            this.maxContainerWidthPx != maxContainerWidthPx ||
+            this.pairedWithFreeze != pairedWithFreeze
         config = cfg
         connState = conn
         currentAlpha = alpha.coerceIn(0, 255)
         this.maxContainerWidthPx = maxContainerWidthPx
+        this.pairedWithFreeze = pairedWithFreeze
         val textAfter = ScenePillMetricsCalculator.formatSceneDisplayText(conn)
         if (textBefore != textAfter) {
             marqueeStartMs = SystemClock.uptimeMillis()
@@ -146,11 +150,12 @@ class ScenePillCanvasView(context: Context) : View(context) {
         )
     }
 
-    fun computeTargetWidthPx(safeWidthPx: Int = maxContainerWidthPx): Int {
+    fun computeTargetWidthPx(safeWidthPx: Int = maxContainerWidthPx, paired: Boolean = pairedWithFreeze): Int {
         val d = resources.displayMetrics.density.coerceAtLeast(0.5f)
         val sc = effScale(safeWidthPx)
-        val inset = (8f * d).roundToInt()
-        return ((ScenePillMetricsCalculator.SCENE_BASE_WIDTH_DP * sc * d).roundToInt() + inset * 2).coerceAtLeast(80)
+        val baseDp = if (paired) FreezePillMetricsCalculator.PAIRED_SCENE_WIDTH_DP else ScenePillMetricsCalculator.SCENE_BASE_WIDTH_DP
+        val inset = if (paired) (3f * d).roundToInt() else (8f * d).roundToInt()
+        return ((baseDp * sc * d).roundToInt() + inset * 2).coerceAtLeast(72)
     }
 
     fun computeTargetHeightPx(safeWidthPx: Int = maxContainerWidthPx): Int {

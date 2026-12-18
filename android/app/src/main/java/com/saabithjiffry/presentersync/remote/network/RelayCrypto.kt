@@ -62,6 +62,10 @@ data class RelayTelemetryState(
     val sceneFreezeSource: String = "",
     val sceneFreezeReason: String = "",
     val sceneFreezeSinceMs: Long = 0L,
+    val freezeFilterAvailable: Boolean = false,
+    val freezeFilterEnabled: Boolean = false,
+    val freezeFilterSource: String = "",
+    val freezeFilterName: String = "",
     val hostAppVersion: String = ""
 )
 
@@ -623,6 +627,10 @@ object RelayCrypto {
                     sceneFreezeSource = obj.optString("sceneFreezeSource", ""),
                     sceneFreezeReason = obj.optString("sceneFreezeReason", ""),
                     sceneFreezeSinceMs = obj.optLong("sceneFreezeSinceMs", 0L).coerceAtLeast(0L),
+                    freezeFilterAvailable = obj.optBoolean("freezeFilterAvailable", false),
+                    freezeFilterEnabled = obj.optBoolean("freezeFilterEnabled", false),
+                    freezeFilterSource = obj.optString("freezeFilterSource", ""),
+                    freezeFilterName = obj.optString("freezeFilterName", ""),
                     hostAppVersion = obj.optString("appVersion", "").ifBlank { obj.optString("version", "") }.trim()
                 )
             } else if (cmd == "dir_state") {

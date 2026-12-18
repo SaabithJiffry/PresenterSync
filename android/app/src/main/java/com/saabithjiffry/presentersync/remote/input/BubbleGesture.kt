@@ -62,6 +62,24 @@ enum class RecordGestureAction(
     }
 }
 
+enum class FreezeGestureAction(
+    val rawValue: String,
+    val label: String,
+    val shortDesc: String
+) {
+    NONE("none", "None (Ignore)", "Do nothing when this gesture happens"),
+    TOGGLE_FREEZE_FILTER("toggle_freeze_filter", "Toggle Freeze Filter", "Toggle active OBS Freeze Filter on/off"),
+    ENABLE_FREEZE_FILTER("enable_freeze_filter", "Enable Freeze Filter", "Turn active OBS Freeze Filter ON"),
+    DISABLE_FREEZE_FILTER("disable_freeze_filter", "Disable Freeze Filter", "Turn active OBS Freeze Filter OFF");
+
+    companion object {
+        fun fromRaw(raw: String?): FreezeGestureAction {
+            val clean = raw?.trim()?.lowercase().orEmpty()
+            return entries.firstOrNull { it.rawValue == clean || it.name.lowercase() == clean } ?: NONE
+        }
+    }
+}
+
 data class GenericGestureConfig<A>(
     val enabled: Boolean = true,
     val singleTapAction: A,

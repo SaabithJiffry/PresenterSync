@@ -15,7 +15,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -116,7 +119,7 @@ import com.saabithjiffry.presentersync.remote.ui.theme.ResponsiveExplorerActionR
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 internal fun StatusAndActionsCard(
     cfg: RemoteConfig,
@@ -134,8 +137,10 @@ internal fun StatusAndActionsCard(
     onPptPrev: () -> Unit = {},
     onPptNext: () -> Unit = {},
     onToggleRecord: () -> Unit = {},
+    onToggleFreezeFilter: () -> Unit = {},
     onSelectProfile: (String) -> Unit = {}
 ) {
+    val ctxStatus = androidx.compose.ui.platform.LocalContext.current
     val statusColor = when {
         conn.connStatus == ConnStatus.AUTH_FAILED -> Color(0xFFDC2626)
         conn.connected && conn.connStatus == ConnStatus.MIC_ERROR -> Color(0xFFD97706)
@@ -289,6 +294,74 @@ internal fun StatusAndActionsCard(
                                 fontWeight = FontWeight.SemiBold,
                                 color = streamTint
                             )
+                        }
+                        if (conn.connected) {
+                            val ffAvail = conn.freezeFilterAvailable
+                            val ffOn = ffAvail && conn.freezeFilterEnabled
+                            val ffBg = when {
+                                ffOn -> Color(0xFF0284C7)
+                                ffAvail -> Color(0xFF374151)
+                                else -> Color(0xFF1E293B)
+                            }
+                            val ffBorder = when {
+                                ffOn -> Color(0xFF38BDF8)
+                                ffAvail -> Color(0xFF4B5563)
+                                else -> Color(0xFF334155)
+                            }
+                            val ffFg = when {
+                                ffOn -> Color.White
+                                ffAvail -> Color(0xFFE5E7EB)
+                                else -> Color(0xFF64748B)
+                            }
+                            val ffLabel = when {
+                                ffOn -> "FROZEN • Hold to Unfreeze"
+                                ffAvail -> "FRZ • Hold to Freeze"
+                                else -> "NO FRZ"
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "OBS Freeze Filter",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = ffBg.copy(alpha = if (ffAvail && !conn.isTallyOnly) 1f else 0.65f),
+                                    border = BorderStroke(1.dp, ffBorder),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .combinedClickable(
+                                            enabled = !conn.isTallyOnly,
+                                            onClick = {
+                                                val msg = if (ffAvail) "Hold Freeze badge (0.6s) to toggle Freeze filter" else "No Freeze filter on active scene"
+                                                Toast.makeText(ctxStatus, msg, Toast.LENGTH_SHORT).show()
+                                            },
+                                            onLongClick = {
+                                                if (ffAvail) {
+                                                    onToggleFreezeFilter()
+                                                } else {
+                                                    Toast.makeText(ctxStatus, "No Freeze filter on active scene", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        )
+                                ) {
+                                    Text(
+                                        text = ffLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = ffFg,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
                         }
                         if (conn.unreadChatCount > 0) {
                             Text(
@@ -657,6 +730,7 @@ internal fun FloatingPillQuickCard(
     onToggleText: (Boolean) -> Unit,
     onResetPosition: () -> Unit,
     onToggleSceneIndicator: (Boolean) -> Unit = {},
+    onToggleFreezeIndicator: (Boolean) -> Unit = {},
     onResetScenePosition: () -> Unit = {}
 ) {
     ExplorerCard(contentPadding = formFactor.cardPaddingDp) {
@@ -734,6 +808,27 @@ internal fun FloatingPillQuickCard(
                     )
                 }
                 Switch(checked = cfg.showSceneIndicator, onCheckedChange = onToggleSceneIndicator)
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Show OBS Freeze Filter Pill",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+                    Text(
+                        "Pairs [FRZ] with Scene pill • Hold 0.6s to freeze/unfreeze",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(checked = cfg.showFreezeIndicator, onCheckedChange = onToggleFreezeIndicator)
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 

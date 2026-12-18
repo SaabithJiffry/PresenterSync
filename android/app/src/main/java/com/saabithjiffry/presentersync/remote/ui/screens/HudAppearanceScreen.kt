@@ -909,12 +909,13 @@ private fun SmartBoardErgonomicsCard(
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            if (cfg.showSceneIndicator || cfg.showPillMiniBadges) {
+            if (cfg.showSceneIndicator || cfg.showFreezeIndicator || cfg.showPillMiniBadges) {
                 OutlinedButton(
                     onClick = {
                         configStore.update {
                             it.copy(
                                 showSceneIndicator = false,
+                                showFreezeIndicator = false,
                                 showPillMiniBadges = false
                             )
                         }
@@ -929,6 +930,12 @@ private fun SmartBoardErgonomicsCard(
                 subtitle = "OBS Scene pill (Tap = Transition • Hold = Quick Menu • Very-Long-Hold = Reset Scene)",
                 checked = cfg.showSceneIndicator,
                 onCheckedChange = { v -> configStore.update { it.copy(showSceneIndicator = v) } }
+            )
+            ExplorerSettingToggleRow(
+                title = "Show OBS Freeze Filter Pill",
+                subtitle = "Pairs [FRZ] beside Scene pill (168dp lockstep) • Hold 0.6s to freeze/unfreeze active scene",
+                checked = cfg.showFreezeIndicator,
+                onCheckedChange = { v -> configStore.update { it.copy(showFreezeIndicator = v) } }
             )
             ExplorerSettingToggleRow(
                 title = "Dock Scene Pill with Mic Pill",

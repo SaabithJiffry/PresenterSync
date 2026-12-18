@@ -13,6 +13,7 @@ import com.saabithjiffry.presentersync.remote.input.BubbleGestureAction
 import com.saabithjiffry.presentersync.remote.input.BubbleGestureRecognizer
 import com.saabithjiffry.presentersync.remote.input.BubbleHoldStage
 import com.saabithjiffry.presentersync.remote.input.FourStageGestureRecognizer
+import com.saabithjiffry.presentersync.remote.input.FreezeGestureAction
 import com.saabithjiffry.presentersync.remote.input.GestureScheduler
 import com.saabithjiffry.presentersync.remote.input.SceneGestureAction
 import android.content.Intent
@@ -63,13 +64,17 @@ class FloatingMicOverlayManager(
     private var stackContainer: FloatingHudStackContainer? = null
     private var pillView: MicPillCanvasView? = null
     private var groupedSceneView: ScenePillCanvasView? = null
+    private var groupedFreezeView: FreezePillCanvasView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var currentGeom: FloatingHudStackGeometry? = null
     private var lastAppliedShowScene: Boolean? = null
+    private var lastAppliedShowFreeze: Boolean? = null
     private var lastAppliedMicW: Int = -1
     private var lastAppliedMicH: Int = -1
     private var lastAppliedSceneW: Int = -1
     private var lastAppliedSceneH: Int = -1
+    private var lastAppliedFreezeW: Int = -1
+    private var lastAppliedFreezeH: Int = -1
     private var quickMenuView: View? = null
     private var quickMenuParams: WindowManager.LayoutParams? = null
     private var sceneQuickMenuView: View? = null
@@ -83,6 +88,11 @@ class FloatingMicOverlayManager(
     private var easterProgressRunnable: Runnable? = null
     private var activeSceneRecognizer: FourStageGestureRecognizer<SceneGestureAction>? = null
     private var sceneHoldTickRunnable: Runnable? = null
+    private var activeFreezeRecognizer: FourStageGestureRecognizer<FreezeGestureAction>? = null
+    private var freezeHoldTickRunnable: Runnable? = null
+    private var freezeHoldStartScene: String = ""
+    private var sceneHoldStartProg: String = ""
+    private var sceneHoldStartPrev: String = ""
     @Volatile
     private var isTouchActive = false
     private var isDragging = false
@@ -225,6 +235,9 @@ class FloatingMicOverlayManager(
     private fun isGroupedSceneVisible(): Boolean =
         currentConfig.groupSceneWithMicHud && currentConfig.showSceneIndicator && !isOverlaySuppressed
 
+    private fun isGroupedFreezeVisible(): Boolean =
+        currentConfig.showFreezeIndicator && !isOverlaySuppressed
+
     private fun applyOverlaySuppressionState() {
         val visView: View? = stackContainer ?: pillView
         if (isOverlaySuppressed) {
@@ -236,6 +249,10 @@ class FloatingMicOverlayManager(
             sceneHoldTickRunnable?.let { handler.removeCallbacks(it) }
             sceneHoldTickRunnable = null
             activeSceneRecognizer?.onCancel()
+            freezeHoldTickRunnable?.let { handler.removeCallbacks(it) }
+            freezeHoldTickRunnable = null
+            activeFreezeRecognizer?.onCancel()
+            groupedFreezeView?.setHoldVisualState(BubbleHoldStage.IDLE, 0f)
             visView?.visibility = if (suppressedForPodium) View.GONE else View.INVISIBLE
         } else {
             visView?.visibility = View.VISIBLE
@@ -247,8 +264,27 @@ class FloatingMicOverlayManager(
     }
 
     fun showOrUpdate(cfg: RemoteConfig, conn: ConnectionUiState) {
+        val prevConn = currentConn
         currentConfig = cfg
         currentConn = conn
+
+        if (activeFreezeRecognizer?.isHoldActive == true &&
+            (!conn.connected || !conn.freezeFilterAvailable || conn.activeScene != freezeHoldStartScene)
+        ) {
+            freezeHoldTickRunnable?.let { handler.removeCallbacks(it) }
+            freezeHoldTickRunnable = null
+            activeFreezeRecognizer?.onCancel()
+            groupedFreezeView?.setHoldVisualState(BubbleHoldStage.IDLE, 0f)
+        }
+        if (activeSceneRecognizer?.isHoldActive == true &&
+            (conn.activeScene != sceneHoldStartProg || conn.previewScene != sceneHoldStartPrev) &&
+            (prevConn.activeScene != conn.activeScene || prevConn.previewScene != conn.previewScene)
+        ) {
+            sceneHoldTickRunnable?.let { handler.removeCallbacks(it) }
+            sceneHoldTickRunnable = null
+            activeSceneRecognizer?.onCancel()
+            groupedSceneView?.setHoldVisualState(BubbleHoldStage.IDLE, 0f)
+        }
 
         if (!Settings.canDrawOverlays(context) || !cfg.showIndicator) {
             hide()
@@ -311,9 +347,14 @@ class FloatingMicOverlayManager(
 
     private fun renderStackViews(cfg: RemoteConfig, conn: ConnectionUiState, alpha: Int, safeW: Int) {
         pillView?.updateRenderState(cfg, conn, alpha, maxContainerWidthPx = safeW)
-        if (isGroupedSceneVisible()) {
-            val sceneAlpha = if (isAutoDodged || isIdleDimmed) alpha else cfg.opacityLevel
-            groupedSceneView?.updateRenderState(cfg, conn, sceneAlpha, safeW)
+        val showScene = isGroupedSceneVisible()
+        val showFreeze = isGroupedFreezeVisible()
+        val subAlpha = if (isAutoDodged || isIdleDimmed) alpha else cfg.opacityLevel
+        if (showScene) {
+            groupedSceneView?.updateRenderState(cfg, conn, subAlpha, safeW, pairedWithFreeze = showFreeze)
+        }
+        if (showFreeze) {
+            groupedFreezeView?.updateRenderState(cfg, conn, subAlpha, safeW, pairedWithScene = showScene)
         }
     }
 
@@ -387,6 +428,10 @@ class FloatingMicOverlayManager(
         sceneHoldTickRunnable = null
         activeSceneRecognizer?.onCancel()
         activeSceneRecognizer = null
+        freezeHoldTickRunnable?.let { handler.removeCallbacks(it) }
+        freezeHoldTickRunnable = null
+        activeFreezeRecognizer?.onCancel()
+        activeFreezeRecognizer = null
         handler.removeCallbacks(restoreDodgeRunnable)
         handler.removeCallbacks(idleDimRunnable)
         isAutoDodged = false
@@ -407,14 +452,18 @@ class FloatingMicOverlayManager(
         }
         stackContainer = null
         groupedSceneView = null
+        groupedFreezeView = null
         pillView = null
         layoutParams = null
         currentGeom = null
         lastAppliedShowScene = null
+        lastAppliedShowFreeze = null
         lastAppliedMicW = -1
         lastAppliedMicH = -1
         lastAppliedSceneW = -1
         lastAppliedSceneH = -1
+        lastAppliedFreezeW = -1
+        lastAppliedFreezeH = -1
         attached = false
     }
 
@@ -433,7 +482,8 @@ class FloatingMicOverlayManager(
     private fun attachView() {
         val micView = MicPillCanvasView(context)
         val sceneView = ScenePillCanvasView(context)
-        val stack = FloatingHudStackContainer(context, micView, sceneView)
+        val freezeView = FreezePillCanvasView(context)
+        val stack = FloatingHudStackContainer(context, micView, sceneView, freezeView)
         val density = context.resources.displayMetrics.density
         val bounds = ScreenBoundsCalculator.getSafeBoundsPx(context, windowManager)
         micView.updateRenderState(currentConfig, currentConn, currentAlpha, maxContainerWidthPx = bounds.width)
@@ -441,13 +491,31 @@ class FloatingMicOverlayManager(
         val micH = micView.computeTargetHeightPx(bounds.width)
 
         val showGroupedScene = currentConfig.groupSceneWithMicHud && currentConfig.showSceneIndicator
-        sceneView.updateRenderState(currentConfig, currentConn, currentConfig.opacityLevel, bounds.width)
-        val sceneW = sceneView.computeTargetWidthPx(bounds.width)
+        val showGroupedFreeze = currentConfig.showFreezeIndicator
+        val showTopRow = showGroupedScene || showGroupedFreeze
+        sceneView.updateRenderState(currentConfig, currentConn, currentConfig.opacityLevel, bounds.width, pairedWithFreeze = showGroupedFreeze)
+        freezeView.updateRenderState(currentConfig, currentConn, currentConfig.opacityLevel, bounds.width, pairedWithScene = showGroupedScene)
+        val sceneW = sceneView.computeTargetWidthPx(bounds.width, paired = showGroupedFreeze)
         val sceneH = sceneView.computeTargetHeightPx(bounds.width)
+        val freezeW = freezeView.computeTargetWidthPx(bounds.width, paired = showGroupedScene)
+        val freezeH = freezeView.computeTargetHeightPx(bounds.width)
         val gapPx = (FloatingHudStackLayout.DEFAULT_GAP_DP * density).roundToInt()
+        val topRowGapPx = if (showGroupedScene && showGroupedFreeze) (FreezePillMetricsCalculator.PAIRED_GAP_DP * density).roundToInt() else 0
+        val topRowW = when {
+            showGroupedScene && showGroupedFreeze -> freezeW + topRowGapPx + sceneW
+            showGroupedScene -> sceneW
+            showGroupedFreeze -> freezeW
+            else -> 0
+        }
+        val topRowH = when {
+            showGroupedScene && showGroupedFreeze -> maxOf(sceneH, freezeH)
+            showGroupedScene -> sceneH
+            showGroupedFreeze -> freezeH
+            else -> 0
+        }
 
-        val approxW = if (showGroupedScene) maxOf(micW, sceneW) else micW
-        val approxH = if (showGroupedScene) micH + gapPx + sceneH else micH
+        val approxW = if (showTopRow) maxOf(micW, topRowW) else micW
+        val approxH = if (showTopRow) micH + gapPx + topRowH else micH
         val pos = ScreenBoundsCalculator.resolvePosition(
             savedX = currentConfig.savedX,
             savedY = currentConfig.savedY,
@@ -462,9 +530,9 @@ class FloatingMicOverlayManager(
         val geom = FloatingHudStackLayout.computeLayout(
             micW = micW,
             micH = micH,
-            sceneW = sceneW,
-            sceneH = sceneH,
-            showScene = showGroupedScene,
+            sceneW = topRowW,
+            sceneH = topRowH,
+            showScene = showTopRow,
             gapPx = gapPx,
             bounds = bounds,
             anchorX = pos.x,
@@ -477,7 +545,11 @@ class FloatingMicOverlayManager(
             micW = micW,
             micH = micH,
             sceneW = sceneW,
-            sceneH = sceneH
+            sceneH = sceneH,
+            showFreeze = showGroupedFreeze,
+            freezeW = freezeW,
+            freezeH = freezeH,
+            topRowGapPx = topRowGapPx
         )
 
         val wantPassThrough = currentConfig.hudClickThrough || isAutoDodged
@@ -514,21 +586,27 @@ class FloatingMicOverlayManager(
 
         setupTouchHandling(micView, stack, params)
         setupGroupedSceneTouchHandling(sceneView, stack, params)
+        setupGroupedFreezeTouchHandling(freezeView, stack, params)
         setupHoverDodgeHandling(micView)
         setupHoverDodgeHandling(sceneView)
+        setupHoverDodgeHandling(freezeView)
 
         try {
             windowManager.addView(stack, params)
             stackContainer = stack
             pillView = micView
             groupedSceneView = sceneView
+            groupedFreezeView = freezeView
             layoutParams = params
             currentGeom = geom
             lastAppliedShowScene = showGroupedScene
+            lastAppliedShowFreeze = showGroupedFreeze
             lastAppliedMicW = micW
             lastAppliedMicH = micH
             lastAppliedSceneW = sceneW
             lastAppliedSceneH = sceneH
+            lastAppliedFreezeW = freezeW
+            lastAppliedFreezeH = freezeH
             attached = true
             resetIdleDimTimer(wakeNow = false)
         } catch (_: Exception) {
@@ -640,13 +718,32 @@ class FloatingMicOverlayManager(
         val micH = micView.computeTargetHeightPx(bounds.width)
 
         val showGroupedScene = currentConfig.groupSceneWithMicHud && currentConfig.showSceneIndicator
-        sceneView.updateRenderState(currentConfig, currentConn, currentConfig.opacityLevel, bounds.width)
-        val sceneW = sceneView.computeTargetWidthPx(bounds.width)
+        val showGroupedFreeze = currentConfig.showFreezeIndicator
+        val showTopRow = showGroupedScene || showGroupedFreeze
+        val freezeView = groupedFreezeView
+        sceneView.updateRenderState(currentConfig, currentConn, currentConfig.opacityLevel, bounds.width, pairedWithFreeze = showGroupedFreeze)
+        freezeView?.updateRenderState(currentConfig, currentConn, currentConfig.opacityLevel, bounds.width, pairedWithScene = showGroupedScene)
+        val sceneW = sceneView.computeTargetWidthPx(bounds.width, paired = showGroupedFreeze)
         val sceneH = sceneView.computeTargetHeightPx(bounds.width)
+        val freezeW = freezeView?.computeTargetWidthPx(bounds.width, paired = showGroupedScene) ?: 0
+        val freezeH = freezeView?.computeTargetHeightPx(bounds.width) ?: 0
         val gapPx = (FloatingHudStackLayout.DEFAULT_GAP_DP * density).roundToInt()
+        val topRowGapPx = if (showGroupedScene && showGroupedFreeze) (FreezePillMetricsCalculator.PAIRED_GAP_DP * density).roundToInt() else 0
+        val topRowW = when {
+            showGroupedScene && showGroupedFreeze -> freezeW + topRowGapPx + sceneW
+            showGroupedScene -> sceneW
+            showGroupedFreeze -> freezeW
+            else -> 0
+        }
+        val topRowH = when {
+            showGroupedScene && showGroupedFreeze -> maxOf(sceneH, freezeH)
+            showGroupedScene -> sceneH
+            showGroupedFreeze -> freezeH
+            else -> 0
+        }
 
-        val approxW = if (showGroupedScene) maxOf(micW, sceneW) else micW
-        val approxH = if (showGroupedScene) micH + gapPx + sceneH else micH
+        val approxW = if (showTopRow) maxOf(micW, topRowW) else micW
+        val approxH = if (showTopRow) micH + gapPx + topRowH else micH
         val target = ScreenBoundsCalculator.resolvePosition(
             savedX = currentConfig.savedX,
             savedY = currentConfig.savedY,
@@ -663,9 +760,9 @@ class FloatingMicOverlayManager(
         val geom = FloatingHudStackLayout.computeLayout(
             micW = micW,
             micH = micH,
-            sceneW = sceneW,
-            sceneH = sceneH,
-            showScene = showGroupedScene,
+            sceneW = topRowW,
+            sceneH = topRowH,
+            showScene = showTopRow,
             gapPx = gapPx,
             bounds = bounds,
             anchorX = anchorX,
@@ -674,10 +771,12 @@ class FloatingMicOverlayManager(
 
         var changed = false
         val arrangementChanged = lastAppliedShowScene != showGroupedScene ||
+            lastAppliedShowFreeze != showGroupedFreeze ||
             currentGeom?.sceneAboveMic != geom.sceneAboveMic ||
             currentGeom?.gapPx != geom.gapPx ||
             lastAppliedMicW != micW || lastAppliedMicH != micH ||
             lastAppliedSceneW != sceneW || lastAppliedSceneH != sceneH ||
+            lastAppliedFreezeW != freezeW || lastAppliedFreezeH != freezeH ||
             currentGeom?.totalWidthPx != geom.totalWidthPx ||
             currentGeom?.totalHeightPx != geom.totalHeightPx
         if (arrangementChanged) {
@@ -688,13 +787,20 @@ class FloatingMicOverlayManager(
                 micW = micW,
                 micH = micH,
                 sceneW = sceneW,
-                sceneH = sceneH
+                sceneH = sceneH,
+                showFreeze = showGroupedFreeze,
+                freezeW = freezeW,
+                freezeH = freezeH,
+                topRowGapPx = topRowGapPx
             )
             lastAppliedShowScene = showGroupedScene
+            lastAppliedShowFreeze = showGroupedFreeze
             lastAppliedMicW = micW
             lastAppliedMicH = micH
             lastAppliedSceneW = sceneW
             lastAppliedSceneH = sceneH
+            lastAppliedFreezeW = freezeW
+            lastAppliedFreezeH = freezeH
             changed = true
         }
         currentGeom = geom
@@ -728,19 +834,37 @@ class FloatingMicOverlayManager(
     ) {
         val bounds = ScreenBoundsCalculator.getSafeBoundsPx(context, windowManager)
         val showScene = isGroupedSceneVisible()
+        val showFreeze = isGroupedFreezeVisible()
+        val showTopRow = showScene || showFreeze
         val micView = pillView
         val sceneView = groupedSceneView
+        val freezeView = groupedFreezeView
         val micW = micView?.computeTargetWidthPx(bounds.width) ?: params.width
         val micH = micView?.computeTargetHeightPx(bounds.width) ?: params.height
-        val sceneW = sceneView?.computeTargetWidthPx(bounds.width) ?: micW
+        val sceneW = sceneView?.computeTargetWidthPx(bounds.width, paired = showFreeze) ?: 0
         val sceneH = sceneView?.computeTargetHeightPx(bounds.width) ?: 0
+        val freezeW = freezeView?.computeTargetWidthPx(bounds.width, paired = showScene) ?: 0
+        val freezeH = freezeView?.computeTargetHeightPx(bounds.width) ?: 0
         val gapPx = (FloatingHudStackLayout.DEFAULT_GAP_DP * density).roundToInt()
+        val topRowGapPx = if (showScene && showFreeze) (FreezePillMetricsCalculator.PAIRED_GAP_DP * density).roundToInt() else 0
+        val topRowW = when {
+            showScene && showFreeze -> freezeW + topRowGapPx + sceneW
+            showScene -> sceneW
+            showFreeze -> freezeW
+            else -> 0
+        }
+        val topRowH = when {
+            showScene && showFreeze -> maxOf(sceneH, freezeH)
+            showScene -> sceneH
+            showFreeze -> freezeH
+            else -> 0
+        }
         val computedGeom = FloatingHudStackLayout.computeLayout(
             micW = micW,
             micH = micH,
-            sceneW = sceneW,
-            sceneH = sceneH,
-            showScene = showScene,
+            sceneW = topRowW,
+            sceneH = topRowH,
+            showScene = showTopRow,
             gapPx = gapPx,
             bounds = bounds,
             anchorX = rawX,
@@ -1063,6 +1187,8 @@ class FloatingMicOverlayManager(
                     startParamX = params.x
                     startParamY = params.y
                     movedPastSlop = false
+                    sceneHoldStartProg = currentConn.activeScene
+                    sceneHoldStartPrev = currentConn.previewScene
                     sceneRecognizer.onDown(currentConfig.toSceneGestureConfig())
                     startSceneHoldTick()
                     true
@@ -1111,6 +1237,180 @@ class FloatingMicOverlayManager(
                     isTouchActive = false
                     stopSceneHoldTick()
                     sceneRecognizer.onCancel()
+                    isDragging = false
+                    if (currentConn.connected && currentConn.isMuted) {
+                        startBreathing()
+                    }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
+
+    private fun setupGroupedFreezeTouchHandling(
+        freezeView: FreezePillCanvasView,
+        stack: FloatingHudStackContainer,
+        params: WindowManager.LayoutParams
+    ) {
+        val density = context.resources.displayMetrics.density
+        val slopPx = (AppConstants.SHORT_TAP_MAX_SLOP_DP * density).coerceAtLeast(
+            ViewConfiguration.get(context).scaledTouchSlop * 1.5f
+        )
+        val lockCancelSlopPx = (56f * density).coerceAtLeast(slopPx * 2.5f)
+        var downRawX = 0f
+        var downRawY = 0f
+        var downAtMs = 0L
+        var startParamX = 0
+        var startParamY = 0
+        var movedPastSlop = false
+        var wasUnavailableOnDown = false
+        var lastHoldStage = BubbleHoldStage.IDLE
+
+        val scheduler = object : GestureScheduler {
+            override fun schedule(delayMs: Long, task: () -> Unit): Any {
+                val r = Runnable { task() }
+                handler.postDelayed(r, delayMs)
+                return r
+            }
+
+            override fun cancel(token: Any) {
+                (token as? Runnable)?.let { handler.removeCallbacks(it) }
+            }
+        }
+
+        fun stopFreezeHoldTick() {
+            freezeHoldTickRunnable?.let { handler.removeCallbacks(it) }
+            freezeHoldTickRunnable = null
+            freezeView.setHoldVisualState(BubbleHoldStage.IDLE, 0f)
+        }
+
+        val freezeRecognizer = FourStageGestureRecognizer(
+            scheduler = scheduler,
+            clockMs = { SystemClock.uptimeMillis() },
+            initialConfig = currentConfig.toFreezeGestureConfig(),
+            onActionTriggered = { _, action ->
+                if (action != FreezeGestureAction.NONE) {
+                    if (currentConn.isTallyOnly) {
+                        android.widget.Toast.makeText(context, "Read-only Tally-Only role cannot toggle Freeze Filter.", android.widget.Toast.LENGTH_SHORT).show()
+                    } else if (!currentConn.connected || !currentConn.freezeFilterAvailable) {
+                        android.widget.Toast.makeText(context, "No Freeze filter on active scene", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        connectionManager.executeFreezeGestureAction(action, source = "floating_freeze_hud")
+                    }
+                }
+            },
+            onHoldStageChanged = { stage, prog ->
+                if (stage != lastHoldStage) {
+                    if (stage == BubbleHoldStage.REACHED_LONG) {
+                        freezeView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    } else if (stage == BubbleHoldStage.REACHED_VERY_LONG) {
+                        freezeView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    }
+                    lastHoldStage = stage
+                }
+                freezeView.setHoldVisualState(stage, prog)
+            }
+        )
+        activeFreezeRecognizer = freezeRecognizer
+
+        fun startFreezeHoldTick() {
+            stopFreezeHoldTick()
+            val cfgNow = currentConfig.toFreezeGestureConfig()
+            if (!cfgNow.enabled || (cfgNow.longPressAction == FreezeGestureAction.NONE && cfgNow.veryLongPressAction == FreezeGestureAction.NONE)) {
+                return
+            }
+            val ticker = object : Runnable {
+                override fun run() {
+                    if (!isTouchActive || isDragging || !freezeRecognizer.isHoldActive || !currentConn.freezeFilterAvailable) {
+                        stopFreezeHoldTick()
+                        return
+                    }
+                    val (stg, p) = freezeRecognizer.currentVisualHoldState()
+                    freezeView.setHoldVisualState(stg, p)
+                    if (stg != BubbleHoldStage.IDLE) {
+                        handler.postDelayed(this, 32L)
+                    } else {
+                        freezeHoldTickRunnable = null
+                    }
+                }
+            }
+            freezeHoldTickRunnable = ticker
+            handler.postDelayed(ticker, 48L)
+        }
+
+        freezeView.setOnTouchListener { _, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    val formFactor = ScreenBoundsCalculator.resolveFormFactor(context, currentConfig.deviceProfileMode).deviceClass
+                    if (ScreenBoundsCalculator.isPalmTouchForDevice(event.getToolType(0), event.touchMajor, density, formFactor)) {
+                        return@setOnTouchListener false
+                    }
+                    isTouchActive = true
+                    dismissQuickMenu()
+                    dismissSceneQuickMenu()
+                    resetIdleDimTimer(wakeNow = true)
+                    downRawX = event.rawX
+                    downRawY = event.rawY
+                    downAtMs = SystemClock.uptimeMillis()
+                    startParamX = params.x
+                    startParamY = params.y
+                    movedPastSlop = false
+                    lastHoldStage = BubbleHoldStage.IDLE
+                    wasUnavailableOnDown = !currentConn.connected || !currentConn.freezeFilterAvailable
+                    freezeHoldStartScene = currentConn.activeScene
+                    if (!wasUnavailableOnDown) {
+                        freezeRecognizer.onDown(currentConfig.toFreezeGestureConfig())
+                        startFreezeHoldTick()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = event.rawX - downRawX
+                    val dy = event.rawY - downRawY
+                    if (currentConfig.lockHudPosition) {
+                        if (!movedPastSlop && (abs(dx) > lockCancelSlopPx || abs(dy) > lockCancelSlopPx)) {
+                            movedPastSlop = true
+                            stopFreezeHoldTick()
+                            freezeRecognizer.onDragCancelledGesture()
+                        }
+                        return@setOnTouchListener true
+                    }
+                    val activeSlop = resolveHoldTolerantDragSlopPx(slopPx, density, downAtMs, SystemClock.uptimeMillis())
+                    if (!movedPastSlop && (abs(dx) > activeSlop || abs(dy) > activeSlop)) {
+                        movedPastSlop = true
+                        isDragging = true
+                        stopFreezeHoldTick()
+                        freezeRecognizer.onDragCancelledGesture()
+                        stopBreathing()
+                    }
+                    if (movedPastSlop) {
+                        applyStackDragStep(stack, params, startParamX + dx.roundToInt(), startParamY + dy.roundToInt(), density)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    isTouchActive = false
+                    stopFreezeHoldTick()
+                    resetIdleDimTimer(wakeNow = true)
+                    if (isDragging) {
+                        isDragging = false
+                        finishStackDragAndPersist(stack, params, density)
+                        freezeRecognizer.onDragCancelledGesture()
+                        if (currentConn.connected && currentConn.isMuted) {
+                            startBreathing()
+                        }
+                    } else if (wasUnavailableOnDown) {
+                        android.widget.Toast.makeText(context, "No Freeze filter on active scene", android.widget.Toast.LENGTH_SHORT).show()
+                    } else {
+                        freezeRecognizer.onUp()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    isTouchActive = false
+                    stopFreezeHoldTick()
+                    freezeRecognizer.onCancel()
                     isDragging = false
                     if (currentConn.connected && currentConn.isMuted) {
                         startBreathing()
