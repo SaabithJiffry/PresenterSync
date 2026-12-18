@@ -230,7 +230,7 @@ fun AboutUpdateDialog(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "Adaptive Android Smart Board & Phone Mic Companion (0.5x–5.0x scale incl. 1.25x, Cutout-Safe) featuring Full-Screen OLED Podium Deck (with Freeze Reset & Mic No-Signal banners), Default-OFF Extra HUDs + 1-Tap Disable, Two-Stage 4-Gesture Guardrails, 2×1 Home Widget, Classroom UDP Discovery (:4457), Direct OBS :4455 failover w/ :4456 auto-repromotion, LAN ↔ WAN AES-256-GCM Relay, Android-as-Bridge QR / Gallery Import, Dual-Channel Stable/Nightly SHA-256 updater, and RBAC.",
+                                text = "Adaptive Android Smart Board & Phone Mic Companion (0.5x–5.0x scale incl. 1.25x, Cutout-Safe) featuring Full-Screen OLED Podium Deck, OBS Freeze Filter Control (Floating / Normal / Podium w/ 0.6s Long-Press safety & alert interlock), Feed Frozen / Feed Corrupted (SMPTE) & Dual-Metric Mic Alerts, Staged Scene Reset, Unified All-Pill 4-Gesture Indicator Selector, Universal FLAG_SECURE Screen-Capture Exclusion Toggle, 2×1 Home Widget, Classroom UDP (:4457), Direct OBS :4455 failover w/ :4456 auto-repromotion, AES-256-GCM WAN Relay, Android-as-Bridge QR / Gallery Import, Always-Interactive Dual-Channel Stable/Nightly SHA-256 updater & Guided Rollback, and RBAC.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

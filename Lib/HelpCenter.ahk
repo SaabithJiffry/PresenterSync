@@ -24,52 +24,52 @@ GetPrimaryHudAnatomyItems() {
         {
             id: 2,
             tag: "[2] VCAM",
-            pillTitle: "Virtual Camera Indicator (Row 4 Right)",
-            tier: "Tier 4 (OBS WebSocket v5 Only — Top Row Right)",
-            summary: "Displays whether OBS Virtual Camera is actively feeding Zoom, Teams, or Meet and toggles it with one click.",
+            pillTitle: "Virtual Camera Indicator (Layer 3 Right)",
+            tier: "Layer 3 (OBS WebSocket v5 Only — OBS Rec + VCam Row Right)",
+            summary: "Displays whether OBS Virtual Camera is actively feeding Zoom, Teams, or Meet and toggles it via customizable 4-gesture mapping.",
             states: "• Slate VCAM: Virtual Camera is stopped.`r`n• Teal VCAM: Virtual Camera output is active.",
-            actions: "• Short-Click: Immediately starts or stops OBS Virtual Camera (ToggleVirtualCam).`r`n• Left-Drag: Moves the entire HUD stack.`r`n• Right-Click: Opens the full tray menu.",
-            configWhere: "• Tray -> Show Extra HUDs`r`n• Tray -> Indicator Appearance -> Show Stream & VCam HUD`r`n• Tray -> Enable OBS WebSocket Sync`r`n• Control Center -> OBS & Stream tab"
+            actions: "• Short-Click / Gestures: Starts or stops OBS Virtual Camera (ToggleVirtualCam), customizable in Control Center -> HUD Gestures.`r`n• Left-Drag: Moves the entire HUD stack.`r`n• Right-Click: Opens the full tray menu.",
+            configWhere: "• Tray -> Show Extra HUDs`r`n• Tray -> Indicator Appearance -> Show OBS Rec & VCam HUD`r`n• Control Center -> HUD & Theme -> Configure HUD Gestures"
         },
         {
             id: 3,
-            tag: "[3] STUDIO",
-            pillTitle: "OBS Studio Mode Badge (Row 3 Left)",
-            tier: "Tier 3 (OBS WebSocket v5 — Upper-Middle Row Left)",
-            summary: "Shows whether OBS Studio Mode (dual Preview / Program editing view) is active with a perimeter hold bar for safe toggling.",
-            states: "• Slate STUDIO: Single-scene standard OBS view.`r`n• Purple STUDIO: Studio Mode active (safe Preview edits before transitioning).",
-            actions: "• Hold / Click: Perimeter hold bar confirms Studio Mode toggle safely without accidental mid-talk switches.`r`n• Left-Drag: Moves the entire HUD stack.`r`n• Right-Click: Opens the reorganized Tray menu.",
-            configWhere: "• Tray -> Show Extra HUDs`r`n• Tray -> Enable OBS WebSocket Sync`r`n• Control Center -> OBS & Stream tab"
+            tag: "[3] STUDIO/FRZ",
+            pillTitle: "OBS Studio Mode & Freeze Filter Pills (Layer 4 Left/Mid)",
+            tier: "Layer 4 (OBS WebSocket v5 — Flush 168px Text / 2-Row 80px Icon-Only)",
+            summary: "Shows OBS Studio Mode ([STD]) alongside the opt-in OBS Freeze Filter pill ([FRZ], vector Snowflake icon in Icon-Only Mode) with Long-Press safety.",
+            states: "• STUDIO: Slate OFF / Purple ON (Studio Mode active).`r`n• FREEZE: Ice-Blue FROZEN (active) / Slate FRZ (ready) / Dimmed NO FRZ (none on active scene).`r`n• Icon-Only Mode (80px): Places [STD] + [FRZ Snowflake] side-by-side cleanly above a full-width 80px [Scene] pill.",
+            actions: "• Hold ~0.6s (Amber ring): Safely toggles Studio Mode or OBS Freeze Filter (cancels automatically if dragged or if scene changes mid-hold).`r`n• Global Hotkey: Optional FreezeFilterHotkey in Control Center -> Profiles & Sys.",
+            configWhere: "• Tray -> HUD Panels & Visibility -> Show Studio & Scene HUD / Show Freeze Filter HUD`r`n• Control Center -> HUD & Theme -> Configure HUD Gestures"
         },
         {
             id: 4,
             tag: "[4] SCENE",
-            pillTitle: "Active Program Scene & Switcher (Row 3 Right)",
-            tier: "Tier 3 (OBS WebSocket v5 — Upper-Middle Row Right)",
-            summary: "Displays the currently live OBS Program scene name with a calm, seamless horizontal marquee for long names.",
-            states: "• Dark Slate Pill: Shows active OBS Program Scene name; automatically scrolls left/right when wider than the pill.",
-            actions: "• Short-Click: Triggers a Preview → Program transition (Studio Mode) or opens the Quick Scene Switcher when Studio Mode is off.`r`n• Left-Drag: Moves the entire HUD stack.`r`n• Right-Click: Opens the full Scene Switcher popup menu.",
-            configWhere: "• Tray -> Show Extra HUDs`r`n• Tray -> Enable OBS WebSocket Sync`r`n• Control Center -> HUD & Theme tab"
+            pillTitle: "Active Program Scene, Switcher & Staged Scene Reset (Layer 4 Right)",
+            tier: "Layer 4 (OBS WebSocket v5 — 84px Flush Text / Full 80px Icon-Only)",
+            summary: "Displays the active OBS Program scene with smooth marquee scrolling, quick transitions, and optional Studio-Mode Staged Scene Reset.",
+            states: "• Dark Slate Pill: Shows live Program Scene name with adaptive font sizing and smooth marquee when wider than the pill.`r`n• Icon-Only Mode: Gets its own full 80px row below [STD] [FRZ] so scene names stay legible.",
+            actions: "• Short-Click / Gestures: Triggers Preview -> Program transition (Studio Mode) or Quick Scene Switcher. Optionally bind Staged Preview Scene Reset (Studio-Mode-only, skips live-Program shared sources).`r`n• Right-Click: Opens full Scene Switcher & Reset options.",
+            configWhere: "• Tray -> Show Extra HUDs -> Show Studio & Scene HUD`r`n• Control Center -> HUD & Theme -> Configure HUD Gestures"
         },
         {
             id: 5,
             tag: "[5] REC + Timer",
-            pillTitle: "Recording Status & Elapsed Timer (Row 2 Left)",
-            tier: "Tier 2 (OBS WebSocket OR Conferencing UIA — Middle Row Left)",
-            summary: "Tracks 3-state recording progress in OBS Studio or Zoom/Teams/Meet with True OBS Recording elapsed timer sync.",
-            states: "• Slate NOT REC: Idle / not recording.`r`n• Red REC 04:18: Recording active with live MM:SS (or H:MM:SS) timer synced to OBS.`r`n• Amber PAUSED 04:18: Recording paused (resumes timing when unpaused).",
-            actions: "• Short-Click: Pauses/Unpauses active OBS recording (or starts recording when idle).`r`n• Perimeter Hold: Hold to Stop recording safely with a live perimeter progress bar.`r`n• Left-Drag: Moves the entire HUD stack.`r`n• Right-Click: Opens the reorganized Tray menu.",
-            configWhere: "• Tray -> Show Extra HUDs`r`n• Tray -> Indicator Appearance -> Show Recording Elapsed Timer`r`n• Control Center -> OBS & Stream / Audio & Conf tabs"
+            pillTitle: "OBS Recording Status & Elapsed Timer (Layer 3 Left)",
+            tier: "Layer 3 (OBS WebSocket v5 — Decoupled from Zoom Recording)",
+            summary: "Tracks 3-state OBS recording progress with true live elapsed timer sync and hold-to-stop safety.",
+            states: "• Slate NOT REC: Idle / not recording.`r`n• Red REC 04:18: OBS recording active with live MM:SS (or H:MM:SS) timer.`r`n• Amber PAUSED 04:18: OBS recording paused.",
+            actions: "• Short-Click / Hold: Pause/Resume or safely Stop recording via 2-stage hold rings (customizable per-pill in HUD Gestures).`r`n• Left-Drag: Moves the entire HUD stack.`r`n• Right-Click: Opens the Tray menu.",
+            configWhere: "• Tray -> Show Extra HUDs -> Show OBS Rec & VCam HUD`r`n• Tray -> Indicator Appearance -> Show Recording Elapsed Timer`r`n• Control Center -> HUD & Theme -> Configure HUD Gestures"
         },
         {
             id: 6,
-            tag: "[6] CHAT",
-            pillTitle: "Unread Chat Alert Badge (Row 2 Right)",
-            tier: "Tier 2 (Conferencing UIA — Middle Row Right)",
-            summary: "Monitors your selected conferencing app (Zoom, Microsoft Teams, or Google Meet) in the background for unread chat messages.",
-            states: "• Slate CHAT: No unread chat notifications.`r`n• Bright Blue '2 NEW': Shows live unread message count detected from the meeting controls.",
-            actions: "• Short-Click: Clears the unread badge highlight and brings the active Conferencing meeting window to the front.`r`n• Left-Drag: Moves the entire HUD stack.`r`n• Right-Click: Opens the full tray menu.",
-            configWhere: "• Tray -> Show Extra HUDs`r`n• Tray -> Settings -> Conferencing Platform (Zoom / Teams / Meet)`r`n• Tray -> Enable Zoom Monitoring (Ctrl+Alt+F12)"
+            tag: "[6] ZOOM LAYER",
+            pillTitle: "Zoom Chat & Conferencing Recording Badges (Layer 2)",
+            tier: "Layer 2 (Conferencing UIA — Zoom / Teams / Meet)",
+            summary: "Monitors your selected conferencing app for unread chat messages and independent Zoom/meeting recording state.",
+            states: "• Slate CHAT / Bright Blue '2 NEW': Live unread chat notification count.`r`n• Z-REC / Z-PAUSE: Dedicated conferencing recording status decoupled from OBS Recording.",
+            actions: "• Short-Click: Clears unread highlight and brings the active meeting window to the front (or toggles conferencing recording on Z-REC).`r`n• Left-Drag / Right-Click: Move stack or open Tray menu.",
+            configWhere: "• Tray -> Show Extra HUDs -> Show Zoom Chat & Zoom Rec HUD`r`n• Tray -> Settings -> Conferencing Platform (Zoom / Teams / Meet)`r`n• Tray -> Enable Zoom Monitoring (Ctrl+Alt+F12)"
         },
         {
             id: 7,
@@ -112,12 +112,12 @@ GetRemoteHudAnatomyItems() {
         {
             id: 2,
             tag: "[2] Gestures",
-            pillTitle: "Unified 4-Gesture Mapping & Cough Hold",
-            tier: "PresenterSync Remote Quick Interaction",
-            summary: "Map Single Tap, Double Tap, Long Press (600ms), and Very Long Press (1400ms) independently with drag-cancels-gesture safety.",
-            states: "• Short Tap (<= 3px move, < 400ms): Toggles host mute.`r`n• Disabled notice: If Pointer Mute Control is OFF, shows tooltip without changing OBS.",
-            actions: "• Enable/disable clicking via Tray -> Indicator Appearance -> Interactive HUD Click Actions.`r`n• Hold Mute Button >= 350ms when Cough / Push-to-Mute is enabled to mute temporarily until release.",
-            configWhere: "• Tray -> Pointer Controls -> Enable Cough / Push-to-Mute (Hold)`r`n• Tray -> Indicator Appearance -> Interactive HUD Click Actions"
+            pillTitle: "Unified 4-Gesture Selector, Staged Reset & Cough Hold",
+            tier: "PresenterSync Remote Quick Interaction (Mute + Optional Scene Pills)",
+            summary: "Configure Single Tap, Double Tap, Long Press (600ms Amber), and Really Long Press (1400ms Cyan/Red) for both Mute and optional Scene pills via the compact Indicator Selector.",
+            states: "• Drag-Cancels-Gesture Safety: Moving > 3px cancels pending holds/taps cleanly.`r`n• Optional Staged Scene Reset: Bindable on Scene pill (Studio Mode only, never touches live Program sources).",
+            actions: "• Configure via Remote Tray -> Indicator Appearance -> Configure HUD Gestures & Reset Delay...`r`n• Hold Mute Button >= 350ms when Cough / Push-to-Mute is enabled to mute temporarily until release.",
+            configWhere: "• Remote Tray -> Pointer Controls -> Enable Cough / Push-to-Mute (Hold)`r`n• Remote Tray -> Indicator Appearance -> Configure HUD Gestures & Reset Delay..."
         },
         {
             id: 3,
@@ -131,13 +131,13 @@ GetRemoteHudAnatomyItems() {
         },
         {
             id: 4,
-            tag: "[4] Menu & Dodge",
-            pillTitle: "Right-Click Menu, Auto-Dodge & Click-Through (Alt)",
-            tier: "Window Interaction & Safety",
-            summary: "Full configuration menu on right-click plus pass-through / hover-dodge options so the pill never blocks whiteboard ink.",
-            states: "• Auto-Dodge: Ghosts to 15% click-through under your cursor.`r`n• Click-Through: Passes clicks straight through to Smart Board apps underneath.",
-            actions: "• Right-Click pill (or long-press on touch) for full Tray Menu.`r`n• Hold Alt to temporarily drag/click while Auto-Dodge or Click-Through is active.",
-            configWhere: "• Tray -> Indicator Appearance -> Click-Through HUD (Hold Alt)`r`n• Tray -> Indicator Appearance -> Auto-Dodge HUD on Hover"
+            tag: "[4] Privacy & Top",
+            pillTitle: "Capture Exclusion, Topmost Recovery, Alerts & Dodge",
+            tier: "Screen-Share Privacy, Multi-Monitor Safety & Recovery",
+            summary: "Universal screen-capture exclusion for HUDs and all Remote windows, automatic fullscreen-slide topmost recovery, single-monitor alert clamping, and granular alert switches.",
+            states: "• Exclude HUDs & Windows from Screen Capture (Default ON): Applies WDA_EXCLUDEFROMCAPTURE live to HUDs and all Remote windows/alerts; disable live when you want them visible in OBS/Zoom recordings.`r`n• Topmost Watchdog & Single-Monitor Alerts: Keeps pills above fullscreen slides with zero Monitor 2 alert bleed.",
+            actions: "• Right-Click pill for Tray Menu -> Bring HUD to Front / Restart Pill (re-asserts Z-order without dropping Bridge/OBS).`r`n• Hold Alt to temporarily drag/click while Auto-Dodge or Click-Through is active.",
+            configWhere: "• Remote Tray -> Behavior & Privacy -> Exclude HUDs & Windows from Screen Capture`r`n• Remote Connection & Pairing -> Alert Notifications / Exclude HUDs & Windows"
         }
     ]
 }
@@ -437,11 +437,29 @@ GetHelpKnowledgeBase() {
         "MENU ITEM: Start with Windows`r`n`r`nWHAT IT DOES:`r`n• Strictly OFF by default so PresenterSync never alters your Windows startup silently.`r`n• When checked ON, registers PresenterSync (or PresenterSync Remote) under HKCU\Software\Microsoft\Windows\CurrentVersion\Run so your presenter overlay boots automatically when you sign in.",
         "start with windows autostart boot login registry run hkcu")
 
-    Add("tray-set-updates", "Tray", "Bottom Utilities & Exit", "Check for Updates...",
-        "Tray > Check for Updates...  (and Settings > Check for Updates...)", "None", "Online GitHub check",
-        "Checks GitHub Releases/Tags and tells you cleanly if a newer PresenterSync version is available.",
-        "MENU ITEM: Check for Updates...`r`n`r`nWHAT IT DOES:`r`n• Queries https://api.github.com/repos/SaabithJiffry/PresenterSync/releases/latest (with /tags fallback) and compares semantic versions (SemVer).`r`n• If a newer release exists, offers a 1-click prompt to open the GitHub Releases download page in your browser.",
-        "check for updates github releases version upgrade semver")
+    Add("tray-app-capture", "Tray", "Indicator Appearance Submenu", "Behavior & Privacy > Exclude HUDs & Windows from Screen Capture",
+        "Tray > Behavior & Privacy > Exclude HUDs & Windows from Screen Capture (Control Center > HUD & Theme)", "Live Toggle (No Restart)", "ON (Capture-Safe Default)",
+        "Universal live toggle controlling whether floating HUDs AND all PresenterSync dialogs, Help/About windows, Operator Console, and alerts are hidden from OBS/Zoom/screen recording.",
+        "MENU ITEM: Exclude HUDs & Windows from Screen Capture`r`n`r`nWHAT IT DOES:`r`n• When ON (Default): Applies Windows WDA_EXCLUDEFROMCAPTURE across all floating HUD pills, Control Center, Help/About, Live Operator Console, popovers, micro-toasts, and safety alert banners.`r`n• When OFF: Immediately switches ALL currently open HUDs and app windows live to WDA_NONE (plus any windows opened afterward) so OBS, Zoom, or screen capture can record them—zero restart required.",
+        "exclude huds windows screen capture share privacy wda_excludefromcapture visible obs zoom toggle")
+
+    Add("tray-app-freeze", "Tray", "Indicator Appearance Submenu", "HUD Panels & Visibility > Show Freeze Filter HUD (Row 4)",
+        "Tray > HUD Panels & Visibility > Show Freeze Filter HUD (Row 4)", "Hold 0.6s / FreezeFilterHotkey", "OFF on fresh install (Opt-In)",
+        "Toggles the Layer 4 OBS Freeze Filter pill ([FRZ] flush inside 168px Text Mode; 2-row 80px Snowflake icon in Icon-Only Mode).",
+        "MENU ITEM: Show Freeze Filter HUD (Row 4)`r`n`r`nWHAT IT DOES:`r`n• Adds the OBS Freeze Filter control pill to Layer 4 (flush 168px [STD 32] [FRZ 44] [Scene 84] in Text Mode; 2-row 80px [STD 38] [FRZ Snowflake 38] above full-width [Scene 80] in Icon-Only Mode).`r`n• Hold ~0.6s (amber ring) to freeze/unfreeze detected scene or PiP Freeze Filters safely.",
+        "show freeze filter hud row 4 snowflake frz frozen obs")
+
+    Add("tray-bringfront", "Tray", "Bottom Utilities & Exit", "Bring HUD to Front / Restart Pill",
+        "Tray > Bring HUD to Front / Restart Pill (Primary & Windows Remote)", "1-Click Recovery", "Preserves live connections",
+        "Re-asserts topmost Z-order and refreshes floating HUD pills above fullscreen PowerPoint/whiteboard windows without disconnecting OBS, Bridge, or Relay.",
+        "MENU ITEM: Bring HUD to Front / Restart Pill`r`n`r`nWHAT IT DOES:`r`n• Immediately brings floating HUD pills back above fullscreen presentation slides or Smart Board apps and refreshes their GDI+ surfaces.`r`n• Works alongside the automatic non-activating topmost watchdog and never drops active OBS WebSocket, Host Bridge, or WAN Relay sessions.",
+        "bring hud to front restart pill topmost z order fullscreen slides recovery")
+
+    Add("tray-set-updates", "Tray", "Bottom Utilities & Exit", "Check for Updates... (Always-Interactive Dual-Channel Picker)",
+        "Tray > Check for Updates...  (and Control Center / About)", "None", "Stable / Nightly Selector",
+        "Always opens the interactive Dual-Channel Updater dialog—even when already up to date—so you can switch Stable/Nightly channels, inspect releases, or roll back.",
+        "MENU ITEM: Check for Updates...`r`n`r`nWHAT IT DOES:`r`n• Always opens the interactive Dual-Channel Updater window even when your current build is already the latest version.`r`n• Switch between finalized Stable GitHub Releases and latest Nightly builds, pick specific builds or rollbacks, and verify flat SHA256SUMS.txt digests fail-closed before upgrading.",
+        "check for updates github releases version upgrade semver stable nightly channel rollback picker")
 
     Add("tray-help", "Tray", "Bottom Utilities & Exit", "Help & Shortcuts",
         "Tray > Help & Shortcuts", "None (Auto-opens on First Run)", "Help Center",
@@ -480,29 +498,29 @@ GetHelpKnowledgeBase() {
         "REMOTE TRAY SUBMENU: Pointer Controls`r`nITEMS:`r`n• Enable Pointer Mute (Default ON, hotkey Ctrl+F12): Turn OFF if an audience member or presenter is holding a secondary clicker and you only want passive live mic status visibility.`r`n• Enable Cough / Push-to-Mute (Hold): Hold >= 350ms to temporarily mute until release.`r`n• Change Pointer Mute Button...: Capture clicker button on the secondary PC.`r`n• Launch Clicker Tester...: Inspect clicker key names locally.",
         "remote pointer controls enable pointer mute ctrl f12 passive")
 
-    Add("rtray-conn", "Tray", "Remote Companion Tray Menu", "Change OBS Connection... & Change App Shortcuts...",
-        "Remote Tray > Change OBS Connection... / Change App Shortcuts...", "Alt+Shift+F12 (Exit)", "Wizard on first boot",
-        "Edits LAN vs Internet Relay mode, Pairing Code, Host Address, Port 4455, Password, Target Mic, and Remote hotkeys.",
-        "REMOTE TRAY ITEMS: Connection & App Shortcuts`r`n• Change OBS Connection...: Switch Same Router (LAN) vs Different Networks (Internet Relay), enter Pairing Code or Universal LAN String, set OBS Port (4455), Password, exact Mic Name, and run Test Connection before Save & Reconnect.`r`n• Change App Shortcuts...: Rebind 'Toggle Pointer Mute' (default Ctrl+F12) and 'Exit PresenterSync Remote' (default Alt+Shift+F12).",
-        "remote change obs connection shortcuts pairing host address port")
+    Add("rtray-conn", "Tray", "Remote Companion Tray Menu", "Connection & Pairing Settings... (Alerts & Capture Exclusion)",
+        "Remote Tray > Connection & Pairing Settings... / Edit App Shortcuts...", "Alt+Shift+F12 (Exit)", "Single-click Tray open",
+        "Configures LAN/WAN Relay, QR/Android-as-Bridge pairing, Master + 5 per-category Alert toggles, and Universal Screen-Capture Exclusion.",
+        "REMOTE TRAY ITEMS: Connection, Alerts & Privacy`r`n• Connection & Pairing Settings...: Switch Same Router (LAN) vs Different Networks (WAN Relay), scan Classroom UDP (:4457), pair via Android Phone QR or Gallery QR image, toggle Master + 5 per-category Alert Notifications, and toggle 'Exclude HUDs & Windows from Screen Capture' live.`r`n• Edit App Shortcuts...: Rebind 'Toggle Pointer Mute' (default Ctrl+F12), Reset Scene hotkey, and 'Exit PresenterSync Remote' (default Alt+Shift+F12).",
+        "remote change obs connection shortcuts pairing host address port alerts exclude capture")
 
-    Add("rtray-ind", "Tray", "Remote Companion Tray Menu", "Show Mute Indicator & Indicator Appearance",
-        "Remote Tray > Show Mute Indicator / Indicator Appearance", "None", "Show=ON, Frosted 85%, Scale 1.0x",
-        "Shows/hides the Remote Mic pill and customizes text label, monochrome icon, corners, pulse, theme, palette, snap, click-through, and auto-dodge.",
-        "REMOTE TRAY ITEMS: HUD Visibility & Appearance`r`n• Show Mute Indicator: Shows or hides the 1-tier LIVE/MUTED Mic HUD on the secondary display.`r`n• Indicator Appearance submenu: Includes Show Text Label, Monochromatic Icon, Sleek Corners, Aggressive Mute Pulse, Mute Audio Cue, Mute Status Toast, Interactive Click Actions, Magnetic Snap, Click-Through (Hold Alt), Auto-Dodge, Transparency (100/85/50%), Scale (0.25x-5.0x), App Theme, Color Preset, Reset Position, and Restore Defaults.",
-        "remote show mute indicator appearance scale preset theme snap click through dodge")
+    Add("rtray-ind", "Tray", "Remote Companion Tray Menu", "Show Mute Indicator, Grouped Scene HUD, Gestures & Capture Exclusion",
+        "Remote Tray > Show Mute Indicator / Indicator Appearance / Behavior & Privacy", "None", "Core Mic ON, Capture Exclusion ON",
+        "Controls the Remote Mic pill, optional Grouped Scene HUD, 4-Gesture Selector, Universal Screen-Capture Exclusion, and 1-click Bring HUD to Front.",
+        "REMOTE TRAY ITEMS: HUD Visibility, Appearance & Privacy`r`n• Show Mute Indicator & Optional Grouped Scene HUD: Core LIVE/MUTED Mic pill is ON by default; opt into the Grouped Scene pill or click 'Disable All Extra HUDs' anytime.`r`n• Behavior & Privacy: Includes 'Exclude HUDs & Windows from Screen Capture' (live WDA_EXCLUDEFROMCAPTURE / WDA_NONE across HUDs & all Remote dialogs), Click-Through (Hold Alt), Auto-Dodge, Magnetic Snap, and 1-click 'Bring HUD to Front / Restart Pill'.`r`n• Appearance: Show Text Label, Monochromatic Icon, Sleek Corners, Aggressive Mute Pulse, Scale (0.25x-5.0x), Transparency, Theme, Color Preset, and Configure HUD Gestures.",
+        "remote show mute indicator appearance scale preset theme snap click through dodge exclude capture bring front")
 
     Add("rtray-about", "Tray", "Remote Companion Tray Menu", "About PresenterSync Remote (Curated Scope)",
         "Remote Tray > About PresenterSync Remote...", "None", "Remote Companion Edition",
-        "Shows PresenterSync Remote's version, stripped-down 1-tier capabilities, omitted host modules, GitHub link, updates, and Help launcher.",
-        "REMOTE TRAY ITEM: About PresenterSync Remote...`r`n`r`nWHAT IT SHOWS:`r`n• Curated strictly to PresenterSync Remote v" UIConstants.APP_VERSION " (Remote Companion Edition):`r`n  - Dedicated 1-Tier LIVE / MUTED Mic HUD (OBS WebSocket v5 or Mode 2 Conferencing Relay Bridge).`r`n  - Dual Network Transport: Same Router (LAN failover) and Different Networks (Internet Pairing Code).`r`n  - Secondary Clicker Mute Button, Cough Hold (>= 350ms), local Clicker Tester, and Ctrl+F12 arming toggle.`r`n  - Visual customization up to 5.0x scale, 5 color presets, snapping, Auto-Dodge, Click-Through (hold Alt), Start with Windows, and GitHub Updates.`r`n• Clearly notes that multi-tier overlay panels, live CoreAudio voice meter, Windows UIA meeting tracking, Control Center, Setup Wizard, and PowerPoint slide navigation live on the Primary Host PC.",
-        "remote tray about capabilities scope omitted host stripped down credits")
+        "Shows PresenterSync Remote's version, capabilities, Stable/Nightly update channel selector, GitHub link, and Help launcher.",
+        "REMOTE TRAY ITEM: About PresenterSync Remote...`r`n`r`nWHAT IT SHOWS:`r`n• Curated strictly to PresenterSync Remote v" UIConstants.APP_VERSION " (Remote Companion Edition):`r`n  - Grouped LIVE/MUTED Mic + optional Scene HUD with 4-Gesture Indicator Selector, Staged Scene Reset, and 0.25x-5.0x scaling.`r`n  - LAN Host Bridge (:4456), Classroom UDP (:4457), Android-as-Bridge QR / Gallery QR import, AES-256-GCM WAN Relay, and Direct OBS :4455 failover.`r`n  - Universal 'Exclude HUDs & Windows from Screen Capture' live toggle, single-monitor alert clamping + granular alert toggles, fullscreen-slide topmost watchdog + 'Bring HUD to Front / Restart Pill', and Always-Interactive Dual-Channel SHA-256 updates.",
+        "remote tray about capabilities scope updates credits")
 
-    Add("rtray-util", "Tray", "Remote Companion Tray Menu", "Start with Windows, Updates, Help & Setup Guide, Suspend & Exit",
-        "Remote Tray > Start with Windows / Check for Updates... / Help & Setup Guide... / Suspend / Exit", "Alt+Shift+F12 (Exit)", "Startup OFF",
-        "System utilities inside PresenterSync Remote's tray menu for auto-start, GitHub updates, help, hotkey suspension, and clean exit.",
-        "REMOTE TRAY UTILITIES`r`n• Start with Windows: Opt-in HKCU Run registry auto-start for PresenterSync Remote (default OFF).`r`n• Check for Updates...: Checks GitHub Releases against the running version.`r`n• Help & Setup Guide...: Opens Remote's 3-tab Mic HUD diagram, setup guide, and searchable Tray explorer.`r`n• About PresenterSync Remote...: Curated Remote capabilities, version & credits.`r`n• Suspend All Hotkeys / Exit PresenterSync Remote: Pauses Remote hotkeys or closes Remote cleanly without affecting the Primary Host.",
-        "remote tray start with windows updates help about suspend exit")
+    Add("rtray-util", "Tray", "Remote Companion Tray Menu", "Bring HUD to Front, Startup, Updates, Help, Suspend & Exit",
+        "Remote Tray > Bring HUD to Front / Start with Windows / Check for Updates... / Help / Exit", "Alt+Shift+F12 (Exit)", "Startup OFF",
+        "System utilities inside PresenterSync Remote's tray menu for topmost HUD recovery, auto-start, Always-Interactive Dual-Channel updates, help, and clean exit.",
+        "REMOTE TRAY UTILITIES`r`n• Bring HUD to Front / Restart Pill: Re-asserts topmost Z-order above fullscreen slides without dropping connections.`r`n• Start with Windows: Opt-in HKCU Run registry auto-start for PresenterSync Remote (default OFF).`r`n• Check for Updates...: Always opens the interactive Dual-Channel Stable/Nightly updater & release/rollback picker.`r`n• Help & Setup Guide... / About PresenterSync Remote...: Interactive tabbed guide and capabilities summary.`r`n• Suspend All Hotkeys / Exit PresenterSync Remote: Pauses Remote hotkeys or closes Remote cleanly without affecting the Primary Host.",
+        "remote tray bring front start with windows updates help about suspend exit")
 
     ; Remote-isolated overrides for entries whose Primary wording references multi-tier pills or Control Center
     Add("rtray-text", "Tray", "Remote Companion Tray Menu", "Indicator Appearance > Show Text Label",
@@ -700,17 +718,17 @@ GetHelpKnowledgeBase() {
         "DEFAULT-OFF EXTRA HUDs & UNIFIED 4-GESTURE MAPPING`r`n`r`n• Minimal Fresh Defaults: Only the primary LIVE/MUTED Mic pill is enabled by default. Opt in cleanly to Zoom/Rec/Studio/Scene/Stream/Bitrate/Secondary pills anytime, or click 'Disable All Extra HUDs' in Tray or Control Center to return to mic-only.`r`n• 4-Gesture Guardrails: Customize Single Tap, Double Tap, Long Press (~600ms Amber ring), and Very Long Press (~1400ms Cyan/Red ring). Destructive actions (Stop Recording) safely require hold rings, and dragging >= 4px cancels any gesture.",
         "default off extra huds disable all gestures single double long press guardrails", 0, "gestures")
 
-    Add("feat-freeze-monitor", "Features", "Safety Watchdogs & CLI", "Zero-False-Positive Freeze Monitor & Static-Slides Override",
-        "Control Center > OBS & Stream / Freeze Alert Banner", "1-Click Mark as Slides (Static OK)", "Auto Mode (6s Cam / 2.5s Slides)",
-        "Detects camera freezes, disconnected capture devices, and slide-advance stalls across all monitors—even when HUD pills are closed.",
-        "SCENE FREEZE & SIGNAL MONITOR`r`n`r`n• Smart Source Classification: Webcams (dshow_input) run 6s motion checks; HDMI slide capture cards and Window/Display captures never false-alarm on static slides; Media sources (ffmpeg/vlc) check Tier 1 health only.`r`n• 1-Click 'Mark as Slides (Static OK)': If a custom capture card ever triggers a freeze alert, click 'Mark as Slides (Static OK)' on the capture-safe banner (or manage pipe-delimited sources in Control Center -> OBS & Stream).`r`n• Active-Monitor Alerts: Alert banners display cleanly on your active monitor even when all HUD pills are hidden.",
-        "freeze monitor static slides override capture card hdmi dshow ffmpeg active monitor", 0, "cc:2")
+    Add("feat-freeze-monitor", "Features", "Safety Watchdogs & CLI", "Smart Feed Monitor: Freeze, Corrupted (SMPTE Bars) & Mark as Slides",
+        "Control Center > OBS & Stream / Freeze Alert Banner", "1-Click Mark as Slides (Static OK)", "Auto Mode + SMPTE Bar Detection",
+        "Detects camera/smartboard freezes, SMPTE color-bar signal corruption ('Feed Corrupted'), and disconnected capture devices with zero false alarms on static slides.",
+        "SMART SCENE FREEZE & CORRUPTED FEED MONITOR`r`n`r`n• Smart Source Classification: Webcams and capture cards run intelligent motion checks; HDMI slide captures and Window/Display captures avoid false alarms on static slides; Media sources check Tier 1 health only.`r`n• Feed Corrupted (SMPTE Color Bars): Detects hardware capture-card 'No Signal' / SMPTE color-bar test patterns even when frames aren't black, alerting 'FEED CORRUPTED' with 1-click Reset Source.`r`n• 1-Click 'Mark as Slides (Static OK)': Suppresses false freeze alerts on custom capture cards permanently (manage pipe-delimited sources in Control Center -> OBS & Stream).`r`n• Freeze Filter Interlock: Automatically suppresses Tier 2/3 'Feed Frozen' alerts while your OBS Freeze Filter is intentionally active.",
+        "freeze monitor corrupted smpte color bars static slides override capture card hdmi dshow ffmpeg active monitor", 0, "cc:2")
 
-    Add("feat-deadmic-nosignal", "Features", "Safety Watchdogs & CLI", "Unmuted Mic Dead-Air / No-Signal Alert & Podium Telemetry",
-        "Control Center > Audio & Conf / Mic No-Signal Banner", "35s @ -65 dBFS (Configurable)", "ON (Disarms on Mute / BRB / Offline)",
-        "Alerts you across Host, Android Podium, and Web Remote if your mic is unmuted while OBS/Windows detects zero audio signal.",
-        "UNMUTED MIC NO-SIGNAL WATCHDOG`r`n`r`n• Dual-Source Sensing: Reads OBS WebSocket post-fader InputVolumeMeters via a zero-log fast path (catching muted Windows mixer / -inf dB faders) and falls back seamlessly to Windows CoreAudio WASAPI peaks.`r`n• Strict Anti-False-Alarm Guards: Arms ONLY when unmuted, not in BRB Standby, and actively connected; resets instantly the moment audio returns or mic is muted.`r`n• Actionable Capture-Safe Banner: Pops on your active monitor (even with HUDs closed) with 'Mute Mic' and 'Dismiss' buttons, plus live red banners in Android Podium & Web Remote.",
-        "dead mic no signal unmuted silent inputvolumemeters wasapi podium alert", 0, "cc:1")
+    Add("feat-deadmic-nosignal", "Features", "Safety Watchdogs & CLI", "Dual-Metric Mic Alerts: Voice-While-Muted & Unmuted Dead-Air",
+        "Control Center > Audio & Conf / Mic No-Signal Banner", "Pre-Fader Voice + Post-Fader Dead-Air", "ON (Disarms on BRB / Offline)",
+        "Dual-metric OBS/WASAPI monitoring detects both speaking while muted (pre-fader) and unmuted dead-air silence (post-fader) across Host, Android, and Web Remote.",
+        "DUAL-METRIC MIC AUDIO MONITORING`r`n`r`n• Pre-Fader Voice-While-Muted: Detects live microphone speech even while the OBS source is muted (using pre-fader InputVolumeMeters + CoreAudio), flashing an immediate amber reminder.`r`n• Post-Fader Unmuted Dead-Air (35s @ -65 dBFS): Catches muted OS mixers, unplugged cables, or -inf dB faders when unmuted and not in BRB Standby; clears instantly on audio recovery or mute.`r`n• Actionable Capture-Safe Banners: Pops on your presenting monitor (even with HUDs closed) with 'Mute Mic' / 'Dismiss', synced live to Android Podium & Web Remote.",
+        "dead mic no signal unmuted silent voice while muted pre fader post fader inputvolumemeters wasapi podium alert", 0, "cc:1")
 
     Add("feat-source-reset", "Features", "Audio Routing & OBS Telemetry", "Recursive OBS Source Reset & Global Reset Hotkey",
         "Control Center > Profiles & Sys / Web & Android Reset Source", "ResetSceneHotkey (Customizable)", "150ms toggle + dshow self-heal",
@@ -718,11 +736,11 @@ GetHelpKnowledgeBase() {
         "RECURSIVE SOURCE-LEVEL FREEZE RESET`r`n`r`n• Targets ONLY active visual items (nested groups/scenes supported up to 6 levels deep), preserving live microphones untouched.`r`n• Re-enables dshow_input sources with automatic +1500ms retry/recovery if USB bandwidth stalls, persisted safely against orphan crashes.`r`n• Trigger from Freeze Alert banner, ResetSceneHotkey, Android Podium, or Web Remote.",
         "recursive source reset freeze webcam hdmi dshow hotkey", 0, "cc:6")
 
-    Add("feat-updater-channels", "Features", "Profiles, Updates & Startup", "Dual-Channel Stable / Nightly Updater & Build Selector",
-        "Control Center > Profiles & Sys / About > Check for Updates", "SHA-256 Verified", "Stable Channel (Opt-In Nightly)",
-        "Switch between finalized Stable GitHub Releases and latest main Nightly builds with automatic SHA-256 verification and rate-limit resilience.",
-        "DUAL-CHANNEL UPDATER & NIGHTLY SELECTOR`r`n`r`n• Supports Stable Releases and Nightly Builds with a single selector and non-intrusive channel warning.`r`n• Strictly verifies flat SHA256SUMS.txt digests fail-closed before launching any installer.`r`n• Handles GitHub API 403/429 rate limits gracefully with helpful browser release fallback.",
-        "updater stable nightly sha256 build selector github releases rate limit", 0, "updates")
+    Add("feat-updater-channels", "Features", "Profiles, Updates & Startup", "Always-Interactive Dual-Channel Stable / Nightly Updater & Rollback Picker",
+        "Control Center > Profiles & Sys / About > Check for Updates / Tray", "SHA-256 Verified", "Stable Channel (Opt-In Nightly)",
+        "Manual 'Check for Updates' always opens the interactive Stable/Nightly channel switcher and release/rollback picker—even when already up to date.",
+        "ALWAYS-INTERACTIVE DUAL-CHANNEL UPDATER`r`n`r`n• Always Opens Interactively: Clicking 'Check for Updates' in Tray, Control Center, or About opens the channel switcher and release/rollback picker even if you are already on the latest version.`r`n• Stable & Nightly Channels: Switch cleanly between finalized Stable GitHub Releases and latest main Nightly builds with clear channel guidance.`r`n• Fail-Closed SHA-256 Verification: Verifies flat SHA256SUMS.txt digests strictly before launching any update or rollback, and degrades cleanly on GitHub API 403/429 rate limits.",
+        "updater stable nightly sha256 build selector rollback picker github releases rate limit always interactive", 0, "updates")
 
     Add("feat-setup-wizard", "Features", "Getting Started & Overview", "Guided 4-Step Setup Wizard & Zero-Config Classroom UDP Discovery",
         "Tray > Settings > Guided Setup Wizard... (First-Run Auto)", "UDP Discovery :4457", "4 Live Hardware/Network Checks",
@@ -748,19 +766,19 @@ GetHelpKnowledgeBase() {
         "WATCHDOGS, AUTO-MUTE & CLI FLAGS`r`n`r`n• CoreAudio IAudioEndpointVolume Fallback & Drift Watchdog + Multi-Mic Lockstep (SecondaryAudioSources).`r`n• Watchdogs: Forgotten-Record (15s), Stream-Drop auto-backup record (10s), Low-Disk (30s), Dead-Mic No-Signal (35s @ -65 dBFS, OBS+WASAPI), Freeze/Signal-Loss Monitor, and 3s Stop-Record 2nd-tap confirm guard.`r`n• Auto-Mute Triggers: Auto-mute on Windows lock screen, meeting end, or first OBS connect.`r`n• 64-bit WM_COPYDATA CLI Flags: --mute, --unmute, --toggle, --transition, --scene <name>, --brb, --nudge <msg>, --timer <sec|pause|reset>, --status.",
         "watchdogs coreaudio drift forgotten record low disk dead mic no signal freeze auto mute cli wm_copydata", 0, "cc:1")
 
-    Add("feat-diagnostics-privacy", "Features", "Diagnostics & Privacy", "Persistent Error Log, Secret Redaction & Screen-Share Capture Exclusion",
-        "Tray > View Error & Diagnostic Log... / Export Sanitized Diagnostics...", "logs\\PresenterSync_ErrorLog.log", "5 MB Rotation + Capture Exclusion",
-        "50-event rolling breadcrumbs, 5-section context snapshots with secret redaction, PERF_LAG checks, and WDA_EXCLUDEFROMCAPTURE privacy.",
-        "DIAGNOSTICS & SCREEN-SHARE PRIVACY`r`n`r`n• DiagnosticLogger (logs\\PresenterSync_ErrorLog.log): Captures 50-event rolling breadcrumbs, 5-section context snapshots, PERF_LAG (>120ms) warnings, and 5 MB log rotation—automatically scrubbing passwords, tokens, and pairing codes.`r`n• Screen-Share Capture Exclusion (ExcludeFromCapture / ExcludeSecondaryFromCapture): Applies Windows WDA_EXCLUDEFROMCAPTURE so floating HUD pills and Stage Nudges stay hidden from OBS Display/Window Capture and screen shares.",
-        "diagnostic logger error log breadcrumbs redaction perf lag capture exclusion wda_excludefromcapture")
+    Add("feat-diagnostics-privacy", "Features", "Diagnostics & Privacy", "Error Log, Secret Redaction & Universal Screen-Capture Exclusion Toggle",
+        "Tray > Behavior & Privacy > Exclude HUDs & Windows / Control Center > HUD & Theme", "Live WDA_EXCLUDEFROMCAPTURE / FLAG_SECURE", "ON by Default (Universal)",
+        "50-event rolling breadcrumbs with secret redaction plus a universal live toggle to hide/show ALL HUDs and app windows across Primary, Windows Remote, and Android.",
+        "DIAGNOSTICS & UNIVERSAL SCREEN-CAPTURE EXCLUSION`r`n`r`n• Universal Capture Exclusion Toggle (Default ON): Applies Windows WDA_EXCLUDEFROMCAPTURE (and Android FLAG_SECURE) across ALL floating HUDs, settings/Help/About dialogs, Operator Console, popovers, micro-toasts, and alert banners.`r`n• Live ON/OFF Switching: Disabling 'Exclude HUDs & Windows from Screen Capture' immediately makes all open and future HUDs & windows visible to OBS, Zoom, and screen recording with zero restart (re-enabling hides them live again).`r`n• DiagnosticLogger (logs\\PresenterSync_ErrorLog.log): 50-event breadcrumbs, 5-section snapshots, PERF_LAG checks, and 5 MB rotation—automatically scrubbing passwords, tokens, and pairing codes.",
+        "diagnostic logger error log breadcrumbs redaction perf lag capture exclusion wda_excludefromcapture flag_secure exclude huds windows universal", 0, "cc:4")
 
-    Add("feat-freeze-filter-hud", "Features", "Audio Routing & OBS Telemetry", "OBS Freeze Filter HUD, Alert Interlock & Companion Controls",
+    Add("feat-freeze-filter-hud", "Features", "Audio Routing & OBS Telemetry", "OBS Freeze Filter Control ([FRZ], Snowflake Icon & Alert Interlock)",
         "Tray > HUD Panels & Visibility > Show Freeze Filter HUD (Row 4)", "Hold 0.6s / FreezeFilterHotkey", "OFF on fresh install (Opt-In)",
-        "Dynamically detects OBS Freeze Filters across the active scene and PiP sources, interlocks false 'Feed Frozen' alerts, and syncs across Primary, Android, and Web Remote.",
-        "OBS FREEZE FILTER HUD & INTERLOCK`r`n`r`n• Auto-Detection: Inspects active OBS Program scene and visible PiP sources for freeze_filter or freeze-named filters.`r`n• Compact Layer 4 Layout: Pairs [STD] [FRZ] [Scene] right-flush with the HUD stack (shows FROZEN / FRZ / NO FRZ); defaults OFF on fresh installs.`r`n• Guarded Control: Long-Press (~0.6s) toggles Freeze Filter cleanly with mid-hold scene-switch cancel and optional global FreezeFilterHotkey.`r`n• Alert Interlock: Suppresses Tier 2/3 'Feed Frozen' false alarms while Freeze Filter is intentionally ON while keeping Tier 1 Disconnected and Tier 1.5 Corrupted signal-loss alerts active.",
-        "freeze filter frz frozen interlock smartboard obs row 4 hud companion", 0, "cc:4")
+        "Auto-detects OBS Freeze Filters across active scenes and PiP sources with flush 168px Text / 2-row 80px Snowflake Icon-Only layouts, Long-Press safety, and companion parity.",
+        "OBS FREEZE FILTER HUD, SNOWFLAKE ICON & INTERLOCK`r`n`r`n• Flush 168px Text & 80px 2-Row Icon-Only Layouts: Text Mode fits [STD 32] + [FRZ 44] + [Scene 84] = 168px flush (FROZEN / FRZ / NO FRZ); Icon-Only Mode (80px) places [STD 38] + [FRZ Snowflake 38] cleanly above a full-width 80px [Scene] pill.`r`n• Scene & PiP Multi-Source Auto-Detection: Inspects active OBS Program scene and visible PiP sources for freeze_filter or freeze-named filters.`r`n• Guarded Control & Companion Parity: Long-Press (~0.6s amber ring) toggles Freeze Filter safely with mid-hold scene-switch cancel, optional FreezeFilterHotkey, and full Android (Floating / Normal / Podium) & Web Remote parity.`r`n• Alert Interlock: Suppresses Tier 2/3 'Feed Frozen' false alarms while Freeze Filter is intentionally ON while keeping Tier 1 Disconnected and Tier 1.5 Corrupted alerts active.",
+        "freeze filter frz frozen snowflake icon interlock smartboard obs row 4 hud companion pip", 0, "cc:4")
 
-    Add("feat-staged-reset-gestures", "Features", "HUD & Appearance", "Staged Preview Scene Reset & Unified All-Pill 4-Gesture Selector",
+    Add("feat-staged-reset-gestures", "Features", "HUD Customization & Visuals", "Staged Preview Scene Reset & Unified All-Pill 4-Gesture Selector",
         "Control Center > HUD & Theme > Configure HUD Gestures & Reset Delay...", "Single / Double / Long / Very Long", "Safe Defaults + Opt-In Staged Reset",
         "Configure all 4 gestures across every HUD pill via a compact Indicator Selector, including Studio-Mode-only Staged Preview Scene Reset.",
         "STAGED SCENE RESET & UNIFIED ALL-PILL GESTURES`r`n`r`n• Unified Indicator Selector: Pick any HUD pill (all 10 pills on Primary; Mute & optional Scene on Windows Remote; Mute, Freeze, Scene & Recording on Android) to map Single Tap, Double Tap, Long Press (0.6s), and Really Long Press (1.4s) independently.`r`n• 0ms Fast Single-Tap: Single-tap executes synchronously with zero delay whenever Double Tap is Off.`r`n• Staged Preview Scene Reset (Opt-In): Assignable to the Scene pill—requires Studio Mode with a different Preview scene, refuses cleanly if Studio Mode is OFF (never touches live Program), and automatically skips any shared camera/capture source currently live on Program.",
@@ -778,8 +796,8 @@ GetHelpKnowledgeBase() {
     Add("sc-global", "Shortcuts", "Keyboard & Clicker Shortcuts", "Global App Hotkeys (Default Bindings & Conflict Rules)",
         "Settings > Change App Shortcuts / Control Center > Profiles & Sys", "Ctrl+F12 / Alt+F12 / etc.", "Editable live or to 'None'",
         "Reference for all global hotkeys, Suspend behavior, Reset Scene hotkey, and leaving keys unbound.",
-        "DEFAULT HOST HOTKEYS:`r`n• Ctrl + F12 : Cycle Pointer Modes (Full PPT + Mute -> Mute Only -> OFF)`r`n• Alt + F12  : Toggle OBS WebSocket Sync ON/OFF`r`n• Ctrl + Alt + F12 : Toggle Conferencing Monitoring ON/OFF`r`n• Ctrl + Shift + F12 : Show / Hide HUD Overlay Stack`r`n• Ctrl + Alt + Shift + F12 : Suspend All Hotkeys`r`n• Alt + Shift + F12 : Exit PresenterSync`r`n• Reset Active OBS Source Hotkey: Configurable in Control Center -> Profiles & Sys`r`n`r`nDEFAULT REMOTE COMPANION HOTKEYS:`r`n• Ctrl + F12 : Toggle Pointer Mute Control ON/OFF`r`n• Alt + Shift + F12 : Exit PresenterSync Remote`r`n`r`n• Clear a hotkey box or enter 'None' to disable that shortcut completely.",
-        "shortcuts hotkeys ctrl alt shift f12 suspend exit none disable reset scene", 0, "cc:6")
+        "DEFAULT HOST HOTKEYS:`r`n• Ctrl + F12 : Cycle Pointer Modes (Full PPT + Mute -> Mute Only -> OFF)`r`n• Alt + F12  : Toggle OBS WebSocket Sync ON/OFF`r`n• Ctrl + Alt + F12 : Toggle Conferencing Monitoring ON/OFF`r`n• Ctrl + Shift + F12 : Show / Hide HUD Overlay Stack`r`n• Ctrl + Alt + Shift + F12 : Suspend All Hotkeys`r`n• Alt + Shift + F12 : Exit PresenterSync`r`n• Reset Active OBS Source Hotkey: Configurable in Control Center -> Profiles & Sys`r`n• Toggle OBS Freeze Filter Hotkey (FreezeFilterHotkey): Optional, unassigned by default`r`n`r`nDEFAULT REMOTE COMPANION HOTKEYS:`r`n• Ctrl + F12 : Toggle Pointer Mute Control ON/OFF`r`n• Alt + Shift + F12 : Exit PresenterSync Remote`r`n`r`n• Clear a hotkey box or enter 'None' to disable that shortcut completely.",
+        "shortcuts hotkeys ctrl alt shift f12 suspend exit none disable reset scene freeze filter freezefilterhotkey", 0, "cc:6")
 
     Add("sc-clicker", "Shortcuts", "Keyboard & Clicker Shortcuts", "Hardware Clicker Mute Button & Collision Prevention",
         "Settings > Change Pointer Mute Button / Configure Pointer Intercepts", "Default: b", "Supports any AHK key",

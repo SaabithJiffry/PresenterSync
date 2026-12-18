@@ -396,10 +396,12 @@ ShowHelpWindow(cfg, state := "", *) {
         . "OBS Mute / Rec / Pause:`n"
         . "OBS Transition Fallback:`n"
         . "Reset Active OBS Source:`n"
+        . "Toggle OBS Freeze Filter:`n"
         . "Conf Mute / Rec / Pause:"
     normApp := NormalizeConferencingApp(cfg.ConferencingApp)
     activeConfKey := (normApp = "Microsoft Teams" || normApp = "Teams") ? cfg.TeamsMuteHotkey : ((normApp = "Google Meet" || normApp = "Meet") ? cfg.MeetMuteHotkey : cfg.ZoomMuteHotkey)
     resetHkDisp := (cfg.HasOwnProp("ResetSceneHotkey") && Trim(cfg.ResetSceneHotkey) != "" && StrLower(Trim(cfg.ResetSceneHotkey)) != "none") ? FormatHK(cfg.ResetSceneHotkey) : "Unassigned"
+    freezeHkDisp := (cfg.HasOwnProp("FreezeFilterHotkey") && Trim(cfg.FreezeFilterHotkey) != "" && StrLower(Trim(cfg.FreezeFilterHotkey)) != "none") ? FormatHK(cfg.FreezeFilterHotkey) : "Unassigned"
     scCol2 := FormatHK(cfg.PptHotkey) "`n"
         . FormatHK(cfg.WsHotkey) "`n"
         . FormatHK(cfg.ZoomHotkey) "`n"
@@ -411,9 +413,10 @@ ShowHelpWindow(cfg, state := "", *) {
         . FormatHK(cfg.ObsMuteHotkey) "  /  " FormatHK(cfg.ObsRecHotkey) "  /  " FormatHK(cfg.ObsPauseHotkey) "`n"
         . FormatHK(cfg.ObsTransitionHotkey) "`n"
         . resetHkDisp "`n"
+        . freezeHkDisp "`n"
         . FormatHK(activeConfKey) "  /  " FormatHK(cfg.ZoomRecHotkey) "  /  " FormatHK(cfg.ZoomPauseHotkey) "  (" normApp ")"
-    Theme.RegisterControl(helpGui, helpGui.Add("Text", "x30 y122 w200 h208", scCol1), "Text", "tabMuted")
-    Theme.RegisterControl(helpGui, helpGui.Add("Text", "x238 y122 w572 h208", scCol2), "Text", "tabText")
+    Theme.RegisterControl(helpGui, helpGui.Add("Text", "x30 y122 w200 h212", scCol1), "Text", "tabMuted")
+    Theme.RegisterControl(helpGui, helpGui.Add("Text", "x238 y122 w572 h212", scCol2), "Text", "tabText")
 
     shortcutNotes := "HOW SHORTCUTS WORK`r`n"
         . "• Hardware Clicker Mute Button: Works in Full PPT + Mute and Pointer Mute Only modes, protected by a 150ms hardware debounce and automatic pause while any PresenterSync settings window is active.`r`n"
@@ -639,11 +642,11 @@ ShowAboutWindow(cfg := "", state := "", *) {
     aboutGui.SetFont("s9 w400 norm", Theme.UiFont)
     primCapsText := "Full presenter host suite engineered for live lecturing, streaming & hybrid classrooms.`r`n`r`n"
         . "CORE PRIMARY HOST CAPABILITIES:`r`n"
-        . Chr(0x2022) " 5-Layer Live HUD Stack & Secondary Mic Pill: Core Mic pill ON by default (opt-in extra rows + 1-click Disable All Extra HUDs), decoupled OBS & Zoom Rec + Timer, Studio + Scene marquee, Live Stream + Bitrate Kbps Popover, VCam, and 4-Gesture guardrails.`r`n"
-        . Chr(0x2022) " Zero-False-Positive Freeze & Mic No-Signal Monitors: HDMI capture-card/media/static-slides awareness + 1-click Static-OK override, OBS InputVolumeMeters + WASAPI no-signal alert, and active-monitor banners even when HUDs are closed.`r`n"
-        . Chr(0x2022) " Recursive Source Reset, Director Deck & Timeline: Active-only source reset hotkey, Standby BRB curtain, synchronized timer, quiet Stage Nudge, and Chapter CSV/Markdown/YouTube exports.`r`n"
-        . Chr(0x2022) " Remote Companion Host (Bridge :4456, UDP :4457, QR & WAN Relay): LAN/mDNS/QR/Gallery/Android-as-Bridge pairing for Windows, Android & Zero-Install Web Remote (3-tier Float PiP, Direct OBS :4455 fallback, RBAC).`r`n"
-        . Chr(0x2022) " Dual-Channel Stable/Nightly Updater, Control Center, Guided Setup Wizard, Secret Redaction & Multi-Monitor WindowFit."
+        . Chr(0x2022) " 5-Layer Live HUD Stack & OBS Freeze Filter: Flush 168px Text / 2-row 80px Icon-Only Layer 4 ([STD] + [FRZ Snowflake] + [Scene]) with Long-Press safety & FreezeFilterHotkey, Live Stream + Bitrate Health Popover, decoupled OBS/Zoom Rec, Virtual Desktop visibility, and all-pill 4-Gesture Indicator Selector.`r`n"
+        . Chr(0x2022) " Smart Feed & Dual-Metric Mic Monitoring: Freeze detection with 1-click Mark as Slides + Freeze Filter interlock, Feed Corrupted (SMPTE color-bar) alerts, and pre-fader Voice-While-Muted + post-fader Dead-Air alerts.`r`n"
+        . Chr(0x2022) " Recursive & Staged Scene Reset, Director Deck & Timeline: Active source reset + Studio-Mode Staged Preview Scene Reset (protects live Program sources), BRB curtain, synchronized timer, Stage Nudge, and Chapter exports.`r`n"
+        . Chr(0x2022) " Remote Companion Host (Bridge :4456, UDP :4457, QR & WAN Relay): LAN/mDNS/QR/Android-as-Bridge pairing for Windows, Android & Zero-Install Web Remote (Studio Podium, Freeze control, 3-tier Float PiP, Direct OBS :4455 fallback, RBAC).`r`n"
+        . Chr(0x2022) " Universal Screen-Capture Exclusion Toggle (live across HUDs & all app windows), Always-Interactive Dual-Channel Stable/Nightly Updater, Control Center, Guided Setup Wizard, Secret Redaction & Multi-Monitor WindowFit."
     edAboutCaps := AddHelpGuideEdit(aboutGui, 20, 214, 430, 224, primCapsText)
 
     aboutGui.SetFont("s9 w400 norm", Theme.UiFont)

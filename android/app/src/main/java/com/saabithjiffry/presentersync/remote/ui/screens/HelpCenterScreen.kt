@@ -185,11 +185,27 @@ private val HELP_TOPICS = listOf(
     ),
     HelpTopic(
         "Floating HUD",
-        "Two-Stage Hold Rings, 4-Gesture Mapping & Position Lock",
-        "Customize Single Tap, Double Tap, Long Press, and Very Long Press independently.",
-        "Open HUD Style -> Floating Bubble Multi-Gestures. Single Tap defaults to None, Double Tap opens the Quick Menu, Long Press (~600ms Amber ring + tick) toggles mute, and Very Long Press (~1400ms Cyan/Red ring) runs your secondary action. Dragging cancels any pending gesture safely, and Cutout Mode keeps edges safe across camera cutouts.",
+        "Unified All-Pill 4-Gesture Selector, Hold Rings & Position Lock",
+        "Customize Single Tap, Double Tap, Long Press, and Really Long Press per pill via the compact Indicator Selector.",
+        "Open HUD Style -> Floating HUD Gestures and pick any pill (Mute, Freeze, Scene, or Recording) in the Indicator Selector to map Single Tap, Double Tap, Long Press (~600ms Amber ring + tick), and Really Long Press (~1400ms Cyan/Red ring) independently. Dragging cancels pending gestures safely, and Cutout Mode keeps edges safe across camera cutouts.",
         jumpAction = "hud_style",
         jumpLabel = "Configure HUD & Gestures"
+    ),
+    HelpTopic(
+        "Floating HUD",
+        "OBS Freeze Filter Control ([FRZ] Pill, Normal & Podium Mode)",
+        "Auto-detects OBS Freeze Filters across active scenes and PiP sources with guarded 0.6s Long-Press toggling.",
+        "Enable the opt-in floating [FRZ] pill in HUD Style or use the Freeze Filter button on Status & HUD and Podium Deck. States show FROZEN (ice-blue), FRZ (ready), or NO FRZ (none on active scene). Hold ~0.6s to toggle safely (cancels if scene changes mid-hold). Intentionally freezing suppresses false 'FEED FROZEN' alarms while keeping Signal Lost / Feed Corrupted alerts active.",
+        jumpAction = "hud_style",
+        jumpLabel = "Open HUD Style"
+    ),
+    HelpTopic(
+        "Floating HUD",
+        "Universal Screen-Capture Exclusion Toggle (FLAG_SECURE)",
+        "Hide or reveal BOTH floating HUDs and all app screens/dialogs live for OBS, Zoom, or screen sharing.",
+        "Enabled (ON) by default for broadcast safety. Open HUD Style -> 'Exclude HUDs & App Screens from Screen Capture' to toggle FLAG_SECURE live across all floating HUD overlays, quick menus, toast banners, and app screens/dialogs with zero restart required.",
+        jumpAction = "hud_style",
+        jumpLabel = "Open Capture Exclusion"
     ),
     HelpTopic(
         "Floating HUD",
@@ -273,25 +289,25 @@ private val HELP_TOPICS = listOf(
     ),
     HelpTopic(
         "Director Deck",
-        "Podium Freeze Monitor, Unmuted Mic No-Signal Alert & Source Reset",
-        "Instant red/amber Podium banners with 1-tap Reset Source and Mute Mic actions.",
-        "Primary monitors camera freezes, HDMI slide capture cards (Static-OK override on Windows), and OBS+WASAPI unmuted no-signal dead air. When triggered, Podium Deck displays high-contrast FEED FROZEN / SIGNAL LOST (with 1-tap Reset Source) and NO MIC AUDIO SIGNAL (with 1-tap Mute Mic), clearing automatically upon recovery.",
+        "Smart Feed Monitor (Freeze & Corrupted SMPTE), Staged Reset & Dual-Metric Mic Alerts",
+        "High-contrast Podium banners for Feed Frozen / Feed Corrupted / Signal Lost and dual-metric Mic Alerts.",
+        "Primary monitors camera/smartboard freezes (with 1-click Mark as Slides on Windows and Freeze Filter interlock), SMPTE color-bar corruption ('FEED CORRUPTED'), and dual-metric Mic Alerts (pre-fader Voice-While-Muted & post-fader Dead-Air). Use 1-tap Reset Source or Studio-Mode Staged Scene Reset (which protects live-Program shared sources) directly from the Scene pill or Podium Deck.",
         jumpAction = "status",
         jumpLabel = "Open Status & Podium"
     ),
     HelpTopic(
         "Troubleshooting",
-        "Dual-Channel Stable/Nightly Updater, RBAC Roles & Telemetry",
-        "Switch between Stable & Nightly releases, review RBAC permissions, and check health logs.",
-        "Open About -> Update Channel to choose Stable or Nightly builds (verified via SHA-256) or pick older Nightly builds. Host RBAC enforces Presenter, Director, and Tally-Only permissions server-side and wipes stale credentials immediately on revocation.",
+        "Always-Interactive Dual-Channel Updater, Guided Rollback & RBAC",
+        "Manual Check for Updates always opens the Stable/Nightly channel switcher and release/rollback picker.",
+        "Open About -> Check for Updates anytime—even when already up to date—to switch between Stable and Nightly channels (fail-closed SHA-256 verification) or pick an older release via Guided Rollback. Host RBAC enforces Presenter, Director, and Tally-Only permissions server-side.",
         jumpAction = "about",
         jumpLabel = "Open About & Updater"
     ),
     HelpTopic(
         "Connection",
-        "Web Remote 3-Tier Float PiP, Clean Disconnect & Direct OBS :4455 Fallback",
-        "Full browser companion resilience with OLED Podium, pop-out PiP HUD, and failover.",
-        "Open http://<host-ip>:4456/ in any browser for tap-to-mute control, OLED Studio Podium, 3-Tier Float HUD (Doc PiP / Popup / LAN Video PiP with automatic idle cleanup), authenticated slide preview, and Direct OBS :4455 fallback.",
+        "Web Remote 3-Tier Float PiP, Guarded Freeze Control & Direct OBS :4455 Fallback",
+        "Full browser companion with OLED Podium, guarded Freeze Filter badge, pop-out PiP HUD, and failover.",
+        "Open http://<host-ip>:4456/ in any browser for tap-to-mute control, OLED Studio Podium, guarded 0.6s Long-Press Freeze Filter badge, Feed Frozen/Corrupted & No Mic Signal banners, 3-Tier Float HUD (Doc PiP / Popup / LAN Video PiP), authenticated slide preview, and Direct OBS :4455 fallback.",
         jumpAction = "connect",
         jumpLabel = "Open Connection Settings"
     )
