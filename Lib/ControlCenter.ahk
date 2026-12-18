@@ -3068,12 +3068,12 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     Theme.RegisterControl(ccGui, btnKioskPinCC, "Button", "tabButton")
     btnKioskPinCC.OnEvent("Click", (*) => OpenSetClearKioskPinDialog(cfg, state))
 
-    btnExportBundleCC := ccGui.Add("Button", "x430 y390 w122 h30", "Export Bundle...")
-    btnImportBundleCC := ccGui.Add("Button", "x558 y390 w122 h30", "Import Bundle...")
+    btnExportBundleCC := ccGui.Add("Button", "x430 y390 w122 h30", "Export Prefs...")
+    btnImportBundleCC := ccGui.Add("Button", "x558 y390 w122 h30", "Import Prefs...")
     Theme.RegisterControl(ccGui, btnExportBundleCC, "Button", "tabButton")
     Theme.RegisterControl(ccGui, btnImportBundleCC, "Button", "tabButton")
     btnExportBundleCC.OnEvent("Click", (*) => ExportPortableSettingsBundleUI(cfg))
-    btnImportBundleCC.OnEvent("Click", (*) => ImportPortableSettingsBundleUI(cfg, state))
+    btnImportBundleCC.OnEvent("Click", (*) => (ImportPortableSettingsBundleUI(cfg, state).ok ? SyncControlsFromConfig() : 0))
 
     ccGui.SetFont("s9.5 w400 norm", Theme.UiFont)
     lblUpdChan := ccGui.Add("Text", "x32 y394 w104 h22", "Update Channel:")
@@ -3549,14 +3549,17 @@ ExportPortableSettingsBundleUI(cfg, *) {
 ImportPortableSettingsBundleUI(cfg, state := "", *) {
     if (IsSet(g_IsTestMode) && g_IsTestMode)
         return { ok: false, testMode: true }
-    src := FileSelect(3, A_ScriptDir, "Import Portable Settings Bundle", "Settings Bundle (*.json; *.ini)")
+    src := FileSelect(3, A_ScriptDir, "Import Preferences (JSON)", "Preferences JSON (*.json; *.ini)")
     if (src = "")
+        return { ok: false, cancelled: true }
+    ans := MsgBox("Import non-secret preferences from:`n" src "`n`nYour local OBS password, pairing tokens, and Kiosk PIN will remain untouched. Continue?", "Import PresenterSync Preferences", 36)
+    if (ans != "Yes")
         return { ok: false, cancelled: true }
     res := ImportPortableSettingsBundle(cfg, state, src)
     if (res.ok)
-        TrayTip("Imported " res.appliedCount " settings from bundle.", "PresenterSync Bundle", 1)
+        TrayTip("Imported " res.appliedCount " preferences cleanly (local secrets preserved).", "PresenterSync Preferences", 1)
     else
-        MsgBox("Import failed: " res.error, "PresenterSync Bundle", 16)
+        MsgBox("Import failed: " res.error, "PresenterSync Preferences", 16)
     return res
 }
 

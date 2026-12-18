@@ -3320,54 +3320,147 @@ _BundleJsonUnescape(s) {
 }
 
 _IsBundleSecretProp(prop) {
-    pLow := StrLower(String(prop))
-    return (pLow = "obspassword" || pLow = "bridgetoken" || pLow = "sessiontoken" || pLow = "sessionpairingcode" || pLow = "internetpairingcode" || pLow = "kioskpin")
+    pLow := StrLower(Trim(String(prop)))
+    if (pLow = "")
+        return true
+    if (pLow = "obspassword" || pLow = "bridgetoken" || pLow = "sessiontoken" || pLow = "sessionpairingcode"
+        || pLow = "internetpairingcode" || pLow = "kioskpin" || pLow = "relaysecret" || pLow = "pairingcode"
+        || pLow = "deviceid" || pLow = "pairedhostuuid" || pLow = "hostuuid")
+        return true
+    return !!RegExMatch(pLow, "i)(password|token|secret|kioskpin|pairing|privatekey|deviceid|credential|cookie)")
+}
+
+ExportPreferencesJson(cfg, targetPath, appName := "PresenterSync", allowlistSpecs := "") {
+    if (!IsObject(cfg) || targetPath = "")
+        return { ok: false, path: targetPath, count: 0, error: "Invalid config or target path." }
+    specs := IsObject(allowlistSpecs) ? allowlistSpecs : (cfg.HasMethod("GetProfileFieldSpecs") ? cfg.GetProfileFieldSpecs() : [])
+    count := 0
+    try {
+        try FileDelete(targetPath)
+        utc := FormatTime(A_NowUTC, "yyyy-MM-ddTHH:mm:ssZ")
+        settingsJson := ""
+        for spec in specs {
+            ; Strict C3 double-check: explicit allowlist AND secret denylist (never exports any secret)
+            if (_IsBundleSecretProp(spec.prop) || _IsBundleSecretProp(spec.key))
+                continue
+            if (!cfg.HasOwnProp(spec.prop))
+                continue
+            rawVal := cfg.%spec.prop%
+            if (spec.kind = "bool")
+                valToken := rawVal ? "true" : "false"
+            else if (spec.kind = "int")
+                valToken := String(IsInteger(rawVal) ? Integer(rawVal) : 0)
+            else if (spec.kind = "float")
+                valToken := String(IsNumber(rawVal) ? Number(rawVal) : 0.0)
+            else
+                valToken := '"' EscapeJsonStr(String(rawVal)) '"'
+            settingsJson .= (count > 0 ? "," : "") . '`r`n    "' EscapeJsonStr(spec.prop) '": ' valToken
+            count += 1
+        }
+        payload := '{"schemaVersion": 1, "schema": "PresenterSyncBundle_v1", "app": "' EscapeJsonStr(appName) '", "appVersion": "' EscapeJsonStr(UIConstants.APP_VERSION) '", "exportedAtUtc": "' utc '", "exportedUtc": "' utc '", "settings": {' settingsJson '`r`n  }`r`n}'
+        FileAppend(payload, targetPath, "UTF-8")
+        return { ok: true, path: targetPath, count: count, app: appName, error: "" }
+    } catch as err {
+        return { ok: false, path: targetPath, count: 0, error: err.Message }
+    }
+}
+
+ImportPreferencesJson(cfg, state, sourcePath, expectedApp := "PresenterSync", allowlistSpecs := "") {
+    if (!IsObject(cfg) || sourcePath = "" || !FileExist(sourcePath))
+        return { ok: false, appliedCount: 0, ignoredSecrets: 0, error: "Preferences file not found." }
+    specs := IsObject(allowlistSpecs) ? allowlistSpecs : (cfg.HasMethod("GetProfileFieldSpecs") ? cfg.GetProfileFieldSpecs() : [])
+    applied := 0
+    ignoredSecrets := 0
+    try {
+        raw := FileRead(sourcePath, "UTF-8")
+        hasSchema := InStr(raw, '"schemaVersion"') || InStr(raw, "PresenterSyncBundle_v1")
+        if (!hasSchema || !InStr(raw, '"settings"'))
+            return { ok: false, appliedCount: 0, ignoredSecrets: 0, error: "Invalid preferences JSON schema." }
+        if (RegExMatch(raw, '"app"\s*:\s*"([^"]+)"', &mApp)) {
+            fileApp := Trim(mApp[1])
+            if (fileApp != "" && StrLower(fileApp) != StrLower(expectedApp))
+                return { ok: false, appliedCount: 0, ignoredSecrets: 0, error: "App mismatch: file is for '" fileApp "' (expected '" expectedApp "')." }
+        }
+        ; Count any hand-injected secret keys for audit telemetry (strictly ignored)
+        for _, badKey in ["obsPassword", "sessionToken", "kioskPin", "relaySecret", "pairingCode", "internetPairingCode", "bridgeToken", "deviceId", "privateKey"] {
+            if (RegExMatch(raw, 'i)"' badKey '"\s*:'))
+                ignoredSecrets += 1
+        }
+        for spec in specs {
+            if (_IsBundleSecretProp(spec.prop) || _IsBundleSecretProp(spec.key))
+                continue
+            patKey := '"' spec.prop '"\s*:\s*'
+            if (spec.kind = "bool") {
+                if (RegExMatch(raw, patKey '(true|false|1|0)', &m)) {
+                    b := (m[1] = "true" || m[1] = "1")
+                    cfg.%spec.prop% := b
+                    cfg.WriteBool(spec.sec, spec.key, b)
+                    applied += 1
+                }
+            } else if (spec.kind = "int") {
+                if (RegExMatch(raw, patKey '(-?\d+)', &m)) {
+                    iv := Integer(m[1])
+                    cfg.%spec.prop% := iv
+                    cfg.Write(spec.sec, spec.key, iv)
+                    applied += 1
+                }
+            } else if (spec.kind = "float") {
+                if (RegExMatch(raw, patKey '(-?\d+(?:\.\d+)?)', &m)) {
+                    fv := Number(m[1])
+                    cfg.%spec.prop% := fv
+                    cfg.Write(spec.sec, spec.key, fv)
+                    applied += 1
+                }
+            } else {
+                if (RegExMatch(raw, patKey '"((?:[^"\\]|\\.)*)"', &m)) {
+                    sv := _BundleJsonUnescape(m[1])
+                    cfg.%spec.prop% := sv
+                    cfg.Write(spec.sec, spec.key, sv)
+                    applied += 1
+                }
+            }
+        }
+        if (cfg.HasMethod("BackupToFile"))
+            try cfg.BackupToFile(true)
+        if (IsObject(state)) {
+            if (state.HasOwnProp("rebindHotkeysFn") && state.rebindHotkeysFn)
+                try state.rebindHotkeysFn.Call()
+            if (state.HasOwnProp("refreshHudFn") && state.refreshHudFn) {
+                try state.refreshHudFn.Call()
+            } else if (IsSet(RefreshHudAppearance) && (cfg is Config)) {
+                try RefreshHudAppearance(cfg, state)
+            }
+            if (state.HasOwnProp("rebuildTrayFn") && state.rebuildTrayFn)
+                try state.rebuildTrayFn.Call()
+        }
+        return { ok: true, appliedCount: applied, ignoredSecrets: ignoredSecrets, error: "" }
+    } catch as err {
+        return { ok: false, appliedCount: 0, ignoredSecrets: ignoredSecrets, error: err.Message }
+    }
 }
 
 ExportPortableSettingsBundle(cfg, targetPath, includeSecrets := false) {
     if (!IsObject(cfg) || targetPath = "")
         return { ok: false, path: targetPath, count: 0, error: "Invalid config or target path." }
-    specs := cfg.GetProfileFieldSpecs()
     isIni := (StrLower(SubStr(targetPath, -4)) = ".ini")
+    if (!isIni)
+        return ExportPreferencesJson(cfg, targetPath, "PresenterSync")
+    specs := cfg.GetProfileFieldSpecs()
     count := 0
     try {
         try FileDelete(targetPath)
-        if (isIni) {
-            IniWrite("PresenterSyncBundle_v1", targetPath, "Bundle", "Schema")
-            IniWrite(UIConstants.APP_VERSION, targetPath, "Bundle", "AppVersion")
-            for spec in specs {
-                if (!includeSecrets && _IsBundleSecretProp(spec.prop))
-                    continue
-                if (!cfg.HasOwnProp(spec.prop))
-                    continue
-                val := cfg.%spec.prop%
-                if (spec.kind = "bool")
-                    val := val ? 1 : 0
-                IniWrite(String(val), targetPath, spec.sec, spec.key)
-                count += 1
-            }
-        } else {
-            utc := FormatTime(A_NowUTC, "yyyy-MM-ddTHH:mm:ssZ")
-            settingsJson := ""
-            for spec in specs {
-                if (!includeSecrets && _IsBundleSecretProp(spec.prop))
-                    continue
-                if (!cfg.HasOwnProp(spec.prop))
-                    continue
-                rawVal := cfg.%spec.prop%
-                if (spec.kind = "bool")
-                    valToken := rawVal ? "true" : "false"
-                else if (spec.kind = "int")
-                    valToken := String(IsInteger(rawVal) ? Integer(rawVal) : 0)
-                else if (spec.kind = "float")
-                    valToken := String(IsNumber(rawVal) ? Number(rawVal) : 0.0)
-                else
-                    valToken := '"' EscapeJsonStr(String(rawVal)) '"'
-                settingsJson .= (count > 0 ? "," : "") . '`r`n    "' EscapeJsonStr(spec.prop) '": ' valToken
-                count += 1
-            }
-            payload := '{"schema": "PresenterSyncBundle_v1", "appVersion": "' EscapeJsonStr(UIConstants.APP_VERSION) '", "exportedUtc": "' utc '", "settings": {' settingsJson '`r`n  }`r`n}'
-            FileAppend(payload, targetPath, "UTF-8")
+        IniWrite("PresenterSyncBundle_v1", targetPath, "Bundle", "Schema")
+        IniWrite(UIConstants.APP_VERSION, targetPath, "Bundle", "AppVersion")
+        for spec in specs {
+            if (_IsBundleSecretProp(spec.prop) || _IsBundleSecretProp(spec.key))
+                continue
+            if (!cfg.HasOwnProp(spec.prop))
+                continue
+            val := cfg.%spec.prop%
+            if (spec.kind = "bool")
+                val := val ? 1 : 0
+            IniWrite(String(val), targetPath, spec.sec, spec.key)
+            count += 1
         }
         return { ok: true, path: targetPath, count: count, error: "" }
     } catch as err {
@@ -3378,82 +3471,50 @@ ExportPortableSettingsBundle(cfg, targetPath, includeSecrets := false) {
 ImportPortableSettingsBundle(cfg, state, sourcePath) {
     if (!IsObject(cfg) || sourcePath = "" || !FileExist(sourcePath))
         return { ok: false, appliedCount: 0, error: "Bundle file not found." }
+    raw := FileRead(sourcePath, "UTF-8")
+    isIni := (StrLower(SubStr(sourcePath, -4)) = ".ini") || RegExMatch(LTrim(raw), "^\[")
+    if (!isIni)
+        return ImportPreferencesJson(cfg, state, sourcePath, "PresenterSync")
     specs := cfg.GetProfileFieldSpecs()
     applied := 0
     try {
-        raw := FileRead(sourcePath, "UTF-8")
-        isIni := (StrLower(SubStr(sourcePath, -4)) = ".ini") || RegExMatch(LTrim(raw), "^\[")
-        if (isIni) {
-            for spec in specs {
-                if (_IsBundleSecretProp(spec.prop))
+        for spec in specs {
+            if (_IsBundleSecretProp(spec.prop) || _IsBundleSecretProp(spec.key))
+                continue
+            v := IniRead(sourcePath, spec.sec, spec.key, "__MISSING__")
+            if (v = "__MISSING__")
+                continue
+            if (spec.kind = "bool") {
+                b := (StrLower(Trim(v)) = "1" || StrLower(Trim(v)) = "true" || StrLower(Trim(v)) = "yes")
+                cfg.%spec.prop% := b
+                cfg.WriteBool(spec.sec, spec.key, b)
+            } else if (spec.kind = "int") {
+                if (!IsInteger(v))
                     continue
-                v := IniRead(sourcePath, spec.sec, spec.key, "__MISSING__")
-                if (v = "__MISSING__")
+                iv := Integer(v)
+                cfg.%spec.prop% := iv
+                cfg.Write(spec.sec, spec.key, iv)
+            } else if (spec.kind = "float") {
+                if (!IsNumber(v))
                     continue
-                if (spec.kind = "bool") {
-                    b := (StrLower(Trim(v)) = "1" || StrLower(Trim(v)) = "true" || StrLower(Trim(v)) = "yes")
-                    cfg.%spec.prop% := b
-                    cfg.WriteBool(spec.sec, spec.key, b)
-                } else if (spec.kind = "int") {
-                    if (!IsInteger(v))
-                        continue
-                    iv := Integer(v)
-                    cfg.%spec.prop% := iv
-                    cfg.Write(spec.sec, spec.key, iv)
-                } else if (spec.kind = "float") {
-                    if (!IsNumber(v))
-                        continue
-                    fv := Number(v)
-                    cfg.%spec.prop% := fv
-                    cfg.Write(spec.sec, spec.key, fv)
-                } else {
-                    cfg.%spec.prop% := v
-                    cfg.Write(spec.sec, spec.key, v)
-                }
-                applied += 1
+                fv := Number(v)
+                cfg.%spec.prop% := fv
+                cfg.Write(spec.sec, spec.key, fv)
+            } else {
+                cfg.%spec.prop% := v
+                cfg.Write(spec.sec, spec.key, v)
             }
-        } else {
-            if (!InStr(raw, "PresenterSyncBundle_v1") || !InStr(raw, '"settings"'))
-                return { ok: false, appliedCount: 0, error: "Invalid bundle schema." }
-            for spec in specs {
-                if (_IsBundleSecretProp(spec.prop))
-                    continue
-                patKey := '"' spec.prop '"\s*:\s*'
-                if (spec.kind = "bool") {
-                    if (RegExMatch(raw, patKey '(true|false|1|0)', &m)) {
-                        b := (m[1] = "true" || m[1] = "1")
-                        cfg.%spec.prop% := b
-                        cfg.WriteBool(spec.sec, spec.key, b)
-                        applied += 1
-                    }
-                } else if (spec.kind = "int") {
-                    if (RegExMatch(raw, patKey '(-?\d+)', &m)) {
-                        iv := Integer(m[1])
-                        cfg.%spec.prop% := iv
-                        cfg.Write(spec.sec, spec.key, iv)
-                        applied += 1
-                    }
-                } else if (spec.kind = "float") {
-                    if (RegExMatch(raw, patKey '(-?\d+(?:\.\d+)?)', &m)) {
-                        fv := Number(m[1])
-                        cfg.%spec.prop% := fv
-                        cfg.Write(spec.sec, spec.key, fv)
-                        applied += 1
-                    }
-                } else {
-                    if (RegExMatch(raw, patKey '"((?:[^"\\]|\\.)*)"', &m)) {
-                        sv := _BundleJsonUnescape(m[1])
-                        cfg.%spec.prop% := sv
-                        cfg.Write(spec.sec, spec.key, sv)
-                        applied += 1
-                    }
-                }
-            }
+            applied += 1
         }
         try cfg.BackupToFile(true)
         if (IsObject(state)) {
             if (state.HasOwnProp("rebindHotkeysFn") && state.rebindHotkeysFn)
                 try state.rebindHotkeysFn.Call()
+            if (state.HasOwnProp("refreshHudFn") && state.refreshHudFn) {
+                try state.refreshHudFn.Call()
+            } else if (IsSet(RefreshHudAppearance) && (cfg is Config)) {
+                try RefreshHudAppearance(cfg, state)
+            }
             if (state.HasOwnProp("rebuildTrayFn") && state.rebuildTrayFn)
                 try state.rebuildTrayFn.Call()
         }

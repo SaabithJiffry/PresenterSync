@@ -2979,6 +2979,79 @@ EvaluateRemoteVersionMismatchPrompt(cfg, state, hostVer) {
     }
 }
 
+GetRemotePreferenceAllowlistSpecs() {
+    return [
+        { sec: "Appearance", key: "ShowIndicator", prop: "ShowIndicator", kind: "bool" },
+        { sec: "Appearance", key: "ShowSceneIndicator", prop: "ShowSceneIndicator", kind: "bool" },
+        { sec: "Appearance", key: "ShowFreezeIndicator", prop: "ShowFreezeIndicator", kind: "bool" },
+        { sec: "Appearance", key: "GroupSceneWithMicHud", prop: "GroupSceneWithMicHud", kind: "bool" },
+        { sec: "Appearance", key: "ShowText", prop: "ShowText", kind: "bool" },
+        { sec: "Appearance", key: "MonoIcon", prop: "MonoIcon", kind: "bool" },
+        { sec: "Appearance", key: "SleekCorners", prop: "SleekCorners", kind: "bool" },
+        { sec: "Appearance", key: "AggressivePulse", prop: "AggressivePulse", kind: "bool" },
+        { sec: "Appearance", key: "EnableAudioCue", prop: "EnableAudioCue", kind: "bool" },
+        { sec: "Appearance", key: "EnableMuteToast", prop: "EnableMuteToast", kind: "bool" },
+        { sec: "Appearance", key: "EnableVoiceWhileMutedAlert", prop: "EnableVoiceWhileMutedAlert", kind: "bool" },
+        { sec: "Appearance", key: "EnableHudClickActions", prop: "EnableHudClickActions", kind: "bool" },
+        { sec: "Appearance", key: "EnableMagneticSnap", prop: "EnableMagneticSnap", kind: "bool" },
+        { sec: "Appearance", key: "HudClickThrough", prop: "HudClickThrough", kind: "bool" },
+        { sec: "Appearance", key: "HudAutoDodge", prop: "HudAutoDodge", kind: "bool" },
+        { sec: "Appearance", key: "ExcludeFromCapture", prop: "ExcludeFromCapture", kind: "bool" },
+        { sec: "Appearance", key: "OpacityLevel", prop: "OpacityLevel", kind: "int" },
+        { sec: "Appearance", key: "IndicatorScale", prop: "IndicatorScale", kind: "float" },
+        { sec: "Appearance", key: "ThemeMode", prop: "ThemeMode", kind: "str" },
+        { sec: "Appearance", key: "HudColorPreset", prop: "HudColorPreset", kind: "str" },
+        { sec: "Appearance", key: "CustomLiveHex", prop: "CustomLiveHex", kind: "str" },
+        { sec: "Appearance", key: "CustomMutedHex", prop: "CustomMutedHex", kind: "str" },
+        { sec: "Appearance", key: "HudVisibilityMode", prop: "HudVisibilityMode", kind: "str" },
+        { sec: "Alerts", key: "EnableAlertNotifications", prop: "EnableAlertNotifications", kind: "bool" },
+        { sec: "Alerts", key: "AlertMicMutedVoice", prop: "AlertMicMutedVoice", kind: "bool" },
+        { sec: "Alerts", key: "AlertDeadAirMic", prop: "AlertDeadAirMic", kind: "bool" },
+        { sec: "Alerts", key: "AlertAudioClipping", prop: "AlertAudioClipping", kind: "bool" },
+        { sec: "Alerts", key: "AlertRecReminder", prop: "AlertRecReminder", kind: "bool" },
+        { sec: "Alerts", key: "AlertFeedHealth", prop: "AlertFeedHealth", kind: "bool" },
+        { sec: "Alerts", key: "AlertVersionMismatch", prop: "AlertVersionMismatch", kind: "bool" },
+        { sec: "Alerts", key: "AlertStageNudges", prop: "AlertStageNudges", kind: "bool" },
+        { sec: "Alerts", key: "AlertStageTimer", prop: "AlertStageTimer", kind: "bool" },
+        { sec: "Pointer", key: "EnableClickerSync", prop: "EnableClickerSync", kind: "bool" },
+        { sec: "Pointer", key: "ClickerMuteKey", prop: "ClickerMuteKey", kind: "str" },
+        { sec: "Pointer", key: "EnablePushToMute", prop: "EnablePushToMute", kind: "bool" },
+        { sec: "Pointer", key: "EnablePushToTalk", prop: "EnablePushToTalk", kind: "bool" },
+        { sec: "Pointer", key: "ClickerTransitionKey", prop: "ClickerTransitionKey", kind: "str" },
+        { sec: "Settings", key: "ResetSceneHotkey", prop: "ResetSceneHotkey", kind: "str" },
+        { sec: "Settings", key: "FreezeFilterHotkey", prop: "FreezeFilterHotkey", kind: "str" },
+        { sec: "Settings", key: "SceneResetDelayMs", prop: "SceneResetDelayMs", kind: "int" },
+        { sec: "Settings", key: "UpdateChannel", prop: "UpdateChannel", kind: "str" },
+        { sec: "Gestures", key: "MicSingleTapAction", prop: "MicSingleTapAction", kind: "str" },
+        { sec: "Gestures", key: "MicDoubleTapAction", prop: "MicDoubleTapAction", kind: "str" },
+        { sec: "Gestures", key: "MicLongPressAction", prop: "MicLongPressAction", kind: "str" },
+        { sec: "Gestures", key: "MicVeryLongPressAction", prop: "MicVeryLongPressAction", kind: "str" },
+        { sec: "Gestures", key: "SceneSingleTapAction", prop: "SceneSingleTapAction", kind: "str" },
+        { sec: "Gestures", key: "SceneDoubleTapAction", prop: "SceneDoubleTapAction", kind: "str" },
+        { sec: "Gestures", key: "SceneLongPressAction", prop: "SceneLongPressAction", kind: "str" },
+        { sec: "Gestures", key: "SceneVeryLongPressAction", prop: "SceneVeryLongPressAction", kind: "str" },
+        { sec: "Gestures", key: "FreezeSingleTapAction", prop: "FreezeSingleTapAction", kind: "str" },
+        { sec: "Gestures", key: "FreezeDoubleTapAction", prop: "FreezeDoubleTapAction", kind: "str" },
+        { sec: "Gestures", key: "FreezeLongPressAction", prop: "FreezeLongPressAction", kind: "str" },
+        { sec: "Gestures", key: "FreezeVeryLongPressAction", prop: "FreezeVeryLongPressAction", kind: "str" },
+        { sec: "Gestures", key: "LongPressDurationMs", prop: "LongPressDurationMs", kind: "int" },
+        { sec: "Gestures", key: "VeryLongPressDurationMs", prop: "VeryLongPressDurationMs", kind: "int" }
+    ]
+}
+
+ExportRemotePreferencesJson(cfg, targetPath) {
+    return ExportPreferencesJson(cfg, targetPath, "PresenterSync_Remote", GetRemotePreferenceAllowlistSpecs())
+}
+
+ImportRemotePreferencesJson(cfg, state, sourcePath) {
+    res := ImportPreferencesJson(cfg, state, sourcePath, "PresenterSync_Remote", GetRemotePreferenceAllowlistSpecs())
+    if (res.ok && IsObject(state)) {
+        try RefreshRemoteHudAppearance(cfg, state)
+        try BuildRemoteTrayMenu(cfg, state)
+    }
+    return res
+}
+
 IsRemoteAlertCategoryAllowed(cfg, category) {
     if (!IsObject(cfg))
         return true
@@ -5441,6 +5514,16 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     ddlNetMode.OnEvent("Change", UpdateModeFields)
     UpdateModeFields()
 
+    ; #10 C3-Safe Portable Preferences Export / Import (JSON, zero secrets)
+    btnRemExportPrefs := AddThemedCtrl(dlg, "Button", "xm w176 h26 y+8", "Export Prefs (JSON)...")
+    btnRemImportPrefs := AddThemedCtrl(dlg, "Button", "x+8 yp w176 h26", "Import Prefs (JSON)...")
+    btnRemExportPrefs.OnEvent("Click", (*) => (
+        (!IsSet(g_IsTestMode) || !g_IsTestMode) ? _RunRemoteExportPrefsUI(cfg) : 0
+    ))
+    btnRemImportPrefs.OnEvent("Click", (*) => (
+        (!IsSet(g_IsTestMode) || !g_IsTestMode) ? _RunRemoteImportPrefsUI(cfg, state) : 0
+    ))
+
     statusTxt := AddThemedCtrl(dlg, "Text", "xm w360 y+10 Center", "Status: Ready to pair, test, or connect", "Text", "muted")
 
     ApplyPairResultToDialog(pairRes) {
@@ -5830,12 +5913,39 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     WindowFit.RegisterAnchor(dlg, btnRemTestAlert, {R: 1})
     WindowFit.RegisterAnchor(dlg, chkExcludeCapture, {W: 1})
     WindowFit.RegisterAnchor(dlg, lblExcludeHint, {W: 1})
+    WindowFit.RegisterAnchor(dlg, btnRemExportPrefs, {FX: 0.0, FW: 0.5})
+    WindowFit.RegisterAnchor(dlg, btnRemImportPrefs, {FX: 0.5, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, statusTxt, {W: 1})
     WindowFit.RegisterAnchor(dlg, btnTest, {FX: 0.0, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, btnGuide, {FX: 0.5, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, btnSave, {W: 1, B: 1})
     WindowFit.Show(dlg, "AutoSize Center")
     return dlg
+}
+
+_RunRemoteExportPrefsUI(cfg) {
+    target := FileSelect("S16", A_ScriptDir "\PresenterSync_Remote_Prefs.json", "Export Remote Preferences (JSON)", "Preferences JSON (*.json)")
+    if (target = "")
+        return
+    res := ExportRemotePreferencesJson(cfg, target)
+    if (res.ok)
+        TrayTip("Exported " res.count " Remote preferences (zero secrets) to:`n" res.path, "PresenterSync Remote", 1)
+    else
+        MsgBox("Export failed: " res.error, "PresenterSync Remote", 16)
+}
+
+_RunRemoteImportPrefsUI(cfg, state) {
+    src := FileSelect(3, A_ScriptDir, "Import Remote Preferences (JSON)", "Preferences JSON (*.json)")
+    if (src = "")
+        return
+    ans := MsgBox("Import non-secret Remote preferences from:`n" src "`n`nYour local pairing tokens and OBS password will remain untouched. Continue?", "Import Remote Preferences", 36)
+    if (ans != "Yes")
+        return
+    res := ImportRemotePreferencesJson(cfg, state, src)
+    if (res.ok)
+        TrayTip("Imported " res.appliedCount " Remote preferences (local secrets preserved).", "PresenterSync Remote", 1)
+    else
+        MsgBox("Import failed: " res.error, "PresenterSync Remote", 16)
 }
 
 TestConnectionAction(dlg, btnTest, hostStr, portStr, pwStr, statusLabel, netMode := "LAN", pairingCode := "", relayBaseUrl := "https://ntfy.sh", bridgePortStr := "4456") {
