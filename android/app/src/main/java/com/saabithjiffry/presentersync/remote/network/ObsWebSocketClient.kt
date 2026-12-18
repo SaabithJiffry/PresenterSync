@@ -49,6 +49,8 @@ class ObsWebSocketClient(
     private val freezeLock = Any()
     private data class ObsFreezeTarget(val source: String, val filterName: String, var enabled: Boolean)
     private val freezeTargets = ArrayList<ObsFreezeTarget>()
+    private val freezeVisited = HashSet<String>()
+    private val freezeCheckedSources = HashSet<String>()
     private var freezeProbeSeq = 0
     private var currentFreezeScene = ""
     private val resetWatchdogFuture = AtomicReference<ScheduledFuture<*>?>(null)
@@ -476,6 +478,9 @@ class ObsWebSocketClient(
         val seq = synchronized(freezeLock) {
             currentFreezeScene = clean
             freezeTargets.clear()
+            freezeVisited.clear()
+            freezeCheckedSources.clear()
+            freezeVisited.add("scn:${clean.lowercase()}")
             ++freezeProbeSeq
         }
         callbacks.onFreezeFilterStateChanged(false, false, "", "")
@@ -531,18 +536,38 @@ class ObsWebSocketClient(
                     }
                     emitFreezeFilterCallback()
                 } else {
-                    sendRequest("GetSceneItemList", "FrzProbeItems:$seq:$name", JSONObject().apply {
+                    sendRequest("GetSceneItemList", "FrzProbeItems:$seq:0:$name", JSONObject().apply {
                         put("sceneName", name)
                     })
                 }
             }
             "FrzProbeItems" -> {
+                val subParts = name.split(":", limit = 2)
+                val depth = if (subParts.size == 2) (subParts[0].toIntOrNull() ?: 0) else 0
                 val items = rd.optJSONArray("sceneItems") ?: return
                 for (i in 0 until items.length()) {
                     val it = items.optJSONObject(i) ?: continue
                     if (!it.optBoolean("sceneItemEnabled", true)) continue
                     val src = it.optString("sourceName", "").trim()
-                    if (src.isNotEmpty()) {
+                    if (src.isEmpty()) continue
+                    val srcType = it.optString("sourceType", "").trim()
+                    val isGrp = it.optBoolean("isGroup", false)
+                    if ((isGrp || srcType == "OBS_SOURCE_TYPE_SCENE") && depth < 6) {
+                        val vKey = (if (isGrp) "grp:" else "scn:") + src.lowercase()
+                        val shouldCrawl = synchronized(freezeLock) {
+                            seq == freezeProbeSeq && freezeVisited.add(vKey)
+                        }
+                        if (shouldCrawl) {
+                            val reqType = if (isGrp) "GetGroupSceneItemList" else "GetSceneItemList"
+                            sendRequest(reqType, "FrzProbeItems:$seq:${depth + 1}:$src", JSONObject().apply {
+                                put("sceneName", src)
+                            })
+                        }
+                    }
+                    val shouldCheckSrc = synchronized(freezeLock) {
+                        seq == freezeProbeSeq && freezeCheckedSources.add(src.lowercase())
+                    }
+                    if (shouldCheckSrc) {
                         sendRequest("GetSourceFilterList", "FrzProbeSrc:$seq:$src", JSONObject().apply {
                             put("sourceName", src)
                         })
