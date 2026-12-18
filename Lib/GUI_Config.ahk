@@ -88,7 +88,7 @@ class UIConstants {
     static MUTED_VOICE_TRIGGER_MS := 1500
     static MUTED_VOICE_CLEAR_MS := 1500
     static MUTED_VOICE_POLL_MS := 250
-    static STREAM_POLL_INTERVAL_MS := 2000
+    static STREAM_POLL_INTERVAL_MS := 1000
     static STREAM_CONGESTION_WARN := 0.40
     static DODGE_POLL_INTERVAL_MS := 80
     static DODGE_ALPHA := 45

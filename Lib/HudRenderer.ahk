@@ -477,6 +477,8 @@ SyncStreamState(cfg, state, newState, congestion := 0.0, skippedFrames := -1, re
         state._streamPrevBytes := -1
         state._streamPrevTick := 0
         state._streamPrevDurationMs := -1
+        state._streamSamples := []
+        state._streamZeroStreak := 0
         state.streamReconnecting := false
     } else {
         state.streamCongestion := Max(0.0, Float(congestion))
@@ -490,44 +492,82 @@ SyncStreamState(cfg, state, newState, congestion := 0.0, skippedFrames := -1, re
         if (outputDurationMs >= 0)
             state.streamDurationMs := Integer(outputDurationMs)
         state.streamReconnecting := !!reconnecting
+        if (!state.HasOwnProp("_streamSamples") || !(state._streamSamples is Array))
+            state._streamSamples := []
+        if (!state.HasOwnProp("_streamZeroStreak"))
+            state._streamZeroStreak := 0
 
-        ; Reset byte delta baseline on fresh stream start or reconnect recovery
+        ; Reset sliding window cleanly on fresh stream start or reconnect recovery
         if (prevState == 0 || state.streamReconnecting) {
             if (state.streamReconnecting)
                 state.streamBitrateKbps := 0.0
             state._streamPrevBytes := (outputBytes >= 0) ? Integer(outputBytes) : -1
-            state._streamPrevTick := nowTick
+            state._streamPrevTick := Integer(nowTick)
             state._streamPrevDurationMs := Integer(outputDurationMs)
+            state._streamZeroStreak := 0
+            state._streamSamples := []
+            if (outputBytes >= 0 && !state.streamReconnecting)
+                state._streamSamples.Push({ t: Integer(nowTick), d: Integer(outputDurationMs), b: Integer(outputBytes) })
         } else if (outputBytes >= 0) {
+            curB := Integer(outputBytes)
+            curT := Integer(nowTick)
+            curD := Integer(outputDurationMs)
             prevB := state.HasOwnProp("_streamPrevBytes") ? Integer(state._streamPrevBytes) : -1
-            prevT := state.HasOwnProp("_streamPrevTick") ? Integer(state._streamPrevTick) : 0
-            prevDur := state.HasOwnProp("_streamPrevDurationMs") ? Integer(state._streamPrevDurationMs) : -1
-            dtMs := (outputDurationMs >= 0 && prevDur >= 0 && outputDurationMs > prevDur)
-                ? (outputDurationMs - prevDur)
-                : (prevT > 0 ? (nowTick - prevT) : 0)
-            if (prevB >= 0 && outputBytes >= prevB && dtMs >= 200) {
-                bytesDelta := outputBytes - prevB
-                rawKbps := (Float(bytesDelta) * 8.0) / Float(dtMs)
-                state.streamBitrateKbps := (prevKbps > 0.0) ? ((0.35 * rawKbps) + (0.65 * prevKbps)) : rawKbps
-            } else if (prevB > outputBytes) {
-                ; Counter restarted
+            if (prevB > curB) {
+                ; Counter restarted (stream restarted / encoder reset)
                 state.streamBitrateKbps := 0.0
+                state._streamZeroStreak := 0
+                state._streamSamples := [{ t: curT, d: curD, b: curB }]
+            } else {
+                if (state._streamSamples.Length == 0 && prevB >= 0 && state.HasOwnProp("_streamPrevTick") && state._streamPrevTick > 0) {
+                    prevDurSeed := state.HasOwnProp("_streamPrevDurationMs") ? Integer(state._streamPrevDurationMs) : -1
+                    state._streamSamples.Push({ t: Integer(state._streamPrevTick), d: prevDurSeed, b: prevB })
+                }
+                state._streamSamples.Push({ t: curT, d: curD, b: curB })
+                ; Trim samples older than ~2.2s while always retaining >= 2 samples (1.5s-2.0s OBS-parity sliding window)
+                while (state._streamSamples.Length > 2) {
+                    nxt := state._streamSamples[2]
+                    nxtSpan := (curD >= 0 && nxt.d >= 0 && curD > nxt.d) ? (curD - nxt.d) : (curT - nxt.t)
+                    if (nxtSpan >= 1500)
+                        state._streamSamples.RemoveAt(1)
+                    else
+                        break
+                }
+                if (state._streamSamples.Length >= 2) {
+                    oldest := state._streamSamples[1]
+                    dtMs := (curD >= 0 && oldest.d >= 0 && curD > oldest.d)
+                        ? (curD - oldest.d)
+                        : (curT - oldest.t)
+                    bytesDelta := curB - oldest.b
+                    if (dtMs >= 200 && bytesDelta >= 0) {
+                        if (bytesDelta == 0) {
+                            state._streamZeroStreak += 1
+                            if (state._streamZeroStreak >= 2 || dtMs >= 1800)
+                                state.streamBitrateKbps := 0.0
+                        } else {
+                            state._streamZeroStreak := 0
+                            ; Exact OBS Studio decimal kbps formula: deltaBytes * 8 / 1000 / elapsedSec == deltaBytes * 8 / elapsedMs
+                            state.streamBitrateKbps := (Float(bytesDelta) * 8.0) / Float(dtMs)
+                        }
+                    }
+                }
             }
-            state._streamPrevBytes := Integer(outputBytes)
-            state._streamPrevTick := nowTick
-            state._streamPrevDurationMs := Integer(outputDurationMs)
+            state._streamPrevBytes := curB
+            state._streamPrevTick := curT
+            state._streamPrevDurationMs := curD
         }
 
         totF := state.HasOwnProp("streamTotalFrames") ? Integer(state.streamTotalFrames) : 0
         skpF := state.HasOwnProp("streamSkippedFrames") ? Integer(state.streamSkippedFrames) : 0
         durM := state.HasOwnProp("streamDurationMs") ? Integer(state.streamDurationMs) : 0
         curK := state.HasOwnProp("streamBitrateKbps") ? Float(state.streamBitrateKbps) : 0.0
+        zeroStreak := state.HasOwnProp("_streamZeroStreak") ? Integer(state._streamZeroStreak) : 0
         skipPct := (totF > 0) ? ((Float(skpF) * 100.0) / Float(totF)) : 0.0
 
         isCrit := state.streamReconnecting
             || (state.streamCongestion >= 0.7)
             || (skipPct >= 5.0)
-            || (durM >= 5000 && curK <= 0.0 && outputBytes >= 0)
+            || (durM >= 5000 && curK <= 0.0 && outputBytes >= 0 && zeroStreak >= 2)
         isDegr := !isCrit && (state.streamCongestion >= UIConstants.STREAM_CONGESTION_WARN || deltaSkip > 0 || skipPct >= 1.0)
         state.streamHealthState := isCrit ? "critical" : (isDegr ? "degraded" : "healthy")
         isWarn := (newState == 2) || isCrit || isDegr

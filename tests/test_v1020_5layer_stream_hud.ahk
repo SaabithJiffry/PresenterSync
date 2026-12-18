@@ -165,6 +165,28 @@ DisableAllExtraHuds(cfgFresh, st)
 AssertTrue(cfgFresh.ShowIndicator && !cfgFresh.ShowExtraHuds && !cfgFresh.ShowZoomLayerHud && !cfgFresh.ShowRow2RecChatHud && !cfgFresh.ShowRow3StudioSceneHud && !cfgFresh.ShowStreamHud && !cfgFresh.ShowSecondaryMicHud,
     "#2: DisableAllExtraHuds turns off all extra layers while preserving ShowIndicator")
 
+; #7 Live Bitrate OBS parity, 1000ms cadence, fast step convergence & uneven-flush zero-dip guard
+AssertTrue(UIConstants.STREAM_POLL_INTERVAL_MS == 1000, "#7: STREAM_POLL_INTERVAL_MS is 1000ms for OBS-parity live cadence")
+SyncStreamState(cfg, st, 0, 0.0, 0, false, 0, 0, 0, 10000)
+SyncStreamState(cfg, st, 1, 0.0, 0, false, 0, 1000, 60, 11000)
+; 750,000 bytes / 1000 ms == 6,000.0 decimal kbps
+SyncStreamState(cfg, st, 1, 0.0, 0, false, 750000, 2000, 120, 12000)
+AssertTrue(Abs(st.streamBitrateKbps - 6000.0) < 1.0, "#7: Exact OBS decimal kbps (got " Round(st.streamBitrateKbps, 1) ")")
+; Uneven RTMP flush: 0 delta bytes on tick 3, then 1,500,000 bytes on tick 4 -> sliding window keeps 3000->6000 without bogus 0 kbps critical red!
+SyncStreamState(cfg, st, 1, 0.0, 0, false, 750000, 3000, 180, 13000)
+AssertTrue(st.streamBitrateKbps > 2000.0 && st.streamHealthState == "healthy", "#7: Single uneven flush tick avoids 0 kbps drop & false critical red (kbps=" Round(st.streamBitrateKbps, 1) ", health=" st.streamHealthState ")")
+; Fast step change to 2000 kbps (250,000 B/s): converges within 2 ticks (~2s), no 12s EMA drag!
+SyncStreamState(cfg, st, 1, 0.0, 0, false, 1000000, 4000, 240, 14000)
+SyncStreamState(cfg, st, 1, 0.0, 0, false, 1250000, 5000, 300, 15000)
+SyncStreamState(cfg, st, 1, 0.0, 0, false, 1500000, 6000, 360, 16000)
+AssertTrue(Abs(st.streamBitrateKbps - 2000.0) < 50.0, "#7: Fast convergence to 2,000 kbps within 2s window (got " Round(st.streamBitrateKbps, 1) ")")
+; True sustained 0 kbps stall across >=2 ticks triggers critical
+SyncStreamState(cfg, st, 1, 0.0, 0, false, 1500000, 7000, 420, 17000)
+SyncStreamState(cfg, st, 1, 0.0, 0, false, 1500000, 8000, 480, 18000)
+SyncStreamState(cfg, st, 1, 0.0, 0, false, 1500000, 9000, 540, 19000)
+AssertTrue(st.streamBitrateKbps == 0.0 && st.streamHealthState == "critical", "#7: Sustained 0 kbps stall trips critical cleanly (kbps=" st.streamBitrateKbps ", health=" st.streamHealthState ")")
+SyncStreamState(cfg, st, 0, 0.0, 0, false, 0, 0, 0, 20000)
+
 st.StopAllTimers()
 for _, g in GetHudGuiList(st, true)
     try g.Destroy()
