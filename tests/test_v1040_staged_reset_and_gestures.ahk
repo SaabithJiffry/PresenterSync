@@ -146,6 +146,36 @@ dlgRem := ShowHudGestureSettingsUI(cfg, state, "remote")
 AssertTrue(IsObject(dlgRem) && dlgRem.Hwnd != 0, "ShowHudGestureSettingsUI('remote') constructs cleanly")
 try dlgRem.Destroy()
 
+; P0-4 regression: custom gestures across ALL 7 new primary pills MUST persist across Config reload (never clobbered by "scene" normalization)
+cfg.Write("Gestures", "ChatSingleTapAction", "ClearUnreadChat")
+cfg.Write("Gestures", "ZoomRecLongPressAction", "ToggleConfRec")
+cfg.Write("Gestures", "VCamDoubleTapAction", "StopVCam")
+cfg.Write("Gestures", "StudioVeryLongPressAction", "DisableStudioMode")
+cfg.Write("Gestures", "FreezeSingleTapAction", "EnableFreezeFilter")
+cfg.Write("Gestures", "FreezeLongPressAction", "DisableFreezeFilter")
+cfg.Write("Gestures", "StreamLongPressAction", "StartStream")
+cfg.Write("Gestures", "BitrateDoubleTapAction", "ToggleStreamPopover")
+cfgReload := Config(tmpIni)
+AssertEq(cfgReload.ChatSingleTapAction, "ClearUnreadChat", "P0-4: Chat custom gesture persists across Config reload")
+AssertEq(cfgReload.ZoomRecLongPressAction, "ToggleConfRec", "P0-4: ZoomRec custom gesture persists across Config reload")
+AssertEq(cfgReload.VCamDoubleTapAction, "StopVCam", "P0-4: VCam custom gesture persists across Config reload")
+AssertEq(cfgReload.StudioVeryLongPressAction, "DisableStudioMode", "P0-4: Studio custom gesture persists across Config reload")
+AssertEq(cfgReload.FreezeSingleTapAction, "EnableFreezeFilter", "P0-4: Freeze SingleTap custom gesture persists across Config reload")
+AssertEq(cfgReload.FreezeLongPressAction, "DisableFreezeFilter", "P0-4: Freeze LongPress custom gesture persists across Config reload")
+AssertEq(cfgReload.StreamLongPressAction, "StartStream", "P0-4: Stream LongPress custom gesture persists across Config reload")
+AssertEq(cfgReload.BitrateDoubleTapAction, "ToggleStreamPopover", "P0-4: Bitrate DoubleTap custom gesture persists across Config reload")
+; Verify GetProfileFieldSpecs includes all 10 primary pills' gestures
+pfSpecs := cfgReload.GetProfileFieldSpecs()
+hasFreezeSpec := false, hasStreamSpec := false
+for _, pfs in pfSpecs {
+    if (pfs.key = "FreezeLongPressAction")
+        hasFreezeSpec := true
+    if (pfs.key = "StreamLongPressAction")
+        hasStreamSpec := true
+}
+AssertTrue(hasFreezeSpec && hasStreamSpec, "P0-4: Profile snapshot specs include new unified gesture fields")
+Theme.Shutdown()
+
 if FileExist(tmpIni)
     try FileDelete(tmpIni)
 

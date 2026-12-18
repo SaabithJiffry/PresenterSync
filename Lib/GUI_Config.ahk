@@ -597,6 +597,7 @@ class Theme {
     static btnSubclassPtr := 0
     static gbSubclassPtr := 0
     static hdrSubclassPtr := 0
+    static _subclassedHwnds := Map()
     static UiFont := "Segoe UI"
     static initialized := false
     static lastIsDark := -1
@@ -608,6 +609,28 @@ class Theme {
         this.ApplyMenuTheme()
     }
 
+    static _AttachSubclass(hwnd, procProp, uId, dwRefData := 0) {
+        if (!hwnd)
+            return false
+        pfn := this.%procProp%
+        if (!pfn)
+            return false
+        if (DllCall("comctl32\SetWindowSubclass", "Ptr", hwnd, "Ptr", pfn, "Ptr", uId, "Ptr", dwRefData, "Int")) {
+            this._subclassedHwnds[hwnd ":" uId] := { hwnd: hwnd, procProp: procProp, uId: uId }
+            return true
+        }
+        return false
+    }
+
+    static _DetachSubclass(hwnd, procProp, uId) {
+        key := hwnd ":" uId
+        if (this._subclassedHwnds.Has(key))
+            this._subclassedHwnds.Delete(key)
+        pfn := this.%procProp%
+        if (hwnd && pfn)
+            try DllCall("comctl32\RemoveWindowSubclass", "Ptr", hwnd, "Ptr", pfn, "Ptr", uId)
+    }
+
     static Shutdown() {
         for _, hBold in this.BoldFontCache {
             if (hBold)
@@ -615,6 +638,13 @@ class Theme {
         }
         this.BoldFontCache.Clear()
         try OnMessage(0x001A, WM_SETTINGCHANGE_Theme, 0)
+        ; Detach every active Win32 subclass BEFORE CallbackFree to prevent 0xC000041D exit crashes
+        for _, entry in this._subclassedHwnds {
+            pfn := this.%entry.procProp%
+            if (pfn && entry.hwnd && DllCall("user32\IsWindow", "Ptr", entry.hwnd, "Int"))
+                try DllCall("comctl32\RemoveWindowSubclass", "Ptr", entry.hwnd, "Ptr", pfn, "Ptr", entry.uId)
+        }
+        this._subclassedHwnds.Clear()
         for _, propName in ["hkSubclassPtr", "tabSubclassPtr", "staticSubclassPtr", "btnSubclassPtr", "gbSubclassPtr", "hdrSubclassPtr"] {
             if (this.%propName%) {
                 try CallbackFree(this.%propName%)
@@ -821,7 +851,7 @@ class Theme {
 
         if (ctrlType = "Button") {
             DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", isDark ? "DarkMode_Explorer" : "Explorer", "Ptr", 0)
-            DllCall("comctl32\SetWindowSubclass", "Ptr", ctrl.Hwnd, "Ptr", this.btnSubclassPtr, "Ptr", 4, "Ptr", 0)
+            this._AttachSubclass(ctrl.Hwnd, "btnSubclassPtr", 4, 0)
             if DllCall("IsWindowVisible", "Ptr", ctrl.Hwnd)
                 DllCall("InvalidateRect", "Ptr", ctrl.Hwnd, "Ptr", 0, "Int", 1)
         } else if (ctrlType = "Checkbox") {
@@ -851,14 +881,14 @@ class Theme {
                     hHdr := SendMessage(0x101F, 0, 0, ctrl.Hwnd) ; LVM_GETHEADER
                     if (hHdr) {
                         DllCall("uxtheme\SetWindowTheme", "Ptr", hHdr, "Str", isDark ? "DarkMode_ItemsView" : "Explorer", "Ptr", 0)
-                        DllCall("comctl32\SetWindowSubclass", "Ptr", hHdr, "Ptr", this.hdrSubclassPtr, "Ptr", 6, "Ptr", ctrl.Hwnd)
+                        this._AttachSubclass(hHdr, "hdrSubclassPtr", 6, ctrl.Hwnd)
                         DllCall("InvalidateRect", "Ptr", hHdr, "Ptr", 0, "Int", 1)
                     }
                 }
             }
         } else if (ctrlType = "GroupBox") {
             DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", "", "Str", "")
-            DllCall("comctl32\SetWindowSubclass", "Ptr", ctrl.Hwnd, "Ptr", this.gbSubclassPtr, "Ptr", 5, "Ptr", 0)
+            this._AttachSubclass(ctrl.Hwnd, "gbSubclassPtr", 5, 0)
             DllCall("InvalidateRect", "Ptr", ctrl.Hwnd, "Ptr", 0, "Int", 1)
         } else if (ctrlType = "Progress") {
             DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", "", "Str", "")
@@ -879,13 +909,13 @@ class Theme {
                 }
             }
         } else if (ctrlType = "Hotkey") {
-            DllCall("comctl32\SetWindowSubclass", "Ptr", ctrl.Hwnd, "Ptr", this.hkSubclassPtr, "Ptr", 1, "Ptr", 0)
+            this._AttachSubclass(ctrl.Hwnd, "hkSubclassPtr", 1, 0)
             DllCall("InvalidateRect", "Ptr", ctrl.Hwnd, "Ptr", 0, "Int", 1)
         } else if (ctrlType = "Tab") {
             try ctrl.Opt("-0x0200 +0x04000000") ; single row + WS_CLIPSIBLINGS so tab card never overpaints children
             this.RecalcTabHeaderSizes(ctrl)
             DllCall("SetWindowPos", "Ptr", ctrl.Hwnd, "Ptr", 1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0013) ; HWND_BOTTOM | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE
-            DllCall("comctl32\SetWindowSubclass", "Ptr", ctrl.Hwnd, "Ptr", this.tabSubclassPtr, "Ptr", 2, "Ptr", 0)
+            this._AttachSubclass(ctrl.Hwnd, "tabSubclassPtr", 2, 0)
             DllCall("InvalidateRect", "Ptr", ctrl.Hwnd, "Ptr", 0, "Int", 0)
         } else if (ctrlType = "Text") {
             if (role = "accent") {
@@ -902,7 +932,7 @@ class Theme {
                 ctrl.Opt(isDark ? ("+Background" UIConstants.DARK_BG " c" UIConstants.DARK_TEXT) : ("+Background" UIConstants.LIGHT_BG " c" UIConstants.LIGHT_TEXT))
             }
             try WinSetStyle("+0x80", ctrl.Hwnd) ; SS_NOPREFIX so literal '&' renders cleanly
-            DllCall("comctl32\SetWindowSubclass", "Ptr", ctrl.Hwnd, "Ptr", this.staticSubclassPtr, "Ptr", 3, "Ptr", 0)
+            this._AttachSubclass(ctrl.Hwnd, "staticSubclassPtr", 3, 0)
             DllCall("InvalidateRect", "Ptr", ctrl.Hwnd, "Ptr", 0, "Int", 1)
         }
     }
@@ -1074,7 +1104,7 @@ ButtonFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
             Theme.HoverMap.Delete(hwnd)
         if Theme.PressMap.Has(hwnd)
             Theme.PressMap.Delete(hwnd)
-        DllCall("comctl32\RemoveWindowSubclass", "Ptr", hwnd, "Ptr", uIdSubclass, "Ptr", dwRefData)
+        Theme._DetachSubclass(hwnd, "btnSubclassPtr", uIdSubclass)
         return DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
     }
     if (uMsg == 0x0014) ; WM_ERASEBKGND
@@ -1205,7 +1235,7 @@ ButtonFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
 
 HotkeyFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
     if (uMsg == 0x0082) { ; WM_NCDESTROY
-        DllCall("comctl32\RemoveWindowSubclass", "Ptr", hwnd, "Ptr", uIdSubclass, "Ptr", dwRefData)
+        Theme._DetachSubclass(hwnd, "hkSubclassPtr", uIdSubclass)
         return DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
     }
     if (uMsg == 0x0014) ; WM_ERASEBKGND
@@ -1294,7 +1324,7 @@ TabFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
     if (uMsg == 0x0082) { ; WM_NCDESTROY
         if Theme.TabHoverMap.Has(hwnd)
             Theme.TabHoverMap.Delete(hwnd)
-        DllCall("comctl32\RemoveWindowSubclass", "Ptr", hwnd, "Ptr", uIdSubclass, "Ptr", dwRefData)
+        Theme._DetachSubclass(hwnd, "tabSubclassPtr", uIdSubclass)
         return DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
     }
     if (uMsg == 0x0014) ; WM_ERASEBKGND
@@ -1496,7 +1526,7 @@ TabFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
 
 StaticFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
     if (uMsg == 0x0082) { ; WM_NCDESTROY
-        DllCall("comctl32\RemoveWindowSubclass", "Ptr", hwnd, "Ptr", uIdSubclass, "Ptr", dwRefData)
+        Theme._DetachSubclass(hwnd, "staticSubclassPtr", uIdSubclass)
         return DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
     }
     if (uMsg == 0x000F && !DllCall("IsWindowEnabled", "Ptr", hwnd)) {
@@ -1544,7 +1574,7 @@ StaticFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
 
 GroupBoxFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
     if (uMsg == 0x0082) { ; WM_NCDESTROY
-        DllCall("comctl32\RemoveWindowSubclass", "Ptr", hwnd, "Ptr", uIdSubclass, "Ptr", dwRefData)
+        Theme._DetachSubclass(hwnd, "gbSubclassPtr", uIdSubclass)
         return DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
     }
     if (uMsg == 0x0014) ; WM_ERASEBKGND
@@ -1636,7 +1666,7 @@ GroupBoxFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
 
 HeaderFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
     if (uMsg == 0x0082) { ; WM_NCDESTROY
-        DllCall("comctl32\RemoveWindowSubclass", "Ptr", hwnd, "Ptr", uIdSubclass, "Ptr", dwRefData)
+        Theme._DetachSubclass(hwnd, "hdrSubclassPtr", uIdSubclass)
         return DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
     }
     if (uMsg == 0x0014) ; WM_ERASEBKGND
@@ -2195,16 +2225,6 @@ class Config {
         this.FreezeFilterHotkey := Trim(this.Read("Settings", "FreezeFilterHotkey", ""))
         if (StrLower(this.FreezeFilterHotkey) = "none")
             this.FreezeFilterHotkey := ""
-        for _, _pSpec in GetAllPillGestureSpecs("primary") {
-            if (_pSpec.key = "mic" || _pSpec.key = "rec" || _pSpec.key = "scene")
-                continue
-            _pPref := _pSpec.prefix
-            _pDefs := GetDefaultPillGestureForKey(_pSpec.key, "primary")
-            this.%_pPref "SingleTapAction"% := NormalizePillGestureAction(_pSpec.key, this.Read("Gestures", _pPref "SingleTapAction", _pDefs.single), _pDefs.single)
-            this.%_pPref "DoubleTapAction"% := NormalizePillGestureAction(_pSpec.key, this.Read("Gestures", _pPref "DoubleTapAction", _pDefs.double), _pDefs.double)
-            this.%_pPref "LongPressAction"% := NormalizePillGestureAction(_pSpec.key, this.Read("Gestures", _pPref "LongPressAction", _pDefs.long), _pDefs.long)
-            this.%_pPref "VeryLongPressAction"% := NormalizePillGestureAction(_pSpec.key, this.Read("Gestures", _pPref "VeryLongPressAction", _pDefs.veryLong), _pDefs.veryLong)
-        }
         this.EnableRemoteConnections := this.ReadBool("Settings", "EnableRemoteConnections", true)
         this.IncludeVirtualAdapters := this.ReadBool("Settings", "IncludeVirtualAdapters", false)
         this.SuspendHotkey := this.Read("Settings", "SuspendHotkey", "^!+F12")
@@ -2272,20 +2292,27 @@ class Config {
 
     _LoadOrMigrateGesturePrefs() {
         ver := this.ReadInt("Gestures", "GestureConfigVersion", 0)
-        defs := GetDefaultPillGestures("primary")
+        specs := GetAllPillGestureSpecs("primary")
         if (ver < UIConstants.CURRENT_GESTURE_CONFIG_VERSION) {
             this.GestureConfigVersion := UIConstants.CURRENT_GESTURE_CONFIG_VERSION
             this.Write("Gestures", "GestureConfigVersion", this.GestureConfigVersion)
-            for k, defVal in defs {
-                this.%k% := defVal
-                this.Write("Gestures", k, defVal)
+            for _, sp in specs {
+                d := GetDefaultPillGestureForKey(sp.key, "primary")
+                for _, pair in [["SingleTapAction", d.single], ["DoubleTapAction", d.double], ["LongPressAction", d.long], ["VeryLongPressAction", d.veryLong]] {
+                    prop := sp.prefix pair[1]
+                    this.%prop% := pair[2]
+                    this.Write("Gestures", prop, pair[2])
+                }
             }
             return
         }
         this.GestureConfigVersion := ver
-        for k, defVal in defs {
-            kind := InStr(k, "Mic") = 1 ? "mic" : (InStr(k, "Rec") = 1 ? "rec" : "scene")
-            this.%k% := NormalizePillGestureAction(kind, this.Read("Gestures", k, defVal), defVal)
+        for _, sp in specs {
+            d := GetDefaultPillGestureForKey(sp.key, "primary")
+            for _, pair in [["SingleTapAction", d.single], ["DoubleTapAction", d.double], ["LongPressAction", d.long], ["VeryLongPressAction", d.veryLong]] {
+                prop := sp.prefix pair[1]
+                this.%prop% := NormalizePillGestureAction(sp.key, this.Read("Gestures", prop, pair[2]), pair[2])
+            }
         }
     }
 
@@ -2481,14 +2508,42 @@ class Config {
             { sec: "Gestures", key: "MicDoubleTapAction", prop: "MicDoubleTapAction", kind: "str" },
             { sec: "Gestures", key: "MicLongPressAction", prop: "MicLongPressAction", kind: "str" },
             { sec: "Gestures", key: "MicVeryLongPressAction", prop: "MicVeryLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "ChatSingleTapAction", prop: "ChatSingleTapAction", kind: "str" },
+            { sec: "Gestures", key: "ChatDoubleTapAction", prop: "ChatDoubleTapAction", kind: "str" },
+            { sec: "Gestures", key: "ChatLongPressAction", prop: "ChatLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "ChatVeryLongPressAction", prop: "ChatVeryLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "ZoomRecSingleTapAction", prop: "ZoomRecSingleTapAction", kind: "str" },
+            { sec: "Gestures", key: "ZoomRecDoubleTapAction", prop: "ZoomRecDoubleTapAction", kind: "str" },
+            { sec: "Gestures", key: "ZoomRecLongPressAction", prop: "ZoomRecLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "ZoomRecVeryLongPressAction", prop: "ZoomRecVeryLongPressAction", kind: "str" },
             { sec: "Gestures", key: "RecSingleTapAction", prop: "RecSingleTapAction", kind: "str" },
             { sec: "Gestures", key: "RecDoubleTapAction", prop: "RecDoubleTapAction", kind: "str" },
             { sec: "Gestures", key: "RecLongPressAction", prop: "RecLongPressAction", kind: "str" },
             { sec: "Gestures", key: "RecVeryLongPressAction", prop: "RecVeryLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "VCamSingleTapAction", prop: "VCamSingleTapAction", kind: "str" },
+            { sec: "Gestures", key: "VCamDoubleTapAction", prop: "VCamDoubleTapAction", kind: "str" },
+            { sec: "Gestures", key: "VCamLongPressAction", prop: "VCamLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "VCamVeryLongPressAction", prop: "VCamVeryLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "StudioSingleTapAction", prop: "StudioSingleTapAction", kind: "str" },
+            { sec: "Gestures", key: "StudioDoubleTapAction", prop: "StudioDoubleTapAction", kind: "str" },
+            { sec: "Gestures", key: "StudioLongPressAction", prop: "StudioLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "StudioVeryLongPressAction", prop: "StudioVeryLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "FreezeSingleTapAction", prop: "FreezeSingleTapAction", kind: "str" },
+            { sec: "Gestures", key: "FreezeDoubleTapAction", prop: "FreezeDoubleTapAction", kind: "str" },
+            { sec: "Gestures", key: "FreezeLongPressAction", prop: "FreezeLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "FreezeVeryLongPressAction", prop: "FreezeVeryLongPressAction", kind: "str" },
             { sec: "Gestures", key: "SceneSingleTapAction", prop: "SceneSingleTapAction", kind: "str" },
             { sec: "Gestures", key: "SceneDoubleTapAction", prop: "SceneDoubleTapAction", kind: "str" },
             { sec: "Gestures", key: "SceneLongPressAction", prop: "SceneLongPressAction", kind: "str" },
             { sec: "Gestures", key: "SceneVeryLongPressAction", prop: "SceneVeryLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "StreamSingleTapAction", prop: "StreamSingleTapAction", kind: "str" },
+            { sec: "Gestures", key: "StreamDoubleTapAction", prop: "StreamDoubleTapAction", kind: "str" },
+            { sec: "Gestures", key: "StreamLongPressAction", prop: "StreamLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "StreamVeryLongPressAction", prop: "StreamVeryLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "BitrateSingleTapAction", prop: "BitrateSingleTapAction", kind: "str" },
+            { sec: "Gestures", key: "BitrateDoubleTapAction", prop: "BitrateDoubleTapAction", kind: "str" },
+            { sec: "Gestures", key: "BitrateLongPressAction", prop: "BitrateLongPressAction", kind: "str" },
+            { sec: "Gestures", key: "BitrateVeryLongPressAction", prop: "BitrateVeryLongPressAction", kind: "str" },
             { sec: "Settings", key: "HwMuteHotkey", prop: "HwMuteHotkey", kind: "str" },
             { sec: "Settings", key: "HwTransitionHotkey", prop: "HwTransitionHotkey", kind: "str" },
             { sec: "Pointer", key: "CatchArrows", prop: "CatchArrows", kind: "bool" },
