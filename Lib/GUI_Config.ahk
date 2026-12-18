@@ -84,8 +84,9 @@ class UIConstants {
     static PPT_DEBOUNCE_MS := 150
     static PUSH_TO_MUTE_HOLD_MS := 350
     static VOICE_METER_INTERVAL_MS := 50
-    static MUTED_VOICE_THRESHOLD := 0.12
-    static MUTED_VOICE_TRIGGER_MS := 1500
+    static MUTED_VOICE_THRESHOLD := 0.05
+    static MUTED_VOICE_TRIGGER_MS := 1200
+    static MUTED_VOICE_GAP_TOLERANCE_MS := 600
     static MUTED_VOICE_CLEAR_MS := 1500
     static MUTED_VOICE_POLL_MS := 250
     static STREAM_POLL_INTERVAL_MS := 1000

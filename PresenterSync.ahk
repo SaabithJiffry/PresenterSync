@@ -300,7 +300,7 @@ BuildTrayMenu(cfg, state) {
     _AddCheckedMenuItem(AlertsMenu, "Aggressive Mute Pulse", TogglePulse.Bind(cfg, state), cfg.AggressivePulse)
     _AddCheckedMenuItem(AlertsMenu, "Mute Audio Cue (Beep)", ToggleAudioCue.Bind(cfg, state), cfg.EnableAudioCue)
     _AddCheckedMenuItem(AlertsMenu, "Mute Status Toast", ToggleMuteToast.Bind(cfg, state), cfg.EnableMuteToast)
-    _AddCheckedMenuItem(AlertsMenu, "Voice-While-Muted Alert", (*) => (ToggleBoolSetting(cfg, state, "EnableVoiceWhileMutedAlert"), UpdateMutedVoiceMonitorTimer(cfg, state)), cfg.EnableVoiceWhileMutedAlert)
+    _AddCheckedMenuItem(AlertsMenu, "Voice-While-Muted Alert", (*) => (ToggleBoolSetting(cfg, state, "EnableVoiceWhileMutedAlert"), UpdateMutedVoiceMonitorTimer(cfg, state), (IsSet(UpdateObsEventSubscriptions) ? UpdateObsEventSubscriptions(cfg, state) : 0)), cfg.EnableVoiceWhileMutedAlert)
     AppearanceMenu.Add("Alerts && Feedback", AlertsMenu)
 
     BehaviorMenu := Menu()

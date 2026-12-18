@@ -3004,8 +3004,9 @@ PollStreamStatus(cfg, state) {
 }
 
 GetObsEventSubscriptions(cfg := "") {
-    watch := (!IsObject(cfg) || !cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
-    return watch ? (2047 | 65536) : 2047
+    deadWatch := (!IsObject(cfg) || !cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
+    voiceWatch := (IsObject(cfg) && cfg.HasOwnProp("EnableVoiceWhileMutedAlert") && cfg.EnableVoiceWhileMutedAlert)
+    return (deadWatch || voiceWatch) ? (2047 | 65536) : 2047
 }
 
 UpdateObsEventSubscriptions(cfg, state) {
@@ -3017,17 +3018,25 @@ UpdateObsEventSubscriptions(cfg, state) {
     return TrySendWsText(state.obsWs, '{"op":3,"d":{"eventSubscriptions":' subs '}}')
 }
 
-ParseObsInputVolumeMeterPeak(rawJson, targetMicName) {
+; #12 Dual-metric OBS InputVolumeMeters parser:
+; OBS tuple per channel is [magnitude, postFaderPeak, inputPeak] -> 1-based AHK [1]=mag, [2]=postFaderPeak, [3]=inputPeak (pre-fader/pre-mute!)
+; Supports exact-first + case-insensitive fallback matching on inputName.
+ParseObsInputVolumeMeterLevels(rawJson, targetMicName) {
     mic := Trim(String(targetMicName))
     if (mic = "" || !InStr(rawJson, '"InputVolumeMeters"'))
-        return -1.0
+        return { ok: false, postFader: -1.0, inputPeak: -1.0 }
     needle := '"' EscapeJsonStr(mic) '"'
-    if (!InStr(rawJson, needle))
-        return -1.0
-    safeNeedle := StrReplace(needle, "\E", "\E\\E\Q")
-    namePos := RegExMatch(rawJson, '"inputName"\s*:\s*\Q' safeNeedle '\E')
+    namePos := 0
+    if (InStr(rawJson, needle, true)) {
+        safeNeedle := StrReplace(needle, "\E", "\E\\E\Q")
+        namePos := RegExMatch(rawJson, '"inputName"\s*:\s*\Q' safeNeedle '\E')
+    }
+    if (!namePos && InStr(rawJson, needle, false)) {
+        safeNeedle := StrReplace(needle, "\E", "\E\\E\Q")
+        namePos := RegExMatch(rawJson, 'i)"inputName"\s*:\s*\Q' safeNeedle '\E')
+    }
     if (!namePos)
-        return -1.0
+        return { ok: false, postFader: -1.0, inputPeak: -1.0 }
 
     ; Locate enclosing {...} object around this input ignoring braces inside JSON strings
     rawLen := StrLen(rawJson)
@@ -3038,7 +3047,6 @@ ParseObsInputVolumeMeterPeak(rawJson, targetMicName) {
     while (i >= 1) {
         ch := SubStr(rawJson, i, 1)
         if (ch = '"') {
-            ; Count preceding backslashes to distinguish escaped quotes
             bs := 0
             k := i - 1
             while (k >= 1 && SubStr(rawJson, k, 1) = "\") {
@@ -3061,7 +3069,7 @@ ParseObsInputVolumeMeterPeak(rawJson, targetMicName) {
         i -= 1
     }
     if (!objStart)
-        return -1.0
+        return { ok: false, postFader: -1.0, inputPeak: -1.0 }
     objEnd := 0
     depth := 0
     inQuotes := false
@@ -3091,11 +3099,11 @@ ParseObsInputVolumeMeterPeak(rawJson, targetMicName) {
         i += 1
     }
     if (!objEnd || objEnd <= objStart)
-        return -1.0
+        return { ok: false, postFader: -1.0, inputPeak: -1.0 }
 
     objSlice := SubStr(rawJson, objStart, objEnd - objStart + 1)
     if (!RegExMatch(objSlice, '"inputLevelsMul"\s*:\s*\[', &mHdr))
-        return -1.0
+        return { ok: false, postFader: -1.0, inputPeak: -1.0 }
     startIdx := mHdr.Pos + mHdr.Len
     depth := 1
     pos := startIdx
@@ -3109,27 +3117,38 @@ ParseObsInputVolumeMeterPeak(rawJson, targetMicName) {
         pos += 1
     }
     if (depth != 0)
-        return -1.0
+        return { ok: false, postFader: -1.0, inputPeak: -1.0 }
     inner := Trim(SubStr(objSlice, startIdx, Max(0, (pos - 1) - startIdx)))
     if (inner = "")
-        return 0.0
+        return { ok: true, postFader: 0.0, inputPeak: 0.0 }
 
-    maxPeak := 0.0
+    maxPost := 0.0
+    maxInput := 0.0
     foundChannel := false
     chPos := 1
     while (RegExMatch(inner, "\[(.*?)\]", &mCh, chPos)) {
         chPos := mCh.Pos + mCh.Len
         foundChannel := true
         vals := StrSplit(mCh[1], ",")
-        ; OBS InputVolumeMeters channel tuple is [magnitude, postFaderPeak, inputPeak] -> index 2 in 1-based AHK (inputLevelsMul[ch][1])
-        rawVal := (vals.Length >= 2) ? Trim(vals[2]) : (vals.Length >= 1 ? Trim(vals[1]) : "")
-        if (rawVal != "" && IsNumber(rawVal)) {
-            pk := Float(rawVal)
-            if (pk > maxPeak)
-                maxPeak := pk
+        rawPost := (vals.Length >= 2) ? Trim(vals[2]) : (vals.Length >= 1 ? Trim(vals[1]) : "")
+        if (rawPost != "" && IsNumber(rawPost)) {
+            pk := Float(rawPost)
+            if (pk > maxPost)
+                maxPost := pk
+        }
+        rawIn := (vals.Length >= 3) ? Trim(vals[3]) : rawPost
+        if (rawIn != "" && IsNumber(rawIn)) {
+            ipk := Float(rawIn)
+            if (ipk > maxInput)
+                maxInput := ipk
         }
     }
-    return foundChannel ? maxPeak : 0.0
+    return { ok: true, postFader: foundChannel ? maxPost : 0.0, inputPeak: foundChannel ? maxInput : 0.0 }
+}
+
+ParseObsInputVolumeMeterPeak(rawJson, targetMicName) {
+    res := ParseObsInputVolumeMeterLevels(rawJson, targetMicName)
+    return res.ok ? res.postFader : -1.0
 }
 
 HandleObsMessage(cfg, state, ws, rawMsg) {
@@ -3139,17 +3158,24 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
 
     ; High-frequency (20Hz) OBS InputVolumeMeters fast-path: short-circuit BEFORE any logging or generic parsing
     if (InStr(msg, '"InputVolumeMeters"')) {
-        if (IsObject(cfg) && (!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog) && IsObject(state)) {
+        wantMeters := IsObject(cfg) && ((!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
+            || (cfg.HasOwnProp("EnableVoiceWhileMutedAlert") && cfg.EnableVoiceWhileMutedAlert))
+        if (wantMeters && IsObject(state)) {
             nowMs := A_TickCount
             if (!state.HasOwnProp("_lastObsMeterParseTick") || (nowMs - state._lastObsMeterParseTick) >= 250) {
                 state._lastObsMeterParseTick := nowMs
-                pk := ParseObsInputVolumeMeterPeak(msg, cfg.targetMicName)
-                if (pk >= 0.0) {
+                lv := ParseObsInputVolumeMeterLevels(msg, cfg.targetMicName)
+                if (lv.ok) {
                     consumed := !state.HasOwnProp("_obsMicPeakConsumed") || state._obsMicPeakConsumed
                     curPk := state.HasOwnProp("obsMicPeak") ? Float(state.obsMicPeak) : -1.0
-                    if (consumed || pk > curPk)
-                        state.obsMicPeak := pk
+                    if (consumed || lv.postFader > curPk)
+                        state.obsMicPeak := lv.postFader
+                    consumedIn := !state.HasOwnProp("_obsMicInputPeakConsumed") || state._obsMicInputPeakConsumed
+                    curIn := state.HasOwnProp("obsMicInputPeak") ? Float(state.obsMicInputPeak) : -1.0
+                    if (consumedIn || lv.inputPeak > curIn)
+                        state.obsMicInputPeak := lv.inputPeak
                     state._obsMicPeakConsumed := false
+                    state._obsMicInputPeakConsumed := false
                     state.obsMicPeakTick := nowMs
                 }
             }

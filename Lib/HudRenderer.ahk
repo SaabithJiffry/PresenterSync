@@ -1745,9 +1745,12 @@ EvaluateMutedVoiceAlert(cfg, state, rawPeak, nowTick := "") {
         state.mutedVoiceAboveSince := 0
     if (!state.HasOwnProp("mutedVoiceQuietSince"))
         state.mutedVoiceQuietSince := 0
+    if (!state.HasOwnProp("mutedVoiceLastLoudTick"))
+        state.mutedVoiceLastLoudTick := 0
 
     if (rawPeak >= UIConstants.MUTED_VOICE_THRESHOLD) {
         state.mutedVoiceQuietSince := 0
+        state.mutedVoiceLastLoudTick := nowTick
         if (state.mutedVoiceAboveSince = 0)
             state.mutedVoiceAboveSince := nowTick
         if (!state.voiceWhileMuted && (nowTick - state.mutedVoiceAboveSince) >= UIConstants.MUTED_VOICE_TRIGGER_MS) {
@@ -1757,13 +1760,18 @@ EvaluateMutedVoiceAlert(cfg, state, rawPeak, nowTick := "") {
             return true
         }
     } else {
-        state.mutedVoiceAboveSince := 0
+        ; #12: Preserve accumulated speech window across brief inter-word pauses (<= 600ms) so natural speech triggers reliably
+        gapTol := UIConstants.HasOwnProp("MUTED_VOICE_GAP_TOLERANCE_MS") ? UIConstants.MUTED_VOICE_GAP_TOLERANCE_MS : 600
+        if (!state.mutedVoiceLastLoudTick || (nowTick - state.mutedVoiceLastLoudTick) > gapTol)
+            state.mutedVoiceAboveSince := 0
         if (state.voiceWhileMuted) {
             if (state.mutedVoiceQuietSince = 0)
                 state.mutedVoiceQuietSince := nowTick
             if ((nowTick - state.mutedVoiceQuietSince) >= UIConstants.MUTED_VOICE_CLEAR_MS) {
                 state.voiceWhileMuted := false
                 state.mutedVoiceQuietSince := 0
+                state.mutedVoiceAboveSince := 0
+                state.mutedVoiceLastLoudTick := 0
                 return true
             }
         }
@@ -1803,7 +1811,20 @@ MutedVoiceMonitorTick(cfg, state, readerFn := "") {
         return
     }
     wasWarn := state.HasOwnProp("voiceWhileMuted") ? !!state.voiceWhileMuted : false
-    newPeak := IsObject(readerFn) ? Float(readerFn.Call()) : AudioMeter.GetPeak()
+    if (IsObject(readerFn)) {
+        newPeak := Float(readerFn.Call())
+    } else {
+        wasapiPk := IsSet(AudioMeter) ? Float(AudioMeter.GetPeak()) : 0.0
+        obsInPk := 0.0
+        if (state.HasOwnProp("obsConnected") && state.obsConnected
+            && state.HasOwnProp("obsMicPeakTick") && state.obsMicPeakTick > 0
+            && (A_TickCount - state.obsMicPeakTick) <= 2000
+            && state.HasOwnProp("obsMicInputPeak") && IsNumber(state.obsMicInputPeak) && Float(state.obsMicInputPeak) >= 0.0) {
+            obsInPk := Float(state.obsMicInputPeak)
+            state._obsMicInputPeakConsumed := true
+        }
+        newPeak := Max(obsInPk, wasapiPk)
+    }
     newPeak := Min(1.0, Max(0.0, newPeak))
     if (EvaluateMutedVoiceAlert(cfg, state, newPeak)) {
         _NotifyHostTelemetryChanged(cfg, state, true)

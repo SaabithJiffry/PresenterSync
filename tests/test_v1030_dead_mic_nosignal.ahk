@@ -140,5 +140,31 @@ AssertTrue(Abs(stHold.obsMicPeak - 0.44) < 0.001 && !stHold._obsMicPeakConsumed,
 hudSrc := FileRead(A_ScriptDir "\..\Lib\HudRenderer.ahk", "UTF-8")
 AssertTrue(InStr(hudSrc, 'state.HasOwnProp("MicGui")') > 0 && !InStr(hudSrc, 'state.HasOwnProp("MainGui")'), "P2-1: GetActiveMonitorWorkArea checks state.MicGui (never MainGui)")
 
+; ---- #12 (M2.6) Pre-Fader Voice-While-Muted, Natural Speech Gap Tolerance & Case-Insensitive Matching ----
+cfgVoiceOnly := { EnableDeadMicWatchdog: false, EnableVoiceWhileMutedAlert: true, targetMicName: "Shure USB Mic" }
+AssertTrue(GetObsEventSubscriptions(cfgVoiceOnly) == (2047 | 65536), "#12: GetObsEventSubscriptions enables InputVolumeMeters when EnableVoiceWhileMutedAlert is on")
+
+; Muted in OBS: post-fader peak is 0.0, while pre-fader inputPeak (index 3) is 0.24
+jsonMutedVoice := '{"op":5,"d":{"eventType":"InputVolumeMeters","eventData":{"inputs":[{"inputName":"shure usb mic","inputLevelsMul":[[0.0,0.0,0.24],[0.0,0.0,0.19]]}]}}}'
+lvMuted := ParseObsInputVolumeMeterLevels(jsonMutedVoice, "Shure USB Mic")
+AssertTrue(lvMuted.ok && Abs(lvMuted.postFader - 0.0) < 0.001 && Abs(lvMuted.inputPeak - 0.24) < 0.001, "#12: ParseObsInputVolumeMeterLevels parses pre-fader inputPeak (0.24) while postFader is 0.0 and matches case-insensitively")
+
+stPre := { obsWs: mockWs, obsMicPeak: -1.0, obsMicInputPeak: -1.0, obsMicPeakTick: 0, _lastObsMeterParseTick: 0 }
+HandleObsMessage(cfgVoiceOnly, stPre, mockWs, jsonMutedVoice)
+AssertTrue(Abs(stPre.obsMicInputPeak - 0.24) < 0.001 && Abs(stPre.obsMicPeak - 0.0) < 0.001, "#12: HandleObsMessage stores both obsMicInputPeak (pre-fader) and obsMicPeak (post-fader)")
+
+; Natural conversational speech (peak 0.08 with 400ms inter-word pauses) triggers Voice-While-Muted cleanly
+stSpeech := { isMuted: true, voiceWhileMuted: false, mutedVoiceAboveSince: 0, mutedVoiceQuietSince: 0, mutedVoiceLastLoudTick: 0 }
+AssertTrue(!EvaluateMutedVoiceAlert(cfgVoiceOnly, stSpeech, 0.08, 1000), "#12: Speech starts at 1000ms")
+AssertTrue(!EvaluateMutedVoiceAlert(cfgVoiceOnly, stSpeech, 0.01, 1400), "#12: Brief 400ms inter-word pause preserves accumulated speech window")
+AssertTrue(!EvaluateMutedVoiceAlert(cfgVoiceOnly, stSpeech, 0.09, 1750), "#12: Speech resumes after brief pause")
+AssertTrue(EvaluateMutedVoiceAlert(cfgVoiceOnly, stSpeech, 0.09, 2300) && stSpeech.voiceWhileMuted, "#12: Natural speech with brief inter-word gaps triggers voiceWhileMuted at >= 1200ms")
+; Auto-clear after 1500ms quiet
+AssertTrue(!EvaluateMutedVoiceAlert(cfgVoiceOnly, stSpeech, 0.005, 2500), "#12: Quiet period starts")
+AssertTrue(EvaluateMutedVoiceAlert(cfgVoiceOnly, stSpeech, 0.005, 4100) && !stSpeech.voiceWhileMuted, "#12: Auto-clears after 1500ms quiet and re-arms cleanly")
+; Single brief cough followed by > 600ms quiet resets cleanly (zero false alarm)
+AssertTrue(!EvaluateMutedVoiceAlert(cfgVoiceOnly, stSpeech, 0.25, 5000), "#12: Single cough starts window")
+AssertTrue(!EvaluateMutedVoiceAlert(cfgVoiceOnly, stSpeech, 0.005, 5800) && stSpeech.mutedVoiceAboveSince == 0, "#12: Gap > 600ms resets window so single cough never misfires")
+
 FileAppend("SUMMARY: PASS=" pass " FAIL=" fail "`n", "*")
 ExitApp(fail > 0 ? 1 : 0)
