@@ -2248,18 +2248,24 @@ SyncRemoteBridgeTelemetry(cfg, state, ev) {
     prevOsDrift := state.HasOwnProp("osMicMutedDrift") ? !!state.osMicMutedDrift : false
     prevDiskLvl := state.lowDiskWarnLevel
     prevDeadMic := state.deadMicWarn
+    prevFreezeState := state.HasOwnProp("sceneFreezeState") ? String(state.sceneFreezeState) : "ok"
     state.lowDiskWarnLevel := (ev.HasOwnProp("lowDiskWarnLevel") && IsNumber(ev.lowDiskWarnLevel)) ? Integer(ev.lowDiskWarnLevel) : 0
     state.lowDiskMb := (ev.HasOwnProp("lowDiskMb") && IsNumber(ev.lowDiskMb)) ? Integer(ev.lowDiskMb) : -1
     state.deadMicWarn := ev.HasOwnProp("deadMicWarn") ? !!ev.deadMicWarn : false
     if (state.lowDiskWarnLevel > prevDiskLvl && state.lowDiskWarnLevel > 0) {
-        try TrayTip("Low disk space on Host recording drive: " state.lowDiskMb " MB free", "PresenterSync Remote", state.lowDiskWarnLevel >= 2 ? 0x3 : 0x2)
+        if (IsRemoteAlertCategoryAllowed(cfg, "feed_health"))
+            ShowStageNudgeBanner("Low disk space on Host recording drive: " state.lowDiskMb " MB free", state.lowDiskWarnLevel >= 2 ? "EF4444" : "F59E0B", 5000, "Disk Guard")
     }
-    if (state.deadMicWarn && !prevDeadMic) {
-        try TrayTip("Host mic is LIVE but no audio detected - check hardware switch or input", "PresenterSync Remote", 0x2)
+    if (state.deadMicWarn) {
+        if (!prevDeadMic || (state.HasOwnProp("_remoteDeadMicBannerGui") && IsObject(state._remoteDeadMicBannerGui)))
+            ShowRemoteDeadMicBanner(cfg, state)
+    } else if (prevDeadMic) {
+        HideRemoteDeadMicBanner(state)
     }
     state.osMicMutedDrift := ev.HasOwnProp("osMicMutedDrift") ? !!ev.osMicMutedDrift : false
     if (state.osMicMutedDrift && !prevOsDrift) {
-        try TrayTip("OS Mic Muted - Windows hardware/privacy switch is muting the host mic while LIVE", "PresenterSync Remote", 0x2)
+        if (IsRemoteAlertCategoryAllowed(cfg, "dead_air_mic"))
+            ShowStageNudgeBanner("OS Mic Muted — Windows hardware/privacy switch is muting host mic while LIVE", "F59E0B", 5500, "Mic Guard")
     }
     prevStandby := state.HasOwnProp("isStandby") ? !!state.isStandby : false
     prevTimerSt := state.HasOwnProp("timerState") ? state.timerState : "stopped"
@@ -2317,6 +2323,12 @@ SyncRemoteBridgeTelemetry(cfg, state, ev) {
         state.sceneFreezeReason := String(ev.sceneFreezeReason)
     if (ev.HasOwnProp("sceneFreezeSinceMs") && IsNumber(ev.sceneFreezeSinceMs))
         state.sceneFreezeSinceMs := Max(0, Integer(ev.sceneFreezeSinceMs))
+
+    if (state.sceneFreezeState != "ok") {
+        ShowRemoteFreezeBanner(cfg, state, state.sceneFreezeState, state.sceneFreezeSource, state.sceneFreezeReason)
+    } else if (prevFreezeState != "ok") {
+        HideRemoteFreezeBanner(state)
+    }
 
     if (state.HasOwnProp("presenterTickFn") && IsObject(state.presenterTickFn)) {
         if (state.timerState = "running" || state.timerState = "overtime")
@@ -2783,8 +2795,11 @@ EvaluateRemoteVersionMismatchPrompt(cfg, state, hostVer) {
     if (IsSet(g_IsTestMode) && g_IsTestMode)
         return true
     if (state.HasOwnProp("_shownVersionMismatchKey") && state._shownVersionMismatchKey = pairKey
-        && state.HasOwnProp("_remoteVersionBannerGui") && IsObject(state._remoteVersionBannerGui))
+        && state.HasOwnProp("_remoteVersionBannerGui") && IsObject(state._remoteVersionBannerGui)) {
+        if (IsSet(VirtualDesktopHelper))
+            try VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(state._remoteVersionBannerGui.Hwnd)
         return true
+    }
     HideRemoteVersionMismatchBanner(state)
     state._shownVersionMismatchKey := pairKey
     msgTxt := "Primary v" nHost " <-> Remote v" nLocal " — Update recommended for full compatibility."
@@ -2822,6 +2837,171 @@ EvaluateRemoteVersionMismatchPrompt(cfg, state, hostVer) {
             try vGui.Destroy()
         return false
     }
+}
+
+IsRemoteAlertCategoryAllowed(cfg, category) {
+    if (!IsObject(cfg))
+        return true
+    if (cfg.HasOwnProp("EnableAlertNotifications") && !cfg.EnableAlertNotifications)
+        return false
+    cat := StrLower(Trim(String(category)))
+    switch cat {
+        case "mic_muted_voice":
+            return (!cfg.HasOwnProp("AlertMicMutedVoice") || cfg.AlertMicMutedVoice) && (!cfg.HasOwnProp("EnableVoiceWhileMutedAlert") || cfg.EnableVoiceWhileMutedAlert)
+        case "dead_air_mic":
+            return !cfg.HasOwnProp("AlertDeadAirMic") || cfg.AlertDeadAirMic
+        case "feed_health":
+            return !cfg.HasOwnProp("AlertFeedHealth") || cfg.AlertFeedHealth
+        case "version_mismatch":
+            return !cfg.HasOwnProp("AlertVersionMismatch") || cfg.AlertVersionMismatch
+        case "stage_nudges":
+            return !cfg.HasOwnProp("AlertStageNudges") || cfg.AlertStageNudges
+        default:
+            return true
+    }
+}
+
+HideRemoteFreezeBanner(state := "", *) {
+    if (!IsObject(state))
+        return
+    if (state.HasOwnProp("_remoteFreezeBannerGui") && IsObject(state._remoteFreezeBannerGui)) {
+        try state._remoteFreezeBannerGui.Destroy()
+        state._remoteFreezeBannerGui := ""
+    }
+}
+
+ShowRemoteFreezeBanner(cfg, state, alertState, sourceName := "", reason := "") {
+    if (!IsObject(state) || !IsRemoteAlertCategoryAllowed(cfg, "feed_health")) {
+        HideRemoteFreezeBanner(state)
+        return false
+    }
+    if (IsSet(g_IsTestMode) && g_IsTestMode)
+        return true
+    fKey := alertState "|" sourceName "|" reason
+    if (state.HasOwnProp("_dismissedRemoteFreezeKey") && state._dismissedRemoteFreezeKey = fKey)
+        return false
+    if (state.HasOwnProp("_remoteFreezeBannerGui") && IsObject(state._remoteFreezeBannerGui)) {
+        if (WinExist("ahk_id " state._remoteFreezeBannerGui.Hwnd) && state._remoteFreezeBannerGui.HasOwnProp("_freezeKey") && state._remoteFreezeBannerGui._freezeKey = fKey) {
+            if (IsSet(VirtualDesktopHelper))
+                try VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(state._remoteFreezeBannerGui.Hwnd)
+            try DllCall("user32\SetWindowPos", "Ptr", state._remoteFreezeBannerGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+            return true
+        }
+        HideRemoteFreezeBanner(state)
+    }
+    isLost := (alertState = "disconnected")
+    isCorrupt := (alertState = "corrupted")
+    titleText := isLost ? "SIGNAL LOST" : (isCorrupt ? "FEED CORRUPTED" : "FEED FROZEN")
+    accHex := isLost ? "EF4444" : (isCorrupt ? "E11D48" : "F59E0B")
+    bodyText := (sourceName != "" ? sourceName : "Active Scene") " — " (reason != "" ? StrReplace(reason, "_", " ") : "Source feed interrupted")
+    fGui := ""
+    try {
+        fGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PresenterSyncRemoteFreezeBanner")
+        if (IsSet(ApplyWindowCaptureAffinity))
+            ApplyWindowCaptureAffinity(fGui.Hwnd, true)
+        fGui._freezeKey := fKey
+        isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
+        fGui.BackColor := isDark ? "1E293B" : "FFFFFF"
+        fGui.MarginX := 14, fGui.MarginY := 10
+        fGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
+        fGui.Add("Text", "xm y8 c" accHex, titleText)
+        fGui.SetFont("s10 w600", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
+        fGui.Add("Text", "xm y+2 w420 c" (isDark ? "F8FAFC" : "0F172A"), bodyText)
+        btnDis := fGui.Add("Button", "xm y+8 w96 h26", "Dismiss")
+        btnDis.OnEvent("Click", (*) => (state._dismissedRemoteFreezeKey := fKey, HideRemoteFreezeBanner(state)))
+        fGui.Show("AutoSize NoActivate Hide")
+        if (IsSet(ClampPopupToMonitorWorkArea))
+            ClampPopupToMonitorWorkArea(fGui.Hwnd, state, 84, false)
+        else {
+            fGui.GetPos(, , &gw, &gh)
+            MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
+            fGui.Show("x" (mL + Round(((mR - mL) - gw) / 2)) " y" (mT + 84) " NoActivate")
+        }
+        DllCall("user32\ShowWindow", "Ptr", fGui.Hwnd, "Int", 4)
+        DllCall("user32\SetWindowPos", "Ptr", fGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+        state._remoteFreezeBannerGui := fGui
+        return true
+    } catch {
+        if (IsObject(fGui))
+            try fGui.Destroy()
+        return false
+    }
+}
+
+HideRemoteDeadMicBanner(state := "", *) {
+    if (!IsObject(state))
+        return
+    if (state.HasOwnProp("_remoteDeadMicBannerGui") && IsObject(state._remoteDeadMicBannerGui)) {
+        try state._remoteDeadMicBannerGui.Destroy()
+        state._remoteDeadMicBannerGui := ""
+    }
+}
+
+ShowRemoteDeadMicBanner(cfg, state) {
+    if (!IsObject(state) || !IsRemoteAlertCategoryAllowed(cfg, "dead_air_mic")) {
+        HideRemoteDeadMicBanner(state)
+        return false
+    }
+    if (IsSet(g_IsTestMode) && g_IsTestMode)
+        return true
+    if (state.HasOwnProp("_remoteDeadMicBannerGui") && IsObject(state._remoteDeadMicBannerGui)) {
+        if (WinExist("ahk_id " state._remoteDeadMicBannerGui.Hwnd)) {
+            if (IsSet(VirtualDesktopHelper))
+                try VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(state._remoteDeadMicBannerGui.Hwnd)
+            try DllCall("user32\SetWindowPos", "Ptr", state._remoteDeadMicBannerGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+            return true
+        }
+        HideRemoteDeadMicBanner(state)
+    }
+    bGui := ""
+    try {
+        bGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PresenterSyncRemoteDeadMicBanner")
+        if (IsSet(ApplyWindowCaptureAffinity))
+            ApplyWindowCaptureAffinity(bGui.Hwnd, true)
+        isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
+        bGui.BackColor := isDark ? "1E293B" : "FFFFFF"
+        bGui.MarginX := 14, bGui.MarginY := 10
+        bGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
+        bGui.Add("Text", "xm y8 cEF4444", "NO MIC AUDIO SIGNAL")
+        bGui.SetFont("s10 w600", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
+        bGui.Add("Text", "xm y+2 w420 c" (isDark ? "F8FAFC" : "0F172A"), "Host mic is unmuted but no audio signal detected — check mic or transmitter")
+        btnDis := bGui.Add("Button", "xm y+8 w96 h26", "Dismiss")
+        btnDis.OnEvent("Click", (*) => HideRemoteDeadMicBanner(state))
+        bGui.Show("AutoSize NoActivate Hide")
+        if (IsSet(ClampPopupToMonitorWorkArea))
+            ClampPopupToMonitorWorkArea(bGui.Hwnd, state, 148, false)
+        else {
+            bGui.GetPos(, , &gw, &gh)
+            MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
+            bGui.Show("x" (mL + Round(((mR - mL) - gw) / 2)) " y" (mT + 148) " NoActivate")
+        }
+        DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
+        DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+        state._remoteDeadMicBannerGui := bGui
+        return true
+    } catch {
+        if (IsObject(bGui))
+            try bGui.Destroy()
+        return false
+    }
+}
+
+EnsureRemoteOverlaysOnCurrentDesktop(cfg, state) {
+    if (!IsObject(state) || !IsSet(VirtualDesktopHelper))
+        return 0
+    migrated := 0
+    for _, prop in ["MicGui", "SceneGui", "_remoteFreezeBannerGui", "_remoteDeadMicBannerGui", "_remoteVersionBannerGui"] {
+        if (state.HasOwnProp(prop) && IsObject(state.%prop%) && WinExist("ahk_id " state.%prop%.Hwnd)) {
+            if (VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(state.%prop%.Hwnd))
+                migrated += 1
+        }
+    }
+    global g_StageNudgeGui
+    if (IsSet(g_StageNudgeGui) && IsObject(g_StageNudgeGui) && WinExist("ahk_id " g_StageNudgeGui.Hwnd)) {
+        if (VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(g_StageNudgeGui.Hwnd))
+            migrated += 1
+    }
+    return migrated
 }
 
 SendRemoteTimerCommand(cfg, state, action, durationSec := 0) {

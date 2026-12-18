@@ -2037,8 +2037,12 @@ ShowMicNoSignalBanner(cfg, state) {
         return false
     if (state.HasOwnProp("_deadMicBannerGui") && IsObject(state._deadMicBannerGui)) {
         try {
-            if (WinExist("ahk_id " state._deadMicBannerGui.Hwnd))
+            if (WinExist("ahk_id " state._deadMicBannerGui.Hwnd)) {
+                if (IsSet(VirtualDesktopHelper))
+                    try VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(state._deadMicBannerGui.Hwnd)
+                try DllCall("user32\SetWindowPos", "Ptr", state._deadMicBannerGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
                 return true
+            }
         }
         DismissMicNoSignalBanner(state)
     }
@@ -3434,6 +3438,38 @@ ShowPrimaryVersionMismatchBanner(cfg, state, peerId, peerName, peerVer) {
             try vGui.Destroy()
         return false
     }
+}
+
+EnsurePrimaryOverlaysOnCurrentDesktop(cfg, state) {
+    if (!IsObject(state) || !IsSet(VirtualDesktopHelper))
+        return 0
+    migrated := 0
+    for _, g in GetHudGuiList(state, true) {
+        if (IsGuiValid(g) && VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(g.Hwnd))
+            migrated += 1
+    }
+    if (state.HasOwnProp("_freezeState") && IsObject(state._freezeState) && state._freezeState.HasOwnProp("activeGui") && IsGuiValid(state._freezeState.activeGui)) {
+        if (VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(state._freezeState.activeGui.Hwnd))
+            migrated += 1
+    }
+    if (state.HasOwnProp("_deadMicBannerGui") && IsGuiValid(state._deadMicBannerGui)) {
+        if (VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(state._deadMicBannerGui.Hwnd))
+            migrated += 1
+    }
+    if (state.HasOwnProp("_activeVersionMismatchGui") && IsGuiValid(state._activeVersionMismatchGui)) {
+        if (VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(state._activeVersionMismatchGui.Hwnd))
+            migrated += 1
+    }
+    global g_StageNudgeGui
+    if (IsSet(g_StageNudgeGui) && IsGuiValid(g_StageNudgeGui)) {
+        if (VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(g_StageNudgeGui.Hwnd))
+            migrated += 1
+    }
+    if (IsSet(CaptureSafety) && IsObject(CaptureSafety._MicroToastGui) && IsGuiValid(CaptureSafety._MicroToastGui)) {
+        if (VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(CaptureSafety._MicroToastGui.Hwnd))
+            migrated += 1
+    }
+    return migrated
 }
 
 TryConfirmStopRecording(cfg, state, nowTick := "") {

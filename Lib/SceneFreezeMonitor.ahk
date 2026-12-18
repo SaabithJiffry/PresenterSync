@@ -869,8 +869,12 @@ ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
     if (IsObject(fst.activeGui)) {
         hwndOk := false
         try hwndOk := !!WinExist("ahk_id " fst.activeGui.Hwnd)
-        if (hwndOk && fst.activeGui.HasOwnProp("_freezeKey") && fst.activeGui._freezeKey = (alertState "|" sourceName "|" reason))
+        if (hwndOk && fst.activeGui.HasOwnProp("_freezeKey") && fst.activeGui._freezeKey = (alertState "|" sourceName "|" reason)) {
+            if (IsSet(VirtualDesktopHelper))
+                try VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(fst.activeGui.Hwnd)
+            try DllCall("user32\SetWindowPos", "Ptr", fst.activeGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
             return true
+        }
         HideSceneFreezeBanner(state)
     }
 

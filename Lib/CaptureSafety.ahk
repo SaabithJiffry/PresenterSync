@@ -234,11 +234,16 @@ class CaptureSafety {
             clamped := this.ClampRectToMonitors(mx, my, w, h)
             x := clamped.x, y := clamped.y
 
+            if (IsObject(this._MicroToastGui)) {
+                if (IsSet(VirtualDesktopHelper))
+                    try VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(this._MicroToastGui.Hwnd)
+            }
             if (IsSet(Gdip)) {
                 labelCfg := { text: txt, size: 9.5, bold: true, align: 1, color: 0xFFF8FAFC, x: 10, y: 0, w: w - 20, h: h }
                 Gdip.RenderPill(this._MicroToastGui.Hwnd, x, y, w, h, 0xEE1E293B, 0xFF64748B, 240, 10, "", labelCfg)
             }
             this._MicroToastGui.Show(Format("NoActivate x{} y{} w{} h{}", x, y, w, h))
+            try DllCall("user32\SetWindowPos", "Ptr", this._MicroToastGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
 
             if (!IsObject(this._MicroToastTimerFn))
                 this._MicroToastTimerFn := ObjBindMethod(CaptureSafety, "HideMicroToast")
@@ -255,3 +260,97 @@ class CaptureSafety {
 ProtectWindowFromCapture(hwnd, exclude := true, osBuildOverride := "") => CaptureSafety.ProtectWindow(hwnd, exclude, osBuildOverride)
 ShowCaptureSafeMicroToast(text, durationMs := 1800, anchorHwnd := 0, exclude := true) => CaptureSafety.ShowMicroToast(text, durationMs, anchorHwnd, exclude)
 HideCaptureSafeMicroToast(*) => CaptureSafety.HideMicroToast()
+
+; ==============================================================================
+; VirtualDesktopHelper - Official IVirtualDesktopManager COM wrapper (#3)
+; - STRICT FAIL-OPEN: returns true on ANY non-S_OK HRESULT (e.g.
+;   TYPE_E_ELEMENTNOTFOUND 0x8002802B for +ToolWindow layered HUD pills on Win11)
+;   so the periodic watchdog NEVER triggers a SW_HIDE/SW_SHOWNOACTIVATE blink loop.
+; - Debounces per-HWND migrations (>= 1500ms) for zero flicker.
+; ==============================================================================
+class VirtualDesktopHelper {
+    static CLSID_VDM := "{aa509086-5ca9-4c25-8f95-589d3c07b48a}"
+    static IID_IVDM := "{a5cd92ff-29be-454c-8d04-d82879fb3f1b}"
+    static _vdm := ""
+    static _initAttempted := false
+    static _lastMigrateTicks := Map()
+    static DEFAULT_DEBOUNCE_MS := 1500
+
+    static _EnsureVdm() {
+        if (this._initAttempted)
+            return IsObject(this._vdm)
+        this._initAttempted := true
+        try this._vdm := ComObject(this.CLSID_VDM, this.IID_IVDM)
+        catch
+            this._vdm := ""
+        return IsObject(this._vdm)
+    }
+
+    static Shutdown() {
+        this._vdm := ""
+        this._initAttempted := false
+        this._lastMigrateTicks.Clear()
+    }
+
+    ; Pure/testable verdict helper: ONLY returns false when hr == 0 (S_OK) AND onCurrent == 0.
+    static EvaluateDesktopQueryResult(hr, onCurrent) {
+        if (hr != 0)
+            return true ; Fail-open on TYPE_E_ELEMENTNOTFOUND or any non-S_OK HRESULT
+        return (onCurrent != 0)
+    }
+
+    static IsOnCurrentDesktop(hwnd) {
+        if (!hwnd)
+            return true
+        if (!this._EnsureVdm())
+            return true
+        onCurrent := 1
+        hr := 0
+        try {
+            hr := ComCall(3, this._vdm, "Ptr", hwnd, "Int*", &onCurrent, "Int")
+        } catch as err {
+            ; Non-S_OK COM exceptions (e.g. TYPE_E_ELEMENTNOTFOUND) MUST fail-open
+            return true
+        }
+        return this.EvaluateDesktopQueryResult(hr, onCurrent)
+    }
+
+    static _PruneDeadEntries() {
+        if (this._lastMigrateTicks.Count <= 32)
+            return
+        dead := []
+        for h, _ in this._lastMigrateTicks {
+            if (!WinExist("ahk_id " h))
+                dead.Push(h)
+        }
+        for h in dead
+            try this._lastMigrateTicks.Delete(h)
+    }
+
+    static EnsureWindowOnCurrentDesktop(hwnd, nowTick := "", debounceMs := 1500, forceMigrate := false) {
+        if (!hwnd || !WinExist("ahk_id " hwnd))
+            return false
+        if (!DllCall("user32\IsWindowVisible", "Ptr", hwnd, "Int") && !forceMigrate)
+            return false
+        if (!forceMigrate && this.IsOnCurrentDesktop(hwnd))
+            return false
+
+        t := (nowTick != "") ? Integer(nowTick) : A_TickCount
+        deb := Max(0, Integer(debounceMs))
+        lastT := this._lastMigrateTicks.Has(hwnd) ? this._lastMigrateTicks[hwnd] : 0
+        if (!forceMigrate && lastT > 0 && (t - lastT) < deb)
+            return false
+
+        this._lastMigrateTicks[hwnd] := t
+        this._PruneDeadEntries()
+        ; Hide -> ShowNoActivate places an unowned +ToolWindow natively on the active Virtual Desktop without stealing focus
+        try {
+            DllCall("user32\ShowWindow", "Ptr", hwnd, "Int", 0) ; SW_HIDE
+            DllCall("user32\ShowWindow", "Ptr", hwnd, "Int", 4) ; SW_SHOWNOACTIVATE
+            DllCall("user32\SetWindowPos", "Ptr", hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213) ; HWND_TOPMOST | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER
+            if (CaptureSafety.ProtectedWindows.Has(hwnd))
+                CaptureSafety.ProtectWindow(hwnd, true)
+        }
+        return true
+    }
+}
