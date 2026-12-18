@@ -2714,6 +2714,10 @@ class HostCompanionBridge {
                 stShowOt := JsonCodec.HasKey(msgObj, "showOvertime") ? JsonCodec.GetBool(msgObj, "showOvertime", true) : ""
                 ok := IsSet(ExecuteHostStageTimerControl) ? ExecuteHostStageTimerControl(this.cfg, this.state, stAct, stDur, stDelta, stLbl, stShowOt) : false
                 this._QueueCmdResult(c, "stage_timer_control", ok, cmdId)
+            case "mark_edit_point":
+                mLbl := JsonCodec.GetStr(msgObj, "label")
+                ok := IsSet(ExecuteHostMarkEditPoint) ? ExecuteHostMarkEditPoint(this.cfg, this.state, mLbl, actorName, false).ok : false
+                this._QueueCmdResult(c, "mark_edit_point", ok, cmdId)
             case "stage_nudge":
                 nMsg := JsonCodec.GetStr(msgObj, "message")
                 nSnd := JsonCodec.GetStr(msgObj, "sender")

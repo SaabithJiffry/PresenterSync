@@ -1952,6 +1952,8 @@ class Config {
     RemoteInfoHotkey := "None"
     ResetSceneHotkey := ""
     FreezeFilterHotkey := ""
+    MarkChapterHotkey := ""
+    AutoMarkFaultChapters := true
     ChatSingleTapAction := "FocusConfApp"
     ChatDoubleTapAction := "Off"
     ChatLongPressAction := "Off"
@@ -2301,6 +2303,10 @@ class Config {
         this.FreezeFilterHotkey := Trim(this.Read("Settings", "FreezeFilterHotkey", ""))
         if (StrLower(this.FreezeFilterHotkey) = "none")
             this.FreezeFilterHotkey := ""
+        this.MarkChapterHotkey := Trim(this.Read("Settings", "MarkChapterHotkey", ""))
+        if (StrLower(this.MarkChapterHotkey) = "none")
+            this.MarkChapterHotkey := ""
+        this.AutoMarkFaultChapters := this.ReadBool("Settings", "AutoMarkFaultChapters", true)
         this.EnableRemoteConnections := this.ReadBool("Settings", "EnableRemoteConnections", true)
         this.IncludeVirtualAdapters := this.ReadBool("Settings", "IncludeVirtualAdapters", false)
         this.SuspendHotkey := this.Read("Settings", "SuspendHotkey", "^!+F12")
@@ -2581,6 +2587,8 @@ class Config {
             { sec: "Settings", key: "RemoteInfoHotkey", prop: "RemoteInfoHotkey", kind: "str" },
             { sec: "Settings", key: "ResetSceneHotkey", prop: "ResetSceneHotkey", kind: "str" },
             { sec: "Settings", key: "FreezeFilterHotkey", prop: "FreezeFilterHotkey", kind: "str" },
+            { sec: "Settings", key: "MarkChapterHotkey", prop: "MarkChapterHotkey", kind: "str" },
+            { sec: "Settings", key: "AutoMarkFaultChapters", prop: "AutoMarkFaultChapters", kind: "bool" },
             { sec: "Settings", key: "SceneResetDelayMs", prop: "SceneResetDelayMs", kind: "int" },
             { sec: "Settings", key: "FreezeMonitorEnabled", prop: "FreezeMonitorEnabled", kind: "bool" },
             { sec: "Settings", key: "FreezeMonitorMode", prop: "FreezeMonitorMode", kind: "str" },
@@ -3696,7 +3704,7 @@ GetAllowedPillGestureActions(pillKind) {
     if (pk = "zoomrec")
         return ["Off", "FocusConfApp", "ToggleConfRec", "PauseConfRec", "OpenQuickMenu"]
     if (pk = "rec")
-        return ["Off", "StartRec", "PauseResumeRec", "StopRec", "ToggleRec"]
+        return ["Off", "StartRec", "PauseResumeRec", "StopRec", "ToggleRec", "MarkEditPoint"]
     if (pk = "vcam")
         return ["Off", "ToggleVCam", "StartVCam", "StopVCam"]
     if (pk = "studio")
@@ -3725,6 +3733,7 @@ GetPillGestureDisplayLabel(actionId) {
         "PauseResumeRec", "Pause / Resume Rec (Active Only)",
         "StopRec", "Stop OBS Recording",
         "ToggleRec", "Start / Pause Recording",
+        "MarkEditPoint", "Mark Edit Point / Chapter",
         "ToggleVCam", "Toggle Virtual Camera",
         "StartVCam", "Start Virtual Camera",
         "StopVCam", "Stop Virtual Camera",

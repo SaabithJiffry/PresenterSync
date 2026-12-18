@@ -143,7 +143,7 @@ class OperatorConsole {
         c["btnPreFlight"] := g.AddButton("xm y+14 w104 h28", "Pre-Flight")
         c["btnPreFlight"].OnEvent("Click", (*) => (IsSet(ShowPreFlightReadinessDialog) ? ShowPreFlightReadinessDialog(this._cfg, this._state) : 0))
         c["btnBookmark"] := g.AddButton("x+6 yp w118 h28", "Mark Edit Point")
-        c["btnBookmark"].OnEvent("Click", (*) => (IsSet(SessionTimeline) ? SessionTimeline.AddBookmark("Live Bookmark", this._state, "Operator") : 0, this.Refresh()))
+        c["btnBookmark"].OnEvent("Click", (*) => (IsSet(ExecuteHostMarkEditPoint) ? ExecuteHostMarkEditPoint(this._cfg, this._state, "Edit Point", "Operator", false) : (IsSet(SessionTimeline) ? SessionTimeline.AddBookmark("Live Bookmark", this._state, "Operator") : 0), this.Refresh()))
         c["btnFocusConf"] := g.AddButton("x+6 yp w118 h28", "Focus Meet/Zoom")
         c["btnFocusConf"].OnEvent("Click", (*) => (IsSet(FocusConferencingWindow) ? FocusConferencingWindow(this._cfg) : 0))
         c["btnTurnover"] := g.AddButton("x+6 yp w164 h28", "End Session / Next Class")

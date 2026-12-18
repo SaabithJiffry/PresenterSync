@@ -2636,6 +2636,50 @@ SetHostStageTimerOptions(cfg, state, label := "__KEEP__", showOvertime := "") {
     return true
 }
 
+; #8 1-Click "Mark Edit Point" + Auto-Chapter Markers
+; Logs exact OBS recording timecode (HH:MM:SS) + active scene into SessionTimeline AND
+; invokes OBS WebSocket v5 CreateRecordChapter when actively recording (silent safe fallback).
+ExecuteHostMarkEditPoint(cfg, state, label := "", actor := "Host", isAutoFault := false) {
+    if (!IsObject(state))
+        return { ok: false, obsChapterSent: false, label: "", timecode: "00:00:00" }
+    cleanLbl := Trim(String(label))
+    if (cleanLbl = "")
+        cleanLbl := "Edit Point"
+    cleanLbl := SubStr(cleanLbl, 1, 80)
+    scName := (state.HasOwnProp("currentSceneName") && state.currentSceneName != "") ? String(state.currentSceneName) : "Scene"
+    recSec := (state.HasOwnProp("obsRecElapsedSec") && IsInteger(state.obsRecElapsedSec)) ? Max(0, Integer(state.obsRecElapsedSec)) : ((state.HasOwnProp("recElapsedSec") && IsInteger(state.recElapsedSec)) ? Max(0, Integer(state.recElapsedSec)) : 0)
+    tc := IsSet(SessionTimeline) ? SessionTimeline.FormatHms(recSec) : "00:00:00"
+    fullTitle := cleanLbl " [" scName "]"
+    if (IsSet(SessionTimeline))
+        try SessionTimeline.AddBookmark(fullTitle, state, actor)
+    obsSent := false
+    isObsRec := (state.HasOwnProp("obsRecState") && Integer(state.obsRecState) == 1)
+    if (isObsRec && state.HasOwnProp("obsConnected") && state.obsConnected && state.HasOwnProp("obsWs") && IsObject(state.obsWs)) {
+        try {
+            chapName := SubStr(cleanLbl " (" scName ")", 1, 100)
+            obsSent := !!SendObsRequest(state.obsWs, "CreateRecordChapter", "MarkEditPoint", '{"chapterName":"' EscapeJsonStr(chapName) '"}')
+        } catch {
+            obsSent := false
+        }
+    }
+    if (!isAutoFault && (!IsSet(g_IsTestMode) || !g_IsTestMode) && IsSet(ShowCaptureSafeMicroToast)) {
+        try ShowCaptureSafeMicroToast("Marked Edit Point (" tc "): " cleanLbl, 2400)
+    }
+    return { ok: true, obsChapterSent: obsSent, label: fullTitle, timecode: tc }
+}
+
+; Opt-in Auto-Chapter / Timeline fault bookmark during active recordings (strictly ignores [TEST] sandbox alerts)
+RecordAutoFaultChapterIfEnabled(cfg, state, faultLabel, isTest := false) {
+    if (isTest || !IsObject(cfg) || !IsObject(state))
+        return false
+    if (cfg.HasOwnProp("AutoMarkFaultChapters") && !cfg.AutoMarkFaultChapters)
+        return false
+    if (!state.HasOwnProp("obsRecState") || Integer(state.obsRecState) != 1)
+        return false
+    res := ExecuteHostMarkEditPoint(cfg, state, "[Auto] " Trim(String(faultLabel)), "AutoGuard", true)
+    return res.ok
+}
+
 ExecuteHostStageTimerControl(cfg, state, action, durationSec := 0, deltaSec := 300, label := "__KEEP__", showOvertime := "") {
     if (!IsObject(state))
         return false

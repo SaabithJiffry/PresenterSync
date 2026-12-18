@@ -94,6 +94,49 @@ ExecuteHostStageTimerControl(cfg, st, "reset", 900)
 hbIdle := hb._BuildMuteStateJson()
 AssertTrue(st.timerState = "stopped" && InStr(hbIdle, '"stageTimerState":"idle"'), "#2: Reset maps stopped -> stageTimerState=idle")
 
+; --- #8 1-Click Mark Edit Point + Auto-Chapter Markers ---
+AssertTrue(cfg.MarkChapterHotkey = "" && cfg.AutoMarkFaultChapters == true, "#8: MarkChapterHotkey defaults unassigned ('') and AutoMarkFaultChapters defaults true")
+AssertTrue(HostCompanionBridge.HasPermissionForCmd("Director", "mark_edit_point"), "#8: Director allowed mark_edit_point")
+AssertTrue(HostCompanionBridge.HasPermissionForCmd("Presenter", "mark_edit_point"), "#8: Presenter allowed mark_edit_point")
+AssertTrue(!HostCompanionBridge.HasPermissionForCmd("Tally-Only", "mark_edit_point"), "#8: Tally-Only blocked from mark_edit_point")
+
+recActs := GetAllowedPillGestureActions("rec")
+hasMarkAct := false
+for _, a in recActs {
+    if (a = "MarkEditPoint")
+        hasMarkAct := true
+}
+AssertTrue(hasMarkAct && GetPillGestureDisplayLabel("MarkEditPoint") = "Mark Edit Point / Chapter", "#8: MarkEditPoint registered in REC pill gesture catalog")
+
+; Manual marker logs exact timecode + scene to SessionTimeline & invokes CreateRecordChapter when OBS recording
+SessionTimeline.Clear()
+st.obsConnected := true
+st.obsRecState := 1
+st.obsRecElapsedSec := 3723 ; 01:02:03
+st.currentSceneName := "Main Cam"
+mockSent := []
+mockWs := { sendText: (this, txt) => (mockSent.Push(txt), true) }
+st.obsWs := mockWs
+mkRes := ExecuteHostMarkEditPoint(cfg, st, "Key Quote", "Podium", false)
+AssertTrue(mkRes.ok && mkRes.timecode = "01:02:03" && InStr(mkRes.label, "Main Cam") && SessionTimeline.Entries.Length >= 1,
+    "#8: ExecuteHostMarkEditPoint records timestamped SessionTimeline bookmark with scene")
+AssertTrue(mkRes.obsChapterSent && mockSent.Length >= 1 && InStr(mockSent[1], '"requestType":"CreateRecordChapter"'),
+    "#8: Active OBS recording invokes OBS WS v5 CreateRecordChapter")
+
+; Auto-fault chapters fire during active recording, ignore [TEST] alerts, and respect AutoMarkFaultChapters=false
+tlCount1 := SessionTimeline.Entries.Length
+AssertTrue(RecordAutoFaultChapterIfEnabled(cfg, st, "Feed Frozen", false) && SessionTimeline.Entries.Length == tlCount1 + 1,
+    "#8: Auto-chapter drops [Auto] Feed Frozen bookmark during active recording")
+AssertTrue(!RecordAutoFaultChapterIfEnabled(cfg, st, "Feed Frozen", true) && SessionTimeline.Entries.Length == tlCount1 + 1,
+    "#8: Auto-chapter strictly ignores [TEST] sandbox alerts")
+cfg.AutoMarkFaultChapters := false
+AssertTrue(!RecordAutoFaultChapterIfEnabled(cfg, st, "Audio Clipping", false) && SessionTimeline.Entries.Length == tlCount1 + 1,
+    "#8: Auto-chapter honors AutoMarkFaultChapters=false")
+cfg.AutoMarkFaultChapters := true
+st.obsRecState := 0
+AssertTrue(!RecordAutoFaultChapterIfEnabled(cfg, st, "Audio Clipping", false), "#8: Auto-chapter stays silent when not recording")
+AssertTrue(InStr(webHtml, 'id="markEditBtn"') && InStr(webHtml, 'data-cmd="mark_edit_point"'), "#8: WebRemoteUI exposes 44px Mark Edit Point button")
+
 try FileDelete(tmpIni)
 try FileDelete(tmpIni ".bak")
 FileAppend("PASS=" passed " FAIL=" failed "`n", "*")

@@ -679,6 +679,8 @@ _SetSceneFreezeAlertState(cfg, state, fst, alertState, sourceName, reason, nowTi
             tlPrefix := (alertState = "disconnected") ? "Signal lost: " : ((alertState = "corrupted") ? "Feed corrupted: " : "Feed frozen: ")
             try SessionTimeline.Record("Alert", tlPrefix sourceName " (" reason ")", state)
         }
+        if (IsSet(RecordAutoFaultChapterIfEnabled) && (alertState = "frozen" || alertState = "corrupted"))
+            try RecordAutoFaultChapterIfEnabled(cfg, state, (alertState = "corrupted" ? "Feed Corrupted" : "Feed Frozen"), false)
         _BroadcastSceneFreezeChange(cfg, state)
     }
     if (!IsSet(g_IsTestMode) || !g_IsTestMode) {

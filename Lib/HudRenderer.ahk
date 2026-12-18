@@ -2286,6 +2286,8 @@ EvaluateDeadMicWatchdog(cfg, state, peak, isArmed, nowTick := "") {
             try DiagnosticLogger.RecordBreadcrumb("Audio", "DeadMicWatchdog", "LIVE mic below floor for >=" (GetDeadMicThresholdMs(cfg) // 1000) "s")
         if (IsSet(SessionTimeline) && (cfg is Config))
             try SessionTimeline.Record("Alert", "No mic audio signal while unmuted", state)
+        if (IsSet(RecordAutoFaultChapterIfEnabled))
+            try RecordAutoFaultChapterIfEnabled(cfg, state, "Mic Dead-Air", false)
         if ((!IsSet(g_IsTestMode) || !g_IsTestMode) && !state._deadMicDismissedEpisode)
             ShowMicNoSignalBanner(cfg, state)
         _NotifyHostTelemetryChanged(cfg, state)
@@ -2365,6 +2367,8 @@ EvaluateAudioClippingWatchdog(cfg, state, peak, isArmed := true, nowTick := "") 
                     "Audio clipping detected — lower mic gain",
                     "Audio clipping detected — lower mic gain",
                     "EF4444", 4500, "Audio Guard")
+                if (IsSet(RecordAutoFaultChapterIfEnabled))
+                    try RecordAutoFaultChapterIfEnabled(cfg, state, "Audio Clipping", false)
             }
             _NotifyHostTelemetryChanged(cfg, state)
             if (cfg.HasOwnProp("HudVisibilityMode") && (cfg.HudVisibilityMode = "MutedOrAlert" || cfg.HudVisibilityMode = "CornerTallyDot") && IsSet(UpdateHudVisibility))
@@ -4558,6 +4562,11 @@ ExecutePrimaryPillGestureAction(cfg, state, pillKey, actionName, gestureKind := 
     if (act = "ResetStagedScene") {
         if (IsSet(ExecuteHostResetStagedScene))
             return ExecuteHostResetStagedScene(cfg, state)
+        return false
+    }
+    if (act = "MarkEditPoint") {
+        if (IsSet(ExecuteHostMarkEditPoint))
+            return ExecuteHostMarkEditPoint(cfg, state, "Edit Point", "HUD", false).ok
         return false
     }
     if (act = "ToggleFreezeFilter" || act = "EnableFreezeFilter" || act = "DisableFreezeFilter") {
