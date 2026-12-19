@@ -975,8 +975,12 @@ class ConnectionManager(
                         isStandby = false,
                         isPanic = false,
                         panicUnmuteLocked = false,
+                        audioClippingWarn = false,
+                        recReminderState = "none",
                         timerState = "stopped",
                         timerRemainingSec = cur.timerPresetSec,
+                        stageTimerState = "idle",
+                        stageTimerRemainingMs = cur.timerPresetSec * 1000L,
                         slideIndex = 0,
                         slideTotal = 0,
                         slideTitle = "",
@@ -1057,6 +1061,11 @@ class ConnectionManager(
                         lastNudgeRequiresAck = requiresAck
                     )
                     _events.tryEmit(RemoteEvent.StageNudge(message, sender, accentHex, nudgeId, urgency, requiresAck))
+                }
+
+                override fun onTestAlertReceived(category: String, message: String, accentHex: String, durationMs: Long) {
+                    if (gen != generation.get()) return
+                    _events.tryEmit(RemoteEvent.ToastMessage(message))
                 }
 
                 override fun onCommandNack(action: String, code: String, reason: String, cmdId: String) {
@@ -1817,8 +1826,32 @@ class ConnectionManager(
             prevRem - 1
         }
         val enteredOvertime = (prevRem > 0 && nextSec <= 0 && cur.timerState == "running")
+        if (enteredOvertime && !cur.stageTimerShowOvertime) {
+            presenterTimerJob?.cancel()
+            timerAnchorClockMs = 0L
+            val halted = cur.copy(
+                timerRemainingSec = 0,
+                timerState = "paused",
+                stageTimerState = "paused",
+                stageTimerRemainingMs = 0L
+            )
+            _uiState.value = halted
+            _events.tryEmit(
+                RemoteEvent.StageNudge(
+                    message = "Time Up (00:00)",
+                    sender = "Timer",
+                    accentHex = "EF4444"
+                )
+            )
+            return true
+        }
         val nextState = if (nextSec <= 0) "overtime" else cur.timerState
-        val updated = cur.copy(timerRemainingSec = nextSec, timerState = nextState)
+        val updated = cur.copy(
+            timerRemainingSec = nextSec,
+            timerState = nextState,
+            stageTimerState = nextState,
+            stageTimerRemainingMs = nextSec * 1000L
+        )
         _uiState.value = updated
         if (enteredOvertime) {
             _events.tryEmit(
@@ -1861,7 +1894,10 @@ class ConnectionManager(
                 _uiState.value = cur.copy(
                     timerState = nextState,
                     timerRemainingSec = rem,
-                    timerPresetSec = preset
+                    timerPresetSec = preset,
+                    stageTimerState = nextState,
+                    stageTimerRemainingMs = rem * 1000L,
+                    stageTimerDurationMs = preset * 1000L
                 )
                 anchorPresenterClock(rem, nextState)
                 DiagnosticLogger.recordBreadcrumb("Timer", "LocalTimerStart", "rem=${rem}s | preset=${preset}s")
@@ -1876,11 +1912,20 @@ class ConnectionManager(
                     presenterTimerJob?.cancel()
                     val snapRem = computeMonotonicTimerRemaining(cur)
                     timerAnchorClockMs = 0L
-                    _uiState.value = cur.copy(timerState = "paused", timerRemainingSec = snapRem)
+                    _uiState.value = cur.copy(
+                        timerState = "paused",
+                        timerRemainingSec = snapRem,
+                        stageTimerState = "paused",
+                        stageTimerRemainingMs = snapRem * 1000L
+                    )
                     DiagnosticLogger.recordBreadcrumb("Timer", "LocalTimerPause", "rem=${snapRem}s")
                 } else if (cur.timerState == "paused") {
                     val nextState = if (cur.timerRemainingSec <= 0) "overtime" else "running"
-                    _uiState.value = cur.copy(timerState = nextState)
+                    _uiState.value = cur.copy(
+                        timerState = nextState,
+                        stageTimerState = nextState,
+                        stageTimerRemainingMs = cur.timerRemainingSec * 1000L
+                    )
                     anchorPresenterClock(cur.timerRemainingSec, nextState)
                     DiagnosticLogger.recordBreadcrumb("Timer", "LocalTimerResume", "rem=${cur.timerRemainingSec}s")
                     updateLocalPresenterTimerTicker(activeGen, nextState)
@@ -1894,7 +1939,10 @@ class ConnectionManager(
                 _uiState.value = cur.copy(
                     timerState = "stopped",
                     timerRemainingSec = preset,
-                    timerPresetSec = preset
+                    timerPresetSec = preset,
+                    stageTimerState = "idle",
+                    stageTimerRemainingMs = preset * 1000L,
+                    stageTimerDurationMs = preset * 1000L
                 )
                 DiagnosticLogger.recordBreadcrumb("Timer", "LocalTimerReset", "preset=${preset}s")
                 true

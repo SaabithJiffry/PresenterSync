@@ -3185,10 +3185,14 @@ PollStreamStatus(cfg, state) {
 }
 
 GetObsEventSubscriptions(cfg := "") {
-    deadWatch := (!IsObject(cfg) || !cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
-    voiceWatch := (IsObject(cfg) && cfg.HasOwnProp("EnableVoiceWhileMutedAlert") && cfg.EnableVoiceWhileMutedAlert)
-    clipWatch := (!IsObject(cfg) || !cfg.HasOwnProp("EnableAudioClippingAlert") || cfg.EnableAudioClippingAlert)
-    return (deadWatch || voiceWatch || clipWatch) ? (2047 | 65536) : 2047
+    if (!IsObject(cfg))
+        return 2047 | 65536
+    deadWatch := (!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
+    voiceWatch := (cfg.HasOwnProp("EnableVoiceWhileMutedAlert") && cfg.EnableVoiceWhileMutedAlert)
+    clipWatch := (cfg.HasOwnProp("EnableAudioClippingAlert") && cfg.EnableAudioClippingAlert)
+    recPausedWatch := (cfg.HasOwnProp("EnableRecPausedReminder") && cfg.EnableRecPausedReminder)
+    notRecWatch := (cfg.HasOwnProp("EnableNotRecordingReminder") && cfg.EnableNotRecordingReminder)
+    return (deadWatch || voiceWatch || clipWatch || recPausedWatch || notRecWatch) ? (2047 | 65536) : 2047
 }
 
 UpdateObsEventSubscriptions(cfg, state) {
@@ -3342,7 +3346,9 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
     if (InStr(msg, '"InputVolumeMeters"')) {
         wantMeters := IsObject(cfg) && ((!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
             || (cfg.HasOwnProp("EnableVoiceWhileMutedAlert") && cfg.EnableVoiceWhileMutedAlert)
-            || (!cfg.HasOwnProp("EnableAudioClippingAlert") || cfg.EnableAudioClippingAlert))
+            || (cfg.HasOwnProp("EnableAudioClippingAlert") && cfg.EnableAudioClippingAlert)
+            || (cfg.HasOwnProp("EnableRecPausedReminder") && cfg.EnableRecPausedReminder)
+            || (cfg.HasOwnProp("EnableNotRecordingReminder") && cfg.EnableNotRecordingReminder))
         if (wantMeters && IsObject(state)) {
             nowMs := A_TickCount
             if (!state.HasOwnProp("_lastObsMeterParseTick") || (nowMs - state._lastObsMeterParseTick) >= 250) {

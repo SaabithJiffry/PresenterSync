@@ -41,11 +41,14 @@ st.isStandby := false
 ; 1. InputVolumeMeters subscription bit (65536) stays active when only EnableAudioClippingAlert is true
 cfg.EnableDeadMicWatchdog := false
 cfg.EnableVoiceWhileMutedAlert := false
+cfg.EnableRecPausedReminder := false
+cfg.EnableNotRecordingReminder := false
 cfg.EnableAudioClippingAlert := true
 AssertTrue((GetObsEventSubscriptions(cfg) & 65536) == 65536, "#4: GetObsEventSubscriptions enables InputVolumeMeters when EnableAudioClippingAlert=true")
 cfg.EnableAudioClippingAlert := false
-AssertTrue((GetObsEventSubscriptions(cfg) & 65536) == 0, "#4: GetObsEventSubscriptions drops InputVolumeMeters when all 3 audio alerts OFF")
+AssertTrue((GetObsEventSubscriptions(cfg) & 65536) == 0, "#4: GetObsEventSubscriptions drops InputVolumeMeters when all audio meter alerts OFF")
 cfg.EnableAudioClippingAlert := true
+cfg.EnableRecPausedReminder := true
 
 ; 2. Brief peak (< 2000ms) does NOT false-alarm
 AssertTrue(!EvaluateAudioClippingWatchdog(cfg, st, 0.99, true, 10000), "#4: Initial hot peak does not immediately trigger")
@@ -199,6 +202,26 @@ st.obsMicPeak := 0.25
 st.obsMicPeakTick := A_TickCount
 SafetyWatchdogTick(cfg, st)
 AssertTrue(st._recPausedSpeakSinceTick > 0, "Audit F-02: SafetyWatchdogTick samples peak for Recording Reminders even when Dead-Mic and Clipping are disabled")
+
+; Fresh-context Audit F2-01: WebRemoteUI recRemActBtn has static data-cmd binding, Director-only disabled gate, and session_reset clears v10.5.0 alert/stageTimer state
+AssertTrue(InStr(webHtml, 'id="recRemActBtn" type="button" class="sm act role-dir" data-cmd="pause_record"'),
+    "Audit F2-01: WebRemoteUI recRemActBtn includes data-cmd so startup [data-cmd] listener binds clicks")
+AssertTrue(InStr(webHtml, 'rrB.disabled=(window._psRole!=="Director")'),
+    "Audit F2-01: WebRemoteUI recRemActBtn enforces Director-only disabled state")
+AssertTrue(InStr(webHtml, 'audioClippingWarn:false,recReminderState:"none",timerState:"stopped"') && InStr(webHtml, 'stageTimerState:"idle"'),
+    "Audit F2-03: WebRemoteUI session_reset resets stageTimerState, audioClippingWarn, and recReminderState")
+
+; Fresh-context Audit F2-04: GetObsEventSubscriptions retains InputVolumeMeters (65536) for Recording Reminders when Dead-Mic/Voice/Clipping are off
+cfgSubs := { EnableDeadMicWatchdog: false, EnableVoiceWhileMutedAlert: false, EnableAudioClippingAlert: false, EnableRecPausedReminder: true, EnableNotRecordingReminder: false }
+AssertTrue((GetObsEventSubscriptions(cfgSubs) & 65536) == 65536,
+    "Audit F2-04: GetObsEventSubscriptions subscribes to InputVolumeMeters when only EnableRecPausedReminder is enabled")
+cfgSubs.EnableRecPausedReminder := false
+cfgSubs.EnableNotRecordingReminder := true
+AssertTrue((GetObsEventSubscriptions(cfgSubs) & 65536) == 65536,
+    "Audit F2-04: GetObsEventSubscriptions subscribes to InputVolumeMeters when only EnableNotRecordingReminder is enabled")
+cfgSubs.EnableNotRecordingReminder := false
+AssertTrue((GetObsEventSubscriptions(cfgSubs) & 65536) == 0,
+    "Audit F2-04: GetObsEventSubscriptions drops InputVolumeMeters when all 5 audio meter watchdogs are disabled")
 
 try FileDelete(tmpIni)
 try FileDelete(tmpIni ".bak")

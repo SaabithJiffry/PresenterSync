@@ -139,4 +139,46 @@ class V1050CompanionParityTest {
         assertEquals(Tile.STATE_ACTIVE, muted.state)
         assertEquals("Muted", muted.subtitle)
     }
+
+    @Test
+    fun hostBridgeClientDispatchesTestAlertWithoutMutatingStageNudge() {
+        var receivedCategory = ""
+        var receivedMessage = ""
+        var receivedAccent = ""
+        var receivedDuration = 0L
+        var stageNudgeCalls = 0
+        val callbacks = object : HostBridgeCallbacks {
+            override fun onBridgeConnected(hostName: String) {}
+            override fun onBridgeAuthFailed(reason: String) {}
+            override fun onMuteStateChanged(isMuted: Boolean, routingMode: Int, targetMicName: String) {}
+            override fun onStageNudgeReceived(message: String, sender: String, accentHex: String) {
+                stageNudgeCalls++
+            }
+            override fun onTestAlertReceived(category: String, message: String, accentHex: String, durationMs: Long) {
+                receivedCategory = category
+                receivedMessage = message
+                receivedAccent = accentHex
+                receivedDuration = durationMs
+            }
+            override fun onCloseRemoteSignal() {}
+            override fun onBridgeDisconnected(reason: String) {}
+        }
+        val client = HostBridgeClient(
+            httpClient = OkHttpClient(),
+            wsBaseUrl = "ws://127.0.0.1:4456",
+            sessionToken = "tok",
+            sessionCode = "ABC123",
+            deviceId = "dev-1",
+            deviceName = "Podium Pixel",
+            callbacks = callbacks
+        )
+        client.dispatchTestAlertJson(
+            JSONObject("""{"type":"test_alert","category":"audio_clipping","message":"[TEST] Audio clipping","accentHex":"EF4444","durationMs":3000,"isTest":true}""")
+        )
+        assertEquals("audio_clipping", receivedCategory)
+        assertEquals("[TEST] Audio clipping", receivedMessage)
+        assertEquals("EF4444", receivedAccent)
+        assertEquals(3000L, receivedDuration)
+        assertEquals(0, stageNudgeCalls)
+    }
 }

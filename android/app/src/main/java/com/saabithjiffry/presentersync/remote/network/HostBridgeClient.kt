@@ -92,6 +92,7 @@ interface HostBridgeCallbacks {
     ) {
         onStageNudgeReceived(message, sender, accentHex)
     }
+    fun onTestAlertReceived(category: String, message: String, accentHex: String, durationMs: Long) {}
     fun onSyncResync(reason: String, hostUuid: String) {}
     fun onObsFallbackUpdated(port: Int, targetMic: String, password: String) {}
     fun onObsFallbackUpdated(port: Int, targetMic: String, password: String, directObsAllowed: Boolean) {
@@ -366,6 +367,9 @@ class HostBridgeClient(
                             callbacks.onStageNudgeReceived(nMsg, nSender, nAccent, nId, nUrgency, nRequiresAck)
                         }
                     }
+                    "test_alert" -> {
+                        dispatchTestAlertJson(obj)
+                    }
                     "flash_pill" -> {
                         val dur = obj.optLong("durationMs", 1200L).coerceIn(300L, 5000L)
                         callbacks.onBridgeFlashPill(dur)
@@ -410,6 +414,14 @@ class HostBridgeClient(
                 }
             }
         })
+    }
+
+    internal fun dispatchTestAlertJson(obj: JSONObject) {
+        val cat = obj.optString("category", "stage_nudges").ifBlank { "stage_nudges" }
+        val msg = obj.optString("message", "").trim().ifBlank { "[TEST] Alert Preview" }
+        val accent = obj.optString("accentHex", "F59E0B").ifBlank { "F59E0B" }
+        val dur = obj.optLong("durationMs", 3000L).coerceIn(1000L, 6000L)
+        callbacks.onTestAlertReceived(cat, msg, accent, dur)
     }
 
     internal fun buildAuthPayloadJson(): String {

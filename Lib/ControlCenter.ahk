@@ -2061,6 +2061,8 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
         }
         prevDeadMic := cfg.HasOwnProp("EnableDeadMicWatchdog") ? !!cfg.EnableDeadMicWatchdog : true
         prevClip := cfg.HasOwnProp("EnableAudioClippingAlert") ? !!cfg.EnableAudioClippingAlert : true
+        prevRecPaused := cfg.HasOwnProp("EnableRecPausedReminder") ? !!cfg.EnableRecPausedReminder : true
+        prevNotRec := cfg.HasOwnProp("EnableNotRecordingReminder") ? !!cfg.EnableNotRecordingReminder : false
         for cProp in ["EnableCoreAudioFallback", "EnableOsMuteDriftWatchdog", "EnableForgottenRecordWatchdog", "EnableDeadMicWatchdog", "EnableAudioClippingAlert", "EnableRecPausedReminder", "EnableNotRecordingReminder", "AutoRecordOnStreamDrop", "EnableLowDiskWatchdog", "AutoMuteOnLock", "AutoMuteOnMeetingEnd", "AutoMuteOnFirstObsConnect"] {
             if vals.HasOwnProp(cProp) {
                 cfg.%cProp% := !!vals.%cProp%
@@ -2077,7 +2079,7 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
             cfg.DeadMicFloorDbfs := Max(-80, Min(-40, dmDb))
             cfg.Write("Settings", "DeadMicFloorDbfs", cfg.DeadMicFloorDbfs)
         }
-        if (IsObject(state) && (cfg.EnableDeadMicWatchdog != prevDeadMic || cfg.EnableAudioClippingAlert != prevClip) && IsSet(UpdateObsEventSubscriptions))
+        if (IsObject(state) && (cfg.EnableDeadMicWatchdog != prevDeadMic || cfg.EnableAudioClippingAlert != prevClip || cfg.EnableRecPausedReminder != prevRecPaused || cfg.EnableNotRecordingReminder != prevNotRec) && IsSet(UpdateObsEventSubscriptions))
             try UpdateObsEventSubscriptions(cfg, state)
 
         ; Tab 2: OBS & Stream
