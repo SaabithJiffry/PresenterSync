@@ -414,7 +414,8 @@ class WindowFit {
             designW: designW,
             designH: designH,
             responsive: wantResp,
-            items: respItems
+            items: respItems,
+            _showing: true
         }
         WindowFit._EnsureHooks()
         if (firstTime) {
@@ -422,15 +423,21 @@ class WindowFit {
             try g.OnEvent("Close", WindowFit._OnCloseCleanup.Bind(WindowFit))
             WindowFit._WireFocusScroll(g)
         }
+        preShowCr := WindowFit._GetClientSizePx(hwnd)
         if (wantResp && respItems.Length > 0)
             WindowFit.ApplyResponsiveLayout(hwnd)
         WindowFit._Refresh(hwnd)
         try g.Show()
-        ; Post-Show verification: ensure live client rect & true child extents match SCROLLINFO
+        ; Post-Show verification: re-layout only if client dimensions changed (scrollbar/DPI/clamp).
         if (WindowFit._states.Has(hwnd)) {
-            if (wantResp && respItems.Length > 0)
+            postShowCr := WindowFit._GetClientSizePx(hwnd)
+            if (wantResp && respItems.Length > 0 && (postShowCr.w != preShowCr.w || postShowCr.h != preShowCr.h))
                 WindowFit.ApplyResponsiveLayout(hwnd)
             WindowFit._Refresh(hwnd)
+            WindowFit._states[hwnd]._showing := false
+            ; Refinement #3: Synchronous RDW_UPDATENOW flush strictly on initial WindowFit.Show (never on tab switches).
+            if (firstTime)
+                DllCall("user32\RedrawWindow", "ptr", hwnd, "ptr", 0, "ptr", 0, "uint", 0x0185)
         }
     }
 
@@ -803,8 +810,12 @@ class WindowFit {
         try hwnd := g.Hwnd
         catch
             return
-        if (WindowFit._states.Has(hwnd) && WindowFit._states[hwnd].responsive)
-            WindowFit.ApplyResponsiveLayout(hwnd)
+        if (WindowFit._states.Has(hwnd)) {
+            if (WindowFit._states[hwnd].HasOwnProp("_showing") && WindowFit._states[hwnd]._showing)
+                return
+            if (WindowFit._states[hwnd].responsive)
+                WindowFit.ApplyResponsiveLayout(hwnd)
+        }
         WindowFit._Refresh(hwnd)
     }
 

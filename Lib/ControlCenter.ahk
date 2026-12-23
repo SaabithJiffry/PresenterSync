@@ -2489,7 +2489,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     ccSearchHeaderHwnds := Map(edCcSearch.Hwnd, true, btnCcSearchClear.Hwnd, true, ddlCcSearchMatch.Hwnd, true, btnCcSearchJump.Hwnd, true)
 
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
-    tabs := ccGui.Add("Tab2", "x14 y42 w692 h500 +0x0400", tabNames)
+    tabs := ccGui.Add("Tab2", "x14 y42 w692 h500 +0x0400 -0x0200", tabNames)
     tabs._tabNames := tabNames
     ccGui._tabs := tabs
     Theme.RegisterControl(ccGui, tabs, "Tab")
@@ -3084,7 +3084,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     Theme.RegisterControl(ccGui, ddlUpdChannel, "DropDownList", "tabEdit")
     lblUpdNightlyWarn := ccGui.Add("Text", "x32 y424 w648 h32" (StrLower(cfg.UpdateChannel) = "nightly" ? "" : " Hidden"), "Warning: Nightly builds come from the latest main commit (dist/), are not finalized stable releases, and some features may be incomplete or unstable.")
     lblUpdNightlyWarn.SetFont("s8.5 w600 norm", Theme.UiFont)
-    lblUpdNightlyWarn.Opt("cF59E0B")
+    Theme.RegisterControl(ccGui, lblUpdNightlyWarn, "Text", "tabWarning")
     ddlUpdChannel.OnEvent("Change", (*) => (
         lblUpdNightlyWarn.Visible := (ddlUpdChannel.Value == 2),
         cfg.UpdateChannel := (ddlUpdChannel.Value == 2) ? "Nightly" : "Stable",
