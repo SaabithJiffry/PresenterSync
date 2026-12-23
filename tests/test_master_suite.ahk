@@ -898,8 +898,9 @@ HandleObsMessage(cfgStrm, stStrm, mockWs6, '{"op":2,"d":{"negotiatedRpcVersion":
 allSent8 := ""
 for _, sMsg in mockWs6.sent
     allSent8 .= sMsg "`n"
-hasAll8 := (mockWs6.sent.Length == 10)
+hasAll8 := (mockWs6.sent.Length == 11)
     && InStr(allSent8, '"InitState"')
+    && InStr(allSent8, '"InitTargetMicSettings"')
     && InStr(allSent8, '"InitRecState"')
     && InStr(allSent8, '"InitStudioState"')
     && InStr(allSent8, '"InitSceneState"')
@@ -909,7 +910,7 @@ hasAll8 := (mockWs6.sent.Length == 10)
     && InStr(allSent8, '"InitVCamState"')
     && InStr(allSent8, '"InitInputList"')
     && InStr(allSent8, '"InitRecordDir"')
-Assert("OpCode 2 dispatches all 9 initial OBS state queries (incl. PreviewScene, SceneList, Stream, VCam & RecordDir)", hasAll8)
+Assert("OpCode 2 dispatches all 11 initial OBS state queries (incl. TargetMicSettings, PreviewScene, SceneList, Stream, VCam & RecordDir)", hasAll8)
 
 HandleObsMessage(cfgStrm, stStrm, mockWs6, '{"op":5,"d":{"eventType":"StreamStateChanged","eventData":{"outputActive":true,"outputState":"OBS_WEBSOCKET_OUTPUT_STARTED"}}}')
 Assert("StreamStateChanged outputActive=true sets streamState=1", stStrm.streamState == 1)
