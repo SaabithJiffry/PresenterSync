@@ -251,19 +251,19 @@ andHelpSrc := FileRead(andRoot "\ui\screens\HelpCenterScreen.kt", "UTF-8")
 andAboutSrc := FileRead(andRoot "\ui\screens\AboutUpdateScreen.kt", "UTF-8")
 webHtml := BuildWebRemoteHtml("10.4.0", 4456)
 
-; Primary & Remote Help Center coverage (all required capability groups + v10.6.1 Scenarios A-F)
-for _, kw in ["Snowflake", "FreezeFilterHotkey", "Staged Preview Scene Reset", "Indicator Selector", "Stream Details Popover", "Virtual Desktop", "Bring HUD to Front", "FEED CORRUPTED", "SMPTE", "Pre-Fader", "Always Opens Interactively", "Exclude HUDs & Windows from Screen Capture", "WHICH SETUP SHOULD I CHOOSE?", "SCENARIO A", "SCENARIO B", "SCENARIO C", "SCENARIO D", "SCENARIO E", "SCENARIO F", "POWERPNT.EXE /x", "Physical HDMI", "MarkChapterHotkey", "DualDeckToggleHotkey", "rfeat-dual-deck-scenarios"] {
+; Primary & Remote Help Center coverage (all required capability groups + v10.6.1 Scenarios A-F + v10.6.2 OS Mic Mute Guard)
+for _, kw in ["Snowflake", "FreezeFilterHotkey", "Staged Preview Scene Reset", "Indicator Selector", "Stream Details Popover", "Virtual Desktop", "Bring HUD to Front", "FEED CORRUPTED", "SMPTE", "Pre-Fader", "Always Opens Interactively", "Exclude HUDs & Windows from Screen Capture", "WHICH SETUP SHOULD I CHOOSE?", "SCENARIO A", "SCENARIO B", "SCENARIO C", "SCENARIO D", "SCENARIO E", "SCENARIO F", "POWERPNT.EXE /x", "Physical HDMI", "MarkChapterHotkey", "DualDeckToggleHotkey", "rfeat-dual-deck-scenarios", "feat-os-mic-mute-guard", "OS MUTE", "Unmute System Mic", "ms-settings:sound", "System Mic Muted (OS)"] {
     AssertTrue(InStr(helpCenterSrc, kw) > 0, "HelpCenter.ahk documents: " kw)
 }
-; Verify key v10.6.1 search queries return matches in SearchHelpEntries
-for _, q in ["dual deck", "bilingual", "english", "sinhala", "scenario", "ndi", "powerpoint /x", "defense", "drift", "nudge", "resync", "blackout", "stage timer", "preflight", "clipping", "control center search", "export", "hdmi"] {
+; Verify key search queries return matches in SearchHelpEntries
+for _, q in ["dual deck", "bilingual", "english", "sinhala", "scenario", "ndi", "powerpoint /x", "defense", "drift", "nudge", "resync", "blackout", "stage timer", "preflight", "clipping", "control center search", "export", "hdmi", "os mute", "system mute", "hardware mute", "glow", "wasapi", "sound settings"] {
     hits := SearchHelpEntries(q, "All", false)
     AssertTrue(hits.Length > 0, "HelpCenter search matches keyword: " q)
 }
 remDdHits := SearchHelpEntries("dual deck", "All", true)
 AssertTrue(remDdHits.Length > 0, "Windows Remote Help search matches 'dual deck'")
 AssertTrue(InStr(ccSrc, "Toggle OBS Freeze Filter:") > 0 && InStr(ccSrc, "Mark Edit Point Chapter:") > 0 && InStr(ccSrc, "Dual-Deck Link / Unlink:") > 0, "ControlCenter Help Shortcuts tab shows Freeze Filter, Mark Edit Point, and Dual-Deck hotkeys")
-AssertTrue(InStr(ccSrc, "Universal Screen-Capture Exclusion Toggle") > 0 && InStr(ccSrc, "Scenarios A") > 0, "Primary About documents Universal Capture Exclusion and Scenarios A-F")
+AssertTrue(InStr(ccSrc, "Universal Screen-Capture Exclusion Toggle") > 0 && InStr(ccSrc, "Scenarios A") > 0 && InStr(ccSrc, "System-Level (OS/Hardware) Mic Mute Guard") > 0, "Primary About documents Universal Capture Exclusion, Scenarios A-F, and System-Level Mic Mute Guard")
 AssertTrue(InStr(remoteSrc, "Bring HUD to Front / Restart Pill") > 0 && InStr(remoteSrc, "Exclude HUDs & Windows from Screen Capture") > 0 && InStr(remoteSrc, "Dual-Deck Sync Role Routing") > 0, "Windows Remote About documents Bring HUD to Front, Capture Exclusion, and Dual-Deck Role Routing")
 
 ; Android Help & About coverage

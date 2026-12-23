@@ -21,6 +21,8 @@ global g_IsTestMode := true
 #Include "%A_LineFile%\..\..\Lib\WindowFit.ahk"
 #Include "%A_LineFile%\..\..\Lib\OBS_Network.ahk"
 #Include "%A_LineFile%\..\..\Lib\HudRenderer.ahk"
+#Include "%A_LineFile%\..\..\Lib\SetupWizard.ahk"
+#Include "%A_LineFile%\..\..\Lib\ControlCenter.ahk"
 
 passed := 0
 failed := 0
@@ -327,6 +329,51 @@ AssertEq(resTest.forwarded, 0, "System Mic Muted (OS) sandbox alert is strictly 
 AssertEq(state.osMicMuted, false, "Test Alerts Sandbox does NOT mutate state.osMicMuted")
 AssertTrue(IsObject(state._osMicAlertBannerGui) && InStr(state._osMicAlertBannerCtrls.title.Text, "[TEST]") > 0, "Test banner displays [TEST] prefix")
 DismissOsMicMutedBanner(state)
+
+; =============================================================================
+; 7. Pre-Flight Readiness Fix, Auto-Chapters & Control Center Quick Search Parity
+; =============================================================================
+; 7a. Pre-Flight detects OS mic mute even while OBS is muted and fixes via real SetOsMicMute(false)
+pfMock := { called: false, val: true }
+AudioMeter._mockOsMute := true
+AudioMeter._mockSetOsMuteFn := (m) => (pfMock.called := true, pfMock.val := m, AudioMeter._mockOsMute := m, true)
+state.isMuted := true
+state.osMicMuted := true
+state.osMicMutedDrift := false
+state.osMicDeviceName := "Blue Yeti Stereo Microphone"
+pfRes := RunPreFlightReadinessChecks(cfg, state, { obsConnected: true, freeMB: 8192 })
+AssertEq(pfRes.overall, "fail", "Pre-Flight reports FAIL when OS mic is muted (even while OBS is muted)")
+micGate := ""
+for _, ck in pfRes.checks {
+    if (ck.id = "mic")
+        micGate := ck
+}
+AssertTrue(IsObject(micGate) && micGate.status = "FAIL" && micGate.fixAction = "fix_os_mute", "Pre-Flight mic gate exposes fix_os_mute")
+okPfFix := ExecutePreFlightFixAction(cfg, state, "fix_os_mute")
+AssertTrue(okPfFix && pfMock.called && pfMock.val == false && !state.osMicMuted, "Pre-Flight fix_os_mute invokes real SetOsMicMute(false) and clears OS mute")
+
+; 7b. Auto-Mark Fault Chapters logs [Auto] System Mic Muted once during active recording
+cfg.AutoMarkFaultChapters := true
+state.obsRecState := 1
+state.recElapsedSec := 95
+state.suppressNudgeBanners := true
+state._osMicAutoChapterLoggedEpisode := false
+SessionTimeline.Entries := []
+EvaluateOsMicDrift(cfg, state, true, 600000, "Blue Yeti Stereo Microphone")
+foundAutoChap := false
+for _, ent in SessionTimeline.Entries {
+    if (InStr(ent.summary, "[Auto] System Mic Muted") > 0)
+        foundAutoChap := true
+}
+AssertTrue(foundAutoChap, "Auto-Chapters records [Auto] System Mic Muted when recording is active")
+EvaluateOsMicDrift(cfg, state, false, 601000)
+state.obsRecState := 0
+
+; 7c. Control Center Quick Search finds OS Mic Mute settings for all required keywords
+for _, qKw in ["os mute", "system mute", "hardware mute", "wasapi", "glow"] {
+    mHits := FilterControlCenterSearchIndex(qKw)
+    AssertTrue(mHits.Length > 0, "ControlCenter Quick Search matches: " qKw)
+}
 
 ; Cleanup
 AudioMeter._mockOsMute := ""

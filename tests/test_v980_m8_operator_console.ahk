@@ -133,6 +133,19 @@ try {
     AssertTrue(Theme.gbSubclassPtr != 0 && Theme.hdrSubclassPtr != 0, "M1.1: Theme initializes GroupBox & ListView Header subclass procs")
     Theme.SetMode("Light", true)
     AssertTrue(OperatorConsole._gui._isDark == false && StrUpper(OperatorConsole._gui.BackColor) == StrUpper(UIConstants.LIGHT_BG), "M1.1: OperatorConsole switches cleanly to Light Mode")
+    ; ---- OS Mic Mute Header Flag & 1-Click Unmute Button ----
+    st.osMicMuted := false
+    st.osMicMutedDrift := false
+    OperatorConsole.Refresh()
+    AssertTrue(InStr(OperatorConsole._ctrls["hdrStatus"].Text, "[OS MUTE!]") == 0, "OperatorConsole header omits [OS MUTE!] when OS mic active")
+    AssertTrue(OperatorConsole._ctrls["btnUnmuteOsMic"].Enabled == false, "OperatorConsole Unmute OS Mic button disabled when OS mic active")
+    st.osMicMuted := true
+    st.osMicMutedDrift := true
+    OperatorConsole.Refresh()
+    AssertTrue(InStr(OperatorConsole._ctrls["hdrStatus"].Text, "[OS MUTE!]") > 0, "OperatorConsole header flags [OS MUTE!] when OS mic is muted")
+    AssertTrue(OperatorConsole._ctrls["btnUnmuteOsMic"].Enabled == true && OperatorConsole._ctrls["btnUnmuteOsMic"].Text = "Unmute OS Mic", "OperatorConsole enables 1-click Unmute OS Mic button")
+    st.osMicMuted := false
+    st.osMicMutedDrift := false
     Theme.SetMode("System", true)
     OperatorConsole.Close()
     ExecuteHostSessionTurnover(cfg, st, true)

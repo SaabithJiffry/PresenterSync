@@ -1520,16 +1520,18 @@ RunPreFlightReadinessChecks(cfg, state := "", overrides := "") {
     else
         checks.Push({ id: "obs", name: "OBS WebSocket (:" obsPort ")", status: "PASS", detail: "Connected to OBS Studio WebSocket v5 (:" obsPort ").", fixAction: "", fixLabel: "" })
 
-    ; 2. Target Mic Status & Live Signal (Unmuted/Muted, OS Drift, Dead-Air, Peak)
+    ; 2. Target Mic Status & Live Signal (Unmuted/Muted, OS System Mute, Dead-Air, Peak)
     isMuted := !!_PreFlightOv(overrides, "isMuted", IsObject(state) && state.HasOwnProp("isMuted") ? state.isMuted : false)
     osDrift := !!_PreFlightOv(overrides, "osMicMutedDrift", IsObject(state) && state.HasOwnProp("osMicMutedDrift") ? state.osMicMutedDrift : false)
+    osMuted := !!_PreFlightOv(overrides, "osMicMuted", IsObject(state) && state.HasOwnProp("osMicMuted") ? state.osMicMuted : false)
+    osDevNm := (IsObject(state) && state.HasOwnProp("osMicDeviceName") && Trim(String(state.osMicDeviceName)) != "") ? (" (" Trim(String(state.osMicDeviceName)) ")") : ""
     deadMic := !!_PreFlightOv(overrides, "deadMicWarn", IsObject(state) && state.HasOwnProp("deadMicWarn") ? state.deadMicWarn : false)
     defaultPeak := (IsObject(state) && state.HasOwnProp("obsMicPeak") && IsNumber(state.obsMicPeak) && Float(state.obsMicPeak) >= 0) ? Float(state.obsMicPeak) : ((IsObject(state) && state.HasOwnProp("voicePeak")) ? Float(state.voicePeak) : 0.0)
     if (defaultPeak <= 0 && IsSet(AudioMeter) && AudioMeter.HasMethod("GetPeak"))
         try defaultPeak := Number(AudioMeter.GetPeak())
     micPeak := Number(_PreFlightOv(overrides, "micPeak", defaultPeak))
-    if (osDrift)
-        checks.Push({ id: "mic", name: "Target Mic & Signal (" targetMic ")", status: "FAIL", detail: "Windows OS mic mute drift detected while OBS is LIVE.", fixAction: "fix_os_mute", fixLabel: "Fix OS Mute" })
+    if (osDrift || osMuted)
+        checks.Push({ id: "mic", name: "Target Mic & Signal (" targetMic ")", status: "FAIL", detail: "Windows/hardware system microphone is muted" osDevNm " — OBS & Zoom cannot hear your mic.", fixAction: "fix_os_mute", fixLabel: "Unmute System Mic" })
     else if (isMuted)
         checks.Push({ id: "mic", name: "Target Mic & Signal (" targetMic ")", status: "WARN", detail: Format("Mic is currently MUTED (peak {:.0f}%).", micPeak * 100), fixAction: "unmute_mic", fixLabel: "Unmute Mic" })
     else if (deadMic)
@@ -1647,11 +1649,16 @@ ExecutePreFlightFixAction(cfg, state, actionKey) {
                 return !!ExecuteHostRemoteSetMute(cfg, state, false)
             return false
         case "fix_os_mute":
-            if (IsSet(AudioMeter) && AudioMeter.HasMethod("SetMute"))
-                try AudioMeter.SetMute(false)
-            if (IsObject(state))
+            if (IsSet(UnmuteOsMicFromPrimary)) {
+                res := UnmuteOsMicFromPrimary(cfg, state, 0)
+                return !!res.ok
+            }
+            okFix := (IsSet(AudioMeter) && AudioMeter.HasMethod("SetOsMicMute")) ? !!AudioMeter.SetOsMicMute(false) : false
+            if (okFix && IsObject(state)) {
+                state.osMicMuted := false
                 state.osMicMutedDrift := false
-            return true
+            }
+            return okFix
         case "reset_source":
             if (IsSet(ExecuteHostResetActiveScene))
                 return !!ExecuteHostResetActiveScene(cfg, state)

@@ -650,7 +650,7 @@ ShowAboutWindow(cfg := "", state := "", *) {
     primCapsText := "Full presenter host suite engineered for live lecturing, streaming & hybrid classrooms.`r`n`r`n"
         . "CORE PRIMARY HOST CAPABILITIES:`r`n"
         . Chr(0x2022) " 5-Layer Live HUD Stack & OBS Freeze Filter: Minimal fresh-install default (Core Mic pill ON; extra layers opt-in + 1-click Disable All Extra HUDs), flush 168px Text / 2-row 80px Icon-Only Layer 4 ([STD] + [FRZ Snowflake] + [Scene]) with Long-Press safety & FreezeFilterHotkey, Layer 2 Zoom Chat/Rec, Live Stream + Bitrate Popover, Virtual Desktop visibility, and all-pill 4-Gesture Selector.`r`n"
-        . Chr(0x2022) " Smart Broadcast Alerts & Pre-Flight Readiness: 6-Gate 1-Click Pre-Flight Check w/ inline Fix buttons, Voice-While-Muted (pre-fader), Dead-Air (post-fader), Sustained Audio Clipping (0 dBFS), Recording Paused/Not-Recording Reminders, Feed Freeze (Mark as Slides + Freeze interlock) & Feed Corrupted (SMPTE), plus 3s [TEST] Alert Sandbox.`r`n"
+        . Chr(0x2022) " Smart Broadcast Alerts & Pre-Flight Readiness: 6-Gate 1-Click Pre-Flight Check w/ inline Fix buttons, real-time System-Level (OS/Hardware) Mic Mute Guard (WASAPI endpoint tracking, distinct Layer 1 Mic Pill dual-tone outer glow + OS MUTE chip, all-HUDs-closed alert w/ 1-click Unmute & Sound Settings), Voice-While-Muted (pre-fader), Dead-Air (post-fader), Sustained Audio Clipping (0 dBFS), Recording Paused/Not-Recording Reminders, Feed Freeze (Mark as Slides + Freeze interlock) & Feed Corrupted (SMPTE), plus 3s [TEST] Alert Sandbox.`r`n"
         . Chr(0x2022) " Live Operator Console, Stage Timer & Auto-Chapters: Non-suspending Operator Console with Synced Stage Countdown Timer (Amber <=5m / Red Pulse <=1m & Overtime), Stage Intercom & Quick Nudges, Podium Battery/Network Roster, 1-Click Mark Edit Point + OBS/CSV/YouTube Chapters, and Recursive / Staged Preview Scene Reset.`r`n"
         . Chr(0x2022) " Dual-Deck Synchronized Slide Control (Scenarios A–F): Single-keystroke bilingual/dual-deck advance via multi-instance POWERPNT.EXE /x COM, targeted browser/PDF control (<40ms opt-in Focus-Swap), LAN/WAN bidirectional slide_sync, Link/Unlink, ±1 nudges, Goto/Resync, and Gigabit NDI playbooks.`r`n"
         . Chr(0x2022) " Remote Companion Host (Bridge :4456, UDP :4457, QR & E2EE WAN Relay): LAN/mDNS/QR/Android-as-Bridge pairing for Windows, Android & Zero-Install Web Remote (Studio Podium, 3-tier Float PiP, Direct OBS :4455 fallback, RBAC).`r`n"
@@ -2077,6 +2077,18 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
                 cfg.WriteBool("Settings", cProp, cfg.%cProp%)
             }
         }
+        if vals.HasOwnProp("OsMicAlertMode") {
+            rawOsM := StrLower(Trim(String(vals.OsMicAlertMode)))
+            cfg.OsMicAlertMode := (rawOsM = "liveonly" || rawOsM = "live_only" || rawOsM = "live only") ? "LiveOnly" : "Always"
+            cfg.Write("Settings", "OsMicAlertMode", cfg.OsMicAlertMode)
+        }
+        if (IsSet(AudioMeter) && AudioMeter.HasMethod("SetTargetDeviceHint"))
+            try AudioMeter.SetTargetDeviceHint((IsObject(state) && state.HasOwnProp("obsTargetMicDeviceId")) ? state.obsTargetMicDeviceId : "", cfg.targetMicName, cfg.AudioRoutingMode)
+        if (IsObject(state) && IsSet(UpdateCoreAudioWatchdogTimer)) {
+            try UpdateCoreAudioWatchdogTimer(cfg, state)
+            if (cfg.EnableOsMuteDriftWatchdog && IsSet(CoreAudioWatchdogTick))
+                try CoreAudioWatchdogTick(cfg, state)
+        }
         if vals.HasOwnProp("DeadMicThresholdSec") {
             dmSec := IsInteger(vals.DeadMicThresholdSec) ? Integer(vals.DeadMicThresholdSec) : 35
             cfg.DeadMicThresholdSec := Max(15, Min(120, dmSec))
@@ -2384,7 +2396,8 @@ GetControlCenterSearchIndex() {
         { tab: 1, key: "chkMuteToast", label: "Cursor Mute Tooltip Toast", keywords: "mute toast tooltip cursor" },
         { tab: 1, key: "chkAutoMuteLock", label: "Auto-Mute on Windows Lock", keywords: "auto mute lock screen" },
         { tab: 1, key: "chkCoreAudioFallback", label: "CoreAudio OS Endpoint Fallback", keywords: "coreaudio wasapi fallback os mute" },
-        { tab: 1, key: "chkOsMuteDrift", label: "Hardware / OS Mic Mute Drift", keywords: "os mic mute drift hardware privacy" },
+        { tab: 1, key: "chkOsMuteDrift", label: "System / OS Mic Mute Alert & Pill Glow", keywords: "os mute system mute hardware mute wasapi glow drift privacy sound settings alert" },
+        { tab: 1, key: "ddlOsMuteMode", label: "OS Mic Mute Alert Trigger (Always / LIVE Only)", keywords: "os mute system mute alert mode always live only hardware mute glow" },
         { tab: 1, key: "chkForgottenRec", label: "Nudge if Presenting LIVE Not Recording", keywords: "forgotten recording nudge slideshow" },
         { tab: 1, key: "chkDeadMic", label: "Dead-Air / Silent Mic Alert", keywords: "dead air mic silent no signal dbfs" },
         { tab: 1, key: "chkAudioClipping", label: "Audio Clipping Alert (0 dBFS)", keywords: "clipping peaking distortion 0 dbfs gain" },
@@ -2622,9 +2635,12 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     chkMuteToast := ccGui.Add("Checkbox", "x32 y338 w310 h22" (cfg.EnableMuteToast ? " Checked" : ""), "Show Brief Cursor Tooltip Toast on Mute Change")
     chkAutoMuteLock := ccGui.Add("Checkbox", "x360 y338 w330 h22" (cfg.AutoMuteOnLock ? " Checked" : ""), "Auto-Mute on Windows Lock")
     chkCoreAudioFallback := ccGui.Add("Checkbox", "x32 y364 w310 h22" (cfg.EnableCoreAudioFallback ? " Checked" : ""), "CoreAudio OS-Level Endpoint Mute Fallback")
-    chkOsMuteDrift := ccGui.Add("Checkbox", "x360 y364 w330 h22" (cfg.EnableOsMuteDriftWatchdog ? " Checked" : ""), "Detect Hardware / OS Mic Mute Drift while LIVE")
+    chkOsMuteDrift := ccGui.Add("Checkbox", "x360 y364 w226 h22" (cfg.EnableOsMuteDriftWatchdog ? " Checked" : ""), "System / OS Mic Mute Alert && Glow")
+    osModeIdx := (cfg.HasOwnProp("OsMicAlertMode") && StrLower(cfg.OsMicAlertMode) = "liveonly") ? 2 : 1
+    ddlOsMuteMode := ccGui.Add("DropDownList", "x590 y362 w90 Choose" osModeIdx, ["Always", "LIVE Only"])
     Theme.RegisterControl(ccGui, chkCoreAudioFallback, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkOsMuteDrift, "Checkbox", "tabText")
+    Theme.RegisterControl(ccGui, ddlOsMuteMode, "DropDownList")
     chkForgottenRec := ccGui.Add("Checkbox", "x32 y390 w310 h22" (cfg.EnableForgottenRecordWatchdog ? " Checked" : ""), "Nudge if Presenting LIVE but Not Recording")
     chkDeadMic := ccGui.Add("Checkbox", "x360 y390 w134 h22" (cfg.EnableDeadMicWatchdog ? " Checked" : ""), "Alert if mic silent:")
     edDeadMicSec := ccGui.Add("Edit", "x498 y389 w36 h22 Number", String(cfg.HasOwnProp("DeadMicThresholdSec") ? cfg.DeadMicThresholdSec : 35))
@@ -3143,7 +3159,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     lblTestAlerts := ccGui.Add("Text", "x32 y467 w82 h22", "Test Alerts:")
     Theme.RegisterControl(ccGui, lblTestAlerts, "Text", "tabText")
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    testAlertNames := ["Feed Frozen", "Feed Corrupted", "Mic Muted (Voice)", "Dead-Air Mic", "Audio Clipping", "Recording Paused", "Stage Nudge", "Stage Timer Warning"]
+    testAlertNames := ["Feed Frozen", "Feed Corrupted", "System Mic Muted (OS)", "Mic Muted (Voice)", "Dead-Air Mic", "Audio Clipping", "Recording Paused", "Stage Nudge", "Stage Timer Warning"]
     ddlTestAlert := ccGui.Add("DropDownList", "x118 y463 w192 Choose1", testAlertNames)
     Theme.RegisterControl(ccGui, ddlTestAlert, "DropDownList")
     chkTestAlertRemotes := ccGui.Add("Checkbox", "x318 y466 w162 h22 Checked", "Forward to Remotes")
@@ -3186,7 +3202,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         "ddlRouting", ddlRouting, "ddlConfApp", ddlConfApp, "cbTargetMic", cbTargetMic,
         "edZoomMute", edZoomMute, "edZoomRec", edZoomRec, "chkVoiceMeter", chkVoiceMeter,
         "chkAudioCue", chkAudioCue, "chkMuteToast", chkMuteToast, "chkAutoMuteLock", chkAutoMuteLock,
-        "chkCoreAudioFallback", chkCoreAudioFallback, "chkOsMuteDrift", chkOsMuteDrift,
+        "chkCoreAudioFallback", chkCoreAudioFallback, "chkOsMuteDrift", chkOsMuteDrift, "ddlOsMuteMode", ddlOsMuteMode,
         "chkForgottenRec", chkForgottenRec, "chkDeadMic", chkDeadMic, "chkAudioClipping", chkAudioClipping,
         "edSecondaryAudioSources", edSecondaryAudioSources, "edUiaMuteKeywords", edUiaMuteKeywords,
         "chkEnableWS", chkEnableWS, "chkEnableZoom", chkEnableZoom, "edObsPass", edObsPass,
@@ -3275,6 +3291,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         chkAutoMuteFirstObs.Value := cfg.AutoMuteOnFirstObsConnect ? 1 : 0
         chkCoreAudioFallback.Value := cfg.EnableCoreAudioFallback ? 1 : 0
         chkOsMuteDrift.Value := cfg.EnableOsMuteDriftWatchdog ? 1 : 0
+        ddlOsMuteMode.Choose((cfg.HasOwnProp("OsMicAlertMode") && StrLower(cfg.OsMicAlertMode) = "liveonly") ? 2 : 1)
         chkForgottenRec.Value := cfg.EnableForgottenRecordWatchdog ? 1 : 0
         chkDeadMic.Value := cfg.EnableDeadMicWatchdog ? 1 : 0
         chkAudioClipping.Value := (!cfg.HasOwnProp("EnableAudioClippingAlert") || cfg.EnableAudioClippingAlert) ? 1 : 0
@@ -3430,6 +3447,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
             AutoMuteOnFirstObsConnect: chkAutoMuteFirstObs.Value,
             EnableCoreAudioFallback: chkCoreAudioFallback.Value,
             EnableOsMuteDriftWatchdog: chkOsMuteDrift.Value,
+            OsMicAlertMode: (ddlOsMuteMode.Value == 2) ? "LiveOnly" : "Always",
             EnableForgottenRecordWatchdog: chkForgottenRec.Value,
             EnableDeadMicWatchdog: chkDeadMic.Value,
             EnableAudioClippingAlert: chkAudioClipping.Value,

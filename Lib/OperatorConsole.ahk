@@ -67,9 +67,14 @@ class OperatorConsole {
 
         ; 1. Broadcast Telemetry Strip
         g.SetFont("s10 Bold", uiFont)
-        c["hdrStatus"] := g.AddText("x12 y10 w640 h20", "MIC: --  |  REC: IDLE  |  STREAM: OFF  |  OBS: --")
+        c["hdrStatus"] := g.AddText("x12 y10 w504 h20", "MIC: --  |  REC: IDLE  |  STREAM: OFF  |  OBS: --")
         g.SetFont("s9 Norm", uiFont)
-        c["obsStats"] := g.AddText("x12 y32 w640 h18", "OBS Stats: -- fps | Render -- ms | Skipped 0")
+        c["obsStats"] := g.AddText("x12 y32 w504 h18", "OBS Stats: -- fps | Render -- ms | Skipped 0")
+        c["btnUnmuteOsMic"] := g.AddButton("x522 y12 w130 h30 Disabled", "OS Mic: OK")
+        c["btnUnmuteOsMic"].OnEvent("Click", (*) => (
+            (IsSet(UnmuteOsMicFromPrimary) ? UnmuteOsMicFromPrimary(this._cfg, this._state) : (IsSet(AudioMeter) && AudioMeter.HasMethod("SetOsMicMute") ? AudioMeter.SetOsMicMute(false) : 0)),
+            this.Refresh()
+        ))
 
         ; 2. Scene & Transition Row (y60..122)
         gbScenes := g.AddGroupBox("x12 y60 w640 h62", "Scenes & Studio Transition")
@@ -212,7 +217,7 @@ class OperatorConsole {
             Theme.RegisterControl(g, c["nudgeIn"], "Edit")
             Theme.RegisterControl(g, c["inbox"], "Edit")
             Theme.RegisterControl(g, c["roster"], "ListView")
-            for _, bk in ["btnTrans", "btnResetScene", "btnDeckAPrev", "btnDeckANext", "btnDeckBPrev", "btnDeckBNext", "btnDualLink", "btnDualGoto", "btnDualResync", "btnDualBlackout", "btnMic", "btnRec", "btnBrb", "btnPanic", "btnTmr", "btnTmr15", "btnTmr30", "btnTmrSet", "btnTmrAdd5", "btnTmrReset", "btnNudge", "btnFlash", "btnPauseDev", "btnRole", "btnObsFb", "btnPreFlight", "btnBookmark", "btnFocusConf", "btnTurnover", "btnClose"]
+            for _, bk in ["btnUnmuteOsMic", "btnTrans", "btnResetScene", "btnDeckAPrev", "btnDeckANext", "btnDeckBPrev", "btnDeckBNext", "btnDualLink", "btnDualGoto", "btnDualResync", "btnDualBlackout", "btnMic", "btnRec", "btnBrb", "btnPanic", "btnTmr", "btnTmr15", "btnTmr30", "btnTmrSet", "btnTmrAdd5", "btnTmrReset", "btnNudge", "btnFlash", "btnPauseDev", "btnRole", "btnObsFb", "btnPreFlight", "btnBookmark", "btnFocusConf", "btnTurnover", "btnClose"]
                 Theme.RegisterControl(g, c[bk], "Button")
             Theme.EnforceContainerZOrder(g)
         }
@@ -220,6 +225,7 @@ class OperatorConsole {
         if (IsSet(WindowFit)) {
             WindowFit.RegisterAnchor(g, c["hdrStatus"], {W: 1})
             WindowFit.RegisterAnchor(g, c["obsStats"], {W: 1})
+            WindowFit.RegisterAnchor(g, c["btnUnmuteOsMic"], {R: 1})
             WindowFit.RegisterAnchor(g, gbScenes, {W: 1})
             WindowFit.RegisterAnchor(g, c["btnTrans"], {R: 1})
             WindowFit.RegisterAnchor(g, c["btnResetScene"], {R: 1})
@@ -318,10 +324,22 @@ class OperatorConsole {
         st := this._state
         c := this._ctrls
         micTxt := (st.HasOwnProp("isMuted") && st.isMuted) ? "MUTED" : "LIVE"
+        osMuted := (st.HasOwnProp("osMicMuted") && st.osMicMuted) || (st.HasOwnProp("osMicMutedDrift") && st.osMicMutedDrift)
+        osTag := osMuted ? " [OS MUTE!]" : ""
         recTxt := (st.HasOwnProp("recState") && st.recState == 1) ? "REC" : ((st.HasOwnProp("recState") && st.recState == 2) ? "PAUSED" : "IDLE")
         strmTxt := (st.HasOwnProp("streamState") && st.streamState == 1) ? "LIVE" : ((st.HasOwnProp("streamState") && st.streamState == 2) ? "RECONN" : "OFF")
         obsTxt := (st.HasOwnProp("obsConnected") && st.obsConnected) ? "CONN" : "OFFLINE"
-        c["hdrStatus"].Text := "MIC: " micTxt "  |  REC: " recTxt "  |  STREAM: " strmTxt "  |  OBS: " obsTxt (st.HasOwnProp("isStandby") && st.isStandby ? "  [BRB]" : "") (st.HasOwnProp("isPanic") && st.isPanic ? "  [PANIC]" : "")
+        c["hdrStatus"].Text := "MIC: " micTxt osTag "  |  REC: " recTxt "  |  STREAM: " strmTxt "  |  OBS: " obsTxt (st.HasOwnProp("isStandby") && st.isStandby ? "  [BRB]" : "") (st.HasOwnProp("isPanic") && st.isPanic ? "  [PANIC]" : "")
+        if (osMuted)
+            c["hdrStatus"].Opt((st.HasOwnProp("isMuted") && st.isMuted) ? "cF59E0B" : "cEF4444")
+        else
+            c["hdrStatus"].Opt("c" ((IsSet(Theme) && Theme.IsDarkMode()) ? UIConstants.DARK_TEXT : UIConstants.LIGHT_TEXT))
+        if (c.Has("btnUnmuteOsMic")) {
+            wantBtnTxt := osMuted ? "Unmute OS Mic" : "OS Mic: OK"
+            if (c["btnUnmuteOsMic"].Text != wantBtnTxt)
+                c["btnUnmuteOsMic"].Text := wantBtnTxt
+            c["btnUnmuteOsMic"].Enabled := osMuted
+        }
 
         fps := st.HasOwnProp("obsActiveFps") ? Round(Float(st.obsActiveFps), 1) : 0.0
         avgMs := st.HasOwnProp("obsAvgRenderMs") ? Round(Float(st.obsAvgRenderMs), 1) : 0.0
