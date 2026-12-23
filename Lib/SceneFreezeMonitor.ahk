@@ -1002,9 +1002,9 @@ ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
         fGui.MarginX := 14
         fGui.MarginY := 10
         fGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        fGui.Add("Text", "xm y8 c" accHex, titleText)
+        fGui.Add("Text", "xm y8 +0x80 c" accHex, titleText)
         fGui.SetFont("s10 w600", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        fGui.Add("Text", "xm y+2 w440 c" fgHex, bodyText)
+        fGui.Add("Text", "xm y+2 w440 +0x80 c" fgHex, bodyText)
         btnReset := fGui.Add("Button", "xm y+8 w124 h26", "Reset Source")
         btnReset.OnEvent("Click", (*) => (
             fst.dismissedKey := "",
@@ -1031,7 +1031,11 @@ ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
             Theme.RegisterControl(fGui, btnDismiss, "Button")
         }
         fGui.Show("AutoSize NoActivate Hide")
-        if (IsSet(ClampPopupToMonitorWorkArea)) {
+        if (IsSet(RegisterAlertBanner)) {
+            RegisterAlertBanner("scene_freeze", fGui.Hwnd, state, 30)
+            DllCall("user32\ShowWindow", "Ptr", fGui.Hwnd, "Int", 4)
+            DllCall("user32\SetWindowPos", "Ptr", fGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+        } else if (IsSet(ClampPopupToMonitorWorkArea)) {
             ClampPopupToMonitorWorkArea(fGui.Hwnd, state, 84, false)
             DllCall("user32\ShowWindow", "Ptr", fGui.Hwnd, "Int", 4)
             DllCall("user32\SetWindowPos", "Ptr", fGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
@@ -1084,6 +1088,8 @@ HideSceneFreezeBanner(state := "", *) {
         try fst.activeGui.Destroy()
         fst.activeGui := ""
     }
+    if (IsSet(UnregisterAlertBanner))
+        try UnregisterAlertBanner("scene_freeze", state)
 }
 
 StartSceneFreezeMonitor(cfg, state) {

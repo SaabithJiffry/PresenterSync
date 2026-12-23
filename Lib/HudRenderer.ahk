@@ -39,14 +39,15 @@ GetMicGlowPad(cfg, state) {
 _ResolveOsMicGlassStyle(cfg, state, obsMuted := false) {
     preset := (IsObject(cfg) && cfg.HasOwnProp("HudColorPreset")) ? NormalizeHudColorPreset(cfg.HudColorPreset) : "Standard"
     mono := (IsObject(cfg) && cfg.HasOwnProp("MonoIcon")) ? !!cfg.MonoIcon : false
+    ; #8: Distinct translucent glass hues + explicit labels for OBS LIVE+OS Muted vs OBS MUTED+OS Muted
     if (preset = "OLED Stealth") {
         return obsMuted
-            ? { bgRgb: "38160C", borderArgb: 0xCCFB923C, inkHex: "FED7AA" }
-            : { bgRgb: "3D2208", borderArgb: 0xD9F59E0B, inkHex: "FDE68A" }
+            ? { bgRgb: "351015", borderArgb: 0xB8F59E0B, inkHex: "FECACA", labelText: "MUTED · OS", iconLabel: "OS" }
+            : { bgRgb: "452408", borderArgb: 0xDCF59E0B, inkHex: "FEF3C7", labelText: "LIVE · OS MUTE", iconLabel: "OS!" }
     }
     return obsMuted
-        ? { bgRgb: "7C2D12", borderArgb: 0xCCFB923C, inkHex: (mono ? "FED7AA" : "FFFFFF") }
-        : { bgRgb: "92400E", borderArgb: 0xDCF59E0B, inkHex: (mono ? "FDE68A" : "FEF3C7") }
+        ? { bgRgb: "7F1D1D", borderArgb: 0xB8F59E0B, inkHex: (mono ? "FECACA" : "FFFFFF"), labelText: "MUTED · OS", iconLabel: "OS" }
+        : { bgRgb: "B45309", borderArgb: 0xDCF59E0B, inkHex: (mono ? "FEF3C7" : "FFFFFF"), labelText: "LIVE · OS MUTE", iconLabel: "OS!" }
 }
 
 ShouldHideForMutedOrAlertMode(cfg, state) {
@@ -245,6 +246,7 @@ _RenderMicPillSurface(hwnd, x, y, w, h, cfg, state, alpha, overrideMuted := "", 
         state.secondaryMicGlowPad := 0
 
     borderArgb := Gdip.BgrToArgb(brdBgr)
+    osIconOnlyLabel := "OS"
     if (osMutedActive) {
         osStyle := _ResolveOsMicGlassStyle(cfg, state, mutedState)
         bgRgb := osStyle.bgRgb
@@ -252,7 +254,8 @@ _RenderMicPillSurface(hwnd, x, y, w, h, cfg, state, alpha, overrideMuted := "", 
         icHex := osStyle.inkHex
         contentArgb := Gdip.HexToArgb(icHex)
         glyph := Chr(0xF781)
-        lbl := "OS MUTE"
+        lbl := osStyle.labelText
+        osIconOnlyLabel := osStyle.iconLabel
     }
 
     sc := cfg.IndicatorScale
@@ -270,7 +273,7 @@ _RenderMicPillSurface(hwnd, x, y, w, h, cfg, state, alpha, overrideMuted := "", 
         iconCfg := {text: glyph, font: state.IconFont, size: Max(1, Round(state.iconSize * 0.88)), color: contentArgb, x: icX, w: icW}
         lblX := icX + icW + Max(1, Round(2 * sc))
         lblW := Max(18, w - lblX - Max(4, Round(6 * sc)))
-        labelCfg := {text: "OS", size: Max(1, Round(8.5 * sc)), bold: true, color: contentArgb, x: lblX, w: lblW, align: 0, autoFit: true}
+        labelCfg := {text: osIconOnlyLabel, size: Max(1, Round(8.5 * sc)), bold: true, color: contentArgb, x: lblX, w: lblW, align: 0, autoFit: true}
     } else {
         iconCfg := {text: glyph, font: state.IconFont, size: state.iconSize, color: contentArgb, x: 0, w: w}
         labelCfg := ""
@@ -1429,6 +1432,10 @@ HideStageNudgeBanner(advanceQueue := true, *) {
     g_StageNudgeGui := ""
     g_StageNudgeActivePriority := 0
     g_StageNudgeActiveMsg := ""
+    if (IsSet(UnregisterAlertBanner)) {
+        global AppState
+        try UnregisterAlertBanner("stage_nudge", IsSet(AppState) ? AppState : "")
+    }
     if (advanceQueue && g_StageNudgeQueue.Length > 0) {
         bestIdx := 1
         for idx, qItem in g_StageNudgeQueue {
@@ -1538,13 +1545,17 @@ _RenderStageNudgeBannerNow(msgText, accentHex := "F59E0B", durationMs := 4500, s
         nGui.MarginX := 16
         nGui.MarginY := 10
         nGui.SetFont("s9 w700", Theme.UiFont)
-        nGui.Add("Text", "xm y8 c" accHex, "STAGE NUDGE")
+        nGui.Add("Text", "xm y8 +0x80 c" accHex, "STAGE NUDGE")
         nGui.SetFont("s11 w600", Theme.UiFont)
-        nGui.Add("Text", "xm y+2 w440 c" fgHex, fullText)
+        nGui.Add("Text", "xm y+2 w440 +0x80 c" fgHex, fullText)
         nGui.Show("AutoSize NoActivate Hide")
         global AppState
         anchorSt := IsSet(AppState) ? AppState : ""
-        if (IsSet(ClampPopupToMonitorWorkArea)) {
+        if (IsSet(RegisterAlertBanner)) {
+            RegisterAlertBanner("stage_nudge", nGui.Hwnd, anchorSt, 10)
+            DllCall("user32\ShowWindow", "Ptr", nGui.Hwnd, "Int", 4) ; SW_SHOWNOACTIVATE
+            DllCall("user32\SetWindowPos", "Ptr", nGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+        } else if (IsSet(ClampPopupToMonitorWorkArea)) {
             ClampPopupToMonitorWorkArea(nGui.Hwnd, anchorSt, 22, false)
             DllCall("user32\ShowWindow", "Ptr", nGui.Hwnd, "Int", 4) ; SW_SHOWNOACTIVATE
             DllCall("user32\SetWindowPos", "Ptr", nGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
@@ -2017,6 +2028,8 @@ DismissOsMicMutedBanner(state := "", *) {
     }
     state._osMicAlertBannerCtrls := ""
     state._osMicAlertLastSeverity := ""
+    if (IsSet(UnregisterAlertBanner))
+        try UnregisterAlertBanner("os_mic_muted", state)
 }
 
 _VerifyOsMicUnmuteTick(cfg, state) {
@@ -2131,11 +2144,11 @@ ShowOsMicMutedBanner(cfg, state, isTest := false) {
         accentBar := bGui.Add("Progress", "x0 y0 w5 h126 Background" accentCol " c" accentCol, 100)
 
         bGui.SetFont("s9 w700", uiFont)
-        lblTitle := bGui.Add("Text", "x16 y8 w468 c" (isLiveCritical ? "EF4444" : "F59E0B"), titleTxt)
+        lblTitle := bGui.Add("Text", "x16 y8 w468 +0x80 c" (isLiveCritical ? "EF4444" : "F59E0B"), titleTxt)
         bGui.SetFont("s9.5 w600", uiFont)
-        lblBody := bGui.Add("Text", "x16 y+3 w468 c" fgHex, bodyTxt)
+        lblBody := bGui.Add("Text", "x16 y+3 w468 +0x80 c" fgHex, bodyTxt)
         bGui.SetFont("s8.5 w400", uiFont)
-        lblDev := bGui.Add("Text", "x16 y+3 w468 c" subHex, devTxt)
+        lblDev := bGui.Add("Text", "x16 y+3 w468 +0x80 c" subHex, devTxt)
 
         bGui.SetFont("s9 w600", uiFont)
         btnUnmute := bGui.Add("Button", "x16 y+9 w150 h27", isTest ? "Unmute (Test)" : "Unmute System Mic")
@@ -2167,7 +2180,13 @@ ShowOsMicMutedBanner(cfg, state, isTest := false) {
             if (bannerH > 0)
                 accentBar.Move(0, 0, 5, bannerH)
         }
-        if (IsSet(ClampPopupToMonitorWorkArea)) {
+        if (IsSet(RegisterAlertBanner)) {
+            RegisterAlertBanner("os_mic_muted", bGui.Hwnd, state, 20)
+            if (IsSet(VirtualDesktopHelper))
+                try VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(bGui.Hwnd)
+            DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
+            DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+        } else if (IsSet(ClampPopupToMonitorWorkArea)) {
             ClampPopupToMonitorWorkArea(bGui.Hwnd, state, 72, false)
             if (IsSet(VirtualDesktopHelper))
                 try VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(bGui.Hwnd)
@@ -2227,6 +2246,8 @@ EvaluateOsMicDrift(cfg, state, osMuted, nowTick := "", devName := "") {
 
     ; Case 1: Watchdog disabled OR OS mic is NOT muted -> clear everything cleanly
     if (!watchdogEnabled || osMuted != true) {
+        if (wasOsMuted)
+            state._osMicUnmutedGraceUntil := nowTick + 5000 ; #7: 5s post-unmute grace so Dead-Mic doesn't race audio buffer recovery
         state.osMicMuted := false
         state.osMicMutedDrift := false
         state.osMicUnmuteFailedHw := false
@@ -2249,8 +2270,17 @@ EvaluateOsMicDrift(cfg, state, osMuted, nowTick := "", devName := "") {
 
     ; Case 2: OS mic IS muted (whether OBS is LIVE or MUTED)
     state.osMicMuted := true
+    state._osMicUnmutedGraceUntil := 0
     isLive := !appMuted
     state.osMicMutedDrift := isLive
+    ; #7: Auto-dismiss Dead-Mic alert immediately when OS mic is muted (zero signal is the direct symptom of OS mute)
+    if (IsSet(DismissMicNoSignalBanner)) {
+        state._deadMicSinceTick := 0
+        state.deadMicWarn := false
+        state.micNoSignalState := "ok"
+        state.micNoSignalSinceMs := 0
+        DismissMicNoSignalBanner(state)
+    }
 
     ; Re-arm alert if presenter dismissed advisory while OBS was muted and then unmuted OBS while still OS-muted
     if (isLive && state._osMicAlertDismissedEpisode && state._osMicAlertDismissedWhileObsMuted) {
@@ -2524,6 +2554,8 @@ DismissMicNoSignalBanner(state := "", *) {
         try state._deadMicBannerGui.Destroy()
         state._deadMicBannerGui := ""
     }
+    if (IsSet(UnregisterAlertBanner))
+        try UnregisterAlertBanner("mic_no_signal", state)
 }
 
 ShowMicNoSignalBanner(cfg, state) {
@@ -2552,9 +2584,9 @@ ShowMicNoSignalBanner(cfg, state) {
         bGui.MarginX := 14
         bGui.MarginY := 10
         bGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        bGui.Add("Text", "xm y8 cEF4444", "NO MIC AUDIO SIGNAL")
+        bGui.Add("Text", "xm y8 +0x80 cEF4444", "NO MIC AUDIO SIGNAL")
         bGui.SetFont("s10 w600", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        bGui.Add("Text", "xm y+2 w430 c" fgHex, "Mic is unmuted but no audio signal detected — check mic connection or transmitter power")
+        bGui.Add("Text", "xm y+2 w430 +0x80 c" fgHex, "Mic is unmuted but no audio signal detected — check mic connection or transmitter power")
         btnMute := bGui.Add("Button", "xm y+8 w110 h26", "Mute Mic")
         btnMute.OnEvent("Click", (*) => (
             state._deadMicDismissedEpisode := true,
@@ -2571,7 +2603,11 @@ ShowMicNoSignalBanner(cfg, state) {
             Theme.RegisterControl(bGui, btnDismiss, "Button")
         }
         bGui.Show("AutoSize NoActivate Hide")
-        if (IsSet(ClampPopupToMonitorWorkArea)) {
+        if (IsSet(RegisterAlertBanner)) {
+            RegisterAlertBanner("mic_no_signal", bGui.Hwnd, state, 40)
+            DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
+            DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+        } else if (IsSet(ClampPopupToMonitorWorkArea)) {
             ClampPopupToMonitorWorkArea(bGui.Hwnd, state, 148, false)
             DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
             DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
@@ -2616,11 +2652,13 @@ EvaluateDeadMicWatchdog(cfg, state, peak, isArmed, nowTick := "") {
     enabled := (!cfg.HasOwnProp("EnableDeadMicWatchdog") || cfg.EnableDeadMicWatchdog)
     appMuted := (state.HasOwnProp("isMuted") && state.isMuted)
     isStandby := (state.HasOwnProp("isStandby") && state.isStandby)
+    osMutedNow := (state.HasOwnProp("osMicMuted") && state.osMicMuted)
+    inOsUnmuteGrace := (state.HasOwnProp("_osMicUnmutedGraceUntil") && state._osMicUnmutedGraceUntil > 0 && nowTick < state._osMicUnmutedGraceUntil)
     floorLin := GetDeadMicFloorLinear(cfg)
     silent := (IsNumber(peak) && Float(peak) < floorLin)
     wasWarn := (!!state.deadMicWarn || (state.HasOwnProp("micNoSignalState") && state.micNoSignalState != "ok"))
 
-    if (!enabled || appMuted || isStandby || !isArmed || !silent) {
+    if (!enabled || appMuted || isStandby || osMutedNow || inOsUnmuteGrace || !isArmed || !silent) {
         state._deadMicSinceTick := 0
         state._deadMicDismissedEpisode := false
         state.deadMicWarn := false
@@ -2762,6 +2800,8 @@ DismissRecReminderBanner(state := "", *) {
         try state._recReminderBannerGui.Destroy()
         state._recReminderBannerGui := ""
     }
+    if (IsSet(UnregisterAlertBanner))
+        try UnregisterAlertBanner("rec_reminder", state)
 }
 
 ShowRecReminderBanner(cfg, state, mode := "paused_speaking") {
@@ -2791,12 +2831,12 @@ ShowRecReminderBanner(cfg, state, mode := "paused_speaking") {
         bGui.MarginX := 14
         bGui.MarginY := 10
         bGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        bGui.Add("Text", "xm y8 cF59E0B", isPaused ? "RECORDING STILL PAUSED" : "OBS NOT RECORDING")
+        bGui.Add("Text", "xm y8 +0x80 cF59E0B", isPaused ? "RECORDING STILL PAUSED" : "OBS NOT RECORDING")
         bGui.SetFont("s10 w600", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
         msgTxt := isPaused
             ? "OBS Recording is still paused while you are speaking"
             : "OBS is not recording — start recording?"
-        bGui.Add("Text", "xm y+2 w430 c" fgHex, msgTxt)
+        bGui.Add("Text", "xm y+2 w430 +0x80 c" fgHex, msgTxt)
         if (isPaused) {
             btnAct := bGui.Add("Button", "xm y+8 w136 h26", "Resume Recording")
             btnAct.OnEvent("Click", (*) => (
@@ -2835,7 +2875,11 @@ ShowRecReminderBanner(cfg, state, mode := "paused_speaking") {
             Theme.RegisterControl(bGui, btnDismiss, "Button")
         }
         bGui.Show("AutoSize NoActivate Hide")
-        if (IsSet(ClampPopupToMonitorWorkArea)) {
+        if (IsSet(RegisterAlertBanner)) {
+            RegisterAlertBanner("rec_reminder", bGui.Hwnd, state, 50)
+            DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
+            DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+        } else if (IsSet(ClampPopupToMonitorWorkArea)) {
             ClampPopupToMonitorWorkArea(bGui.Hwnd, state, 224, false)
             DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
             DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
@@ -4356,9 +4400,9 @@ ShowPrimaryVersionMismatchBanner(cfg, state, peerId, peerName, peerVer) {
         vGui.BackColor := isDark ? "1E293B" : "FFFFFF"
         vGui.MarginX := 14, vGui.MarginY := 10
         vGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        vGui.Add("Text", "xm y8 cF59E0B", "VERSION MISMATCH")
+        vGui.Add("Text", "xm y8 +0x80 cF59E0B", "VERSION MISMATCH")
         vGui.SetFont("s9.5 w400", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        vGui.Add("Text", "xm y+3 w430 c" (isDark ? "F8FAFC" : "0F172A"), msgTxt)
+        vGui.Add("Text", "xm y+3 w430 +0x80 c" (isDark ? "F8FAFC" : "0F172A"), msgTxt)
         btnUpd := vGui.Add("Button", "xm y+8 w140 h26", "Check for Updates")
         btnUpd.OnEvent("Click", (*) => (
             HidePrimaryVersionMismatchBanner(state),

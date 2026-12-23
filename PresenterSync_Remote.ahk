@@ -2360,13 +2360,13 @@ SyncRemoteBridgeTelemetry(cfg, state, ev) {
         if (IsRemoteAlertCategoryAllowed(cfg, "feed_health"))
             ShowStageNudgeBanner("Low disk space on Host recording drive: " state.lowDiskMb " MB free", state.lowDiskWarnLevel >= 2 ? "EF4444" : "F59E0B", 5000, "Disk Guard")
     }
-    if (state.deadMicWarn) {
+    state.osMicMutedDrift := ev.HasOwnProp("osMicMutedDrift") ? !!ev.osMicMutedDrift : false
+    if (state.deadMicWarn && !state.osMicMutedDrift) {
         if (!prevDeadMic || (state.HasOwnProp("_remoteDeadMicBannerGui") && IsObject(state._remoteDeadMicBannerGui)))
             ShowRemoteDeadMicBanner(cfg, state)
-    } else if (prevDeadMic) {
+    } else if (prevDeadMic || state.osMicMutedDrift) {
         HideRemoteDeadMicBanner(state)
     }
-    state.osMicMutedDrift := ev.HasOwnProp("osMicMutedDrift") ? !!ev.osMicMutedDrift : false
     if (state.osMicMutedDrift && !prevOsDrift) {
         if (IsRemoteAlertCategoryAllowed(cfg, "dead_air_mic"))
             ShowStageNudgeBanner("OS Mic Muted — Windows hardware/privacy switch is muting host mic while LIVE", "F59E0B", 5500, "Mic Guard")
@@ -3074,9 +3074,9 @@ EvaluateRemoteVersionMismatchPrompt(cfg, state, hostVer) {
         vGui.BackColor := isDark ? "1E293B" : "FFFFFF"
         vGui.MarginX := 14, vGui.MarginY := 10
         vGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        vGui.Add("Text", "xm y8 cF59E0B", "VERSION MISMATCH")
+        vGui.Add("Text", "xm y8 +0x80 cF59E0B", "VERSION MISMATCH")
         vGui.SetFont("s9.5 w400", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        vGui.Add("Text", "xm y+3 w430 c" (isDark ? "F8FAFC" : "0F172A"), msgTxt)
+        vGui.Add("Text", "xm y+3 w430 +0x80 c" (isDark ? "F8FAFC" : "0F172A"), msgTxt)
         btnUpd := vGui.Add("Button", "xm y+8 w140 h26", "Check for Updates")
         btnUpd.OnEvent("Click", (*) => (
             HideRemoteVersionMismatchBanner(state),
@@ -3212,21 +3212,10 @@ ReclampRemoteAlertBannersToPrimary(state) {
     if (!IsObject(state) || !IsSet(ClampPopupToPrimaryMonitorWorkArea))
         return 0
     reclamped := 0
-    specs := [
-        ["_remoteFreezeBannerGui", 84, false],
-        ["_remoteDeadMicBannerGui", 148, false],
-        ["_remoteVersionBannerGui", 24, true]
-    ]
-    for _, sp in specs {
-        prop := sp[1]
-        if (state.HasOwnProp(prop) && IsObject(state.%prop%) && DllCall("user32\IsWindow", "Ptr", state.%prop%.Hwnd, "Int")) {
-            if (ClampPopupToPrimaryMonitorWorkArea(state.%prop%.Hwnd, sp[2], sp[3]))
-                reclamped += 1
-        }
-    }
-    global g_StageNudgeGui
-    if (IsSet(g_StageNudgeGui) && IsObject(g_StageNudgeGui) && DllCall("user32\IsWindow", "Ptr", g_StageNudgeGui.Hwnd, "Int")) {
-        if (ClampPopupToPrimaryMonitorWorkArea(g_StageNudgeGui.Hwnd, 22, false))
+    if (IsSet(ReflowAlertBannerStack))
+        reclamped += ReflowAlertBannerStack(state, true)
+    if (state.HasOwnProp("_remoteVersionBannerGui") && IsObject(state._remoteVersionBannerGui) && DllCall("user32\IsWindow", "Ptr", state._remoteVersionBannerGui.Hwnd, "Int")) {
+        if (ClampPopupToPrimaryMonitorWorkArea(state._remoteVersionBannerGui.Hwnd, 24, true))
             reclamped += 1
     }
     return reclamped
@@ -3267,6 +3256,8 @@ HideRemoteFreezeBanner(state := "", *) {
         try state._remoteFreezeBannerGui.Destroy()
         state._remoteFreezeBannerGui := ""
     }
+    if (IsSet(UnregisterAlertBanner))
+        try UnregisterAlertBanner("remote_freeze", state, true)
 }
 
 ShowRemoteFreezeBanner(cfg, state, alertState, sourceName := "", reason := "") {
@@ -3304,15 +3295,17 @@ ShowRemoteFreezeBanner(cfg, state, alertState, sourceName := "", reason := "") {
         fGui.BackColor := isDark ? "1E293B" : "FFFFFF"
         fGui.MarginX := 14, fGui.MarginY := 10
         fGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        fGui.Add("Text", "xm y8 c" accHex, titleText)
+        fGui.Add("Text", "xm y8 +0x80 c" accHex, titleText)
         fGui.SetFont("s10 w600", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        fGui.Add("Text", "xm y+2 w420 c" (isDark ? "F8FAFC" : "0F172A"), bodyText)
+        fGui.Add("Text", "xm y+2 w420 +0x80 c" (isDark ? "F8FAFC" : "0F172A"), bodyText)
         btnDis := fGui.Add("Button", "xm y+8 w96 h26", "Dismiss")
         btnDis.OnEvent("Click", (*) => (state._dismissedRemoteFreezeKey := fKey, HideRemoteFreezeBanner(state)))
         if (IsSet(Theme))
             Theme.RegisterControl(fGui, btnDis, "Button")
         fGui.Show("AutoSize NoActivate Hide")
-        if (IsSet(ClampPopupToPrimaryMonitorWorkArea))
+        if (IsSet(RegisterAlertBanner))
+            RegisterAlertBanner("remote_freeze", fGui.Hwnd, state, 30, true)
+        else if (IsSet(ClampPopupToPrimaryMonitorWorkArea))
             ClampPopupToPrimaryMonitorWorkArea(fGui.Hwnd, 84, false)
         else {
             fGui.GetPos(, , &gw, &gh)
@@ -3337,6 +3330,8 @@ HideRemoteDeadMicBanner(state := "", *) {
         try state._remoteDeadMicBannerGui.Destroy()
         state._remoteDeadMicBannerGui := ""
     }
+    if (IsSet(UnregisterAlertBanner))
+        try UnregisterAlertBanner("remote_dead_mic", state, true)
 }
 
 ShowRemoteDeadMicBanner(cfg, state) {
@@ -3365,15 +3360,17 @@ ShowRemoteDeadMicBanner(cfg, state) {
         bGui.BackColor := isDark ? "1E293B" : "FFFFFF"
         bGui.MarginX := 14, bGui.MarginY := 10
         bGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        bGui.Add("Text", "xm y8 cEF4444", "NO MIC AUDIO SIGNAL")
+        bGui.Add("Text", "xm y8 +0x80 cEF4444", "NO MIC AUDIO SIGNAL")
         bGui.SetFont("s10 w600", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        bGui.Add("Text", "xm y+2 w420 c" (isDark ? "F8FAFC" : "0F172A"), "Host mic is unmuted but no audio signal detected — check mic or transmitter")
+        bGui.Add("Text", "xm y+2 w420 +0x80 c" (isDark ? "F8FAFC" : "0F172A"), "Host mic is unmuted but no audio signal detected — check mic or transmitter")
         btnDis := bGui.Add("Button", "xm y+8 w96 h26", "Dismiss")
         btnDis.OnEvent("Click", (*) => HideRemoteDeadMicBanner(state))
         if (IsSet(Theme))
             Theme.RegisterControl(bGui, btnDis, "Button")
         bGui.Show("AutoSize NoActivate Hide")
-        if (IsSet(ClampPopupToPrimaryMonitorWorkArea))
+        if (IsSet(RegisterAlertBanner))
+            RegisterAlertBanner("remote_dead_mic", bGui.Hwnd, state, 40, true)
+        else if (IsSet(ClampPopupToPrimaryMonitorWorkArea))
             ClampPopupToPrimaryMonitorWorkArea(bGui.Hwnd, 148, false)
         else {
             bGui.GetPos(, , &gw, &gh)

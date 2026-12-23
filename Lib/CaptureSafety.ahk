@@ -20,6 +20,9 @@ class CaptureSafety {
     static TrackedWindows := Map()
     static _MicroToastGui := ""
     static _MicroToastTimerFn := ""
+    static _AlertStack := []
+    static ALERT_STACK_TOP_MARGIN_PX := 16
+    static ALERT_STACK_GAP_PX := 10
 
     static GetOsBuildNumber(osVerOverride := "") {
         verStr := (osVerOverride != "") ? String(osVerOverride) : String(A_OSVersion)
@@ -417,6 +420,141 @@ class CaptureSafety {
         return true
     }
 
+    ; ---- #7 Vertical Alert Stack Manager (Zero-Overlap Auto-Reflow, Monitor-Clamped) ----
+    ; Pure helper: computes stacked non-overlapping Y coordinates clamped strictly within workRect.
+    static ComputeAlertStackPositions(items, workRect, topMarginPx := 16, gapPx := 10) {
+        out := []
+        if (!IsObject(items) || !(items is Array) || items.Length == 0 || !IsObject(workRect))
+            return out
+        wl := Integer(workRect.left), wt := Integer(workRect.top)
+        wr := Integer(workRect.right), wb := Integer(workRect.bottom)
+        monW := Max(1, wr - wl)
+        monH := Max(1, wb - wt)
+
+        ; Stable sort by priority ascending (lower priority number stacks closer to top)
+        ordered := []
+        for idx, it in items
+            ordered.Push({ item: it, origIdx: idx, prio: it.HasOwnProp("priority") ? Integer(it.priority) : 50 })
+        Loop ordered.Length - 1 {
+            i := A_Index
+            Loop ordered.Length - i {
+                j := i + A_Index
+                if (ordered[j].prio < ordered[i].prio || (ordered[j].prio == ordered[i].prio && ordered[j].origIdx < ordered[i].origIdx)) {
+                    tmp := ordered[i]
+                    ordered[i] := ordered[j]
+                    ordered[j] := tmp
+                }
+            }
+        }
+
+        curY := wt + Max(0, Integer(topMarginPx))
+        gap := Max(0, Integer(gapPx))
+        for _, rec in ordered {
+            it := rec.item
+            effW := Min(Max(1, Integer(it.w)), monW)
+            effH := Min(Max(1, Integer(it.h)), monH)
+            nx := Max(wl, Min(wl + Round((monW - effW) / 2.0), wr - effW))
+            ny := Max(wt, Min(curY, wb - effH))
+            out.Push({
+                key: it.HasOwnProp("key") ? String(it.key) : "",
+                hwnd: it.HasOwnProp("hwnd") ? it.hwnd : 0,
+                priority: rec.prio,
+                x: nx,
+                y: ny,
+                w: effW,
+                h: effH
+            })
+            curY := ny + effH + gap
+        }
+        return out
+    }
+
+    static RegisterAlertBanner(key, hwnd, anchorState := "", priority := 50, usePrimaryOnly := false) {
+        k := Trim(String(key))
+        if (k = "" || !hwnd || !DllCall("user32\IsWindow", "Ptr", hwnd, "Int"))
+            return false
+        kept := []
+        for _, ent in this._AlertStack {
+            if (ent.key != k && ent.hwnd && DllCall("user32\IsWindow", "Ptr", ent.hwnd, "Int"))
+                kept.Push(ent)
+        }
+        kept.Push({
+            key: k,
+            hwnd: hwnd,
+            priority: Integer(priority),
+            anchorState: anchorState,
+            usePrimaryOnly: !!usePrimaryOnly
+        })
+        this._AlertStack := kept
+        return this.ReflowAlertBannerStack(anchorState, usePrimaryOnly) > 0
+    }
+
+    static UnregisterAlertBanner(key, anchorState := "", usePrimaryOnly := false) {
+        k := Trim(String(key))
+        kept := []
+        removed := false
+        for _, ent in this._AlertStack {
+            if (ent.key = k) {
+                removed := true
+                continue
+            }
+            if (ent.hwnd && DllCall("user32\IsWindow", "Ptr", ent.hwnd, "Int"))
+                kept.Push(ent)
+        }
+        this._AlertStack := kept
+        if (kept.Length > 0)
+            this.ReflowAlertBannerStack(anchorState, usePrimaryOnly)
+        return removed
+    }
+
+    static ReflowAlertBannerStack(anchorState := "", forcePrimary := false) {
+        liveEntries := []
+        liveItems := []
+        effAnchor := anchorState
+        effPrimary := !!(forcePrimary || this.ForcePrimaryMonitorPopups)
+        rc := Buffer(16, 0)
+        for _, ent in this._AlertStack {
+            if (!ent.hwnd || !DllCall("user32\IsWindow", "Ptr", ent.hwnd, "Int"))
+                continue
+            if (!DllCall("user32\GetWindowRect", "Ptr", ent.hwnd, "Ptr", rc, "Int"))
+                continue
+            wPx := Max(1, NumGet(rc, 8, "Int") - NumGet(rc, 0, "Int"))
+            hPx := Max(1, NumGet(rc, 12, "Int") - NumGet(rc, 4, "Int"))
+            if (!IsObject(effAnchor) && IsObject(ent.anchorState))
+                effAnchor := ent.anchorState
+            if (ent.usePrimaryOnly)
+                effPrimary := true
+            liveEntries.Push(ent)
+            liveItems.Push({ key: ent.key, hwnd: ent.hwnd, w: wPx, h: hPx, priority: ent.priority })
+        }
+        this._AlertStack := liveEntries
+        if (liveItems.Length == 0)
+            return 0
+        wa := effPrimary ? this.GetPrimaryMonitorWorkArea() : this.GetPresentingMonitorWorkArea(effAnchor)
+        positions := this.ComputeAlertStackPositions(liveItems, wa, this.ALERT_STACK_TOP_MARGIN_PX, this.ALERT_STACK_GAP_PX)
+        moved := 0
+        for _, pos in positions {
+            if (!pos.hwnd || !DllCall("user32\IsWindow", "Ptr", pos.hwnd, "Int"))
+                continue
+            DllCall("user32\SetWindowPos", "Ptr", pos.hwnd, "Ptr", -1, "Int", pos.x, "Int", pos.y, "Int", pos.w, "Int", pos.h, "UInt", 0x0210)
+            if (DllCall("user32\GetWindowRect", "Ptr", pos.hwnd, "Ptr", rc, "Int")) {
+                actL := NumGet(rc, 0, "Int"), actT := NumGet(rc, 4, "Int")
+                actR := NumGet(rc, 8, "Int"), actB := NumGet(rc, 12, "Int")
+                if (actL < wa.left || actR > wa.right || actT < wa.top || actB > wa.bottom) {
+                    cx := Max(wa.left, Min(pos.x, wa.right - Max(1, actR - actL)))
+                    cy := Max(wa.top, Min(pos.y, wa.bottom - Max(1, actB - actT)))
+                    DllCall("user32\SetWindowPos", "Ptr", pos.hwnd, "Ptr", -1, "Int", cx, "Int", cy, "Int", actR - actL, "Int", actB - actT, "UInt", 0x0210)
+                }
+            }
+            moved += 1
+        }
+        return moved
+    }
+
+    static ClearAlertBannerStack() {
+        this._AlertStack := []
+    }
+
     ; ---- #10 Non-Activating Topmost Z-Order Maintenance (Zero Focus Steal C4) ----
     static IsWindowTopmost(hwnd) {
         if (!hwnd || !DllCall("user32\IsWindow", "Ptr", hwnd, "Int"))
@@ -537,6 +675,10 @@ HideCaptureSafeMicroToast(*) => CaptureSafety.HideMicroToast()
 ClampPopupToMonitorWorkArea(hwnd, anchorState := "", yOffsetPx := 24, bottomAlign := false) => CaptureSafety.ClampPopupToMonitorWorkArea(hwnd, anchorState, yOffsetPx, bottomAlign)
 GetPrimaryMonitorWorkArea() => CaptureSafety.GetPrimaryMonitorWorkArea()
 ClampPopupToPrimaryMonitorWorkArea(hwnd, yOffsetPx := 24, bottomAlign := false) => CaptureSafety.ClampPopupToPrimaryMonitorWorkArea(hwnd, yOffsetPx, bottomAlign)
+RegisterAlertBanner(key, hwnd, anchorState := "", priority := 50, usePrimaryOnly := false) => CaptureSafety.RegisterAlertBanner(key, hwnd, anchorState, priority, usePrimaryOnly)
+UnregisterAlertBanner(key, anchorState := "", usePrimaryOnly := false) => CaptureSafety.UnregisterAlertBanner(key, anchorState, usePrimaryOnly)
+ReflowAlertBannerStack(anchorState := "", forcePrimary := false) => CaptureSafety.ReflowAlertBannerStack(anchorState, forcePrimary)
+ComputeAlertStackPositions(items, workRect, topMarginPx := 16, gapPx := 10) => CaptureSafety.ComputeAlertStackPositions(items, workRect, topMarginPx, gapPx)
 
 ; ==============================================================================
 ; VirtualDesktopHelper - Official IVirtualDesktopManager COM wrapper (#3)

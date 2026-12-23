@@ -331,12 +331,19 @@ for _, isText in [true, false] {
             ; Sample interior glass fill pixel (corner-safe background fill inside pill)
             fillPx := SampleSurfacePixel(state.MicGui.Hwnd, 6, 8)
             fR := (fillPx >> 16) & 0xFF, fG := (fillPx >> 8) & 0xFF, fB := fillPx & 0xFF
-            AssertTrue(fillPx != livePx && fillPx != mutedPx, tag ": translucent amber-crimson glass fill distinct from BOTH LIVE green and MUTED red")
-            AssertTrue(fR > fG && fG > fB, tag ": warm amber-crimson glass hue (R > G > B)")
-            if (!obsMuted)
+            AssertTrue(fillPx != livePx && fillPx != mutedPx, tag ": translucent glass fill distinct from BOTH LIVE green and MUTED red")
+            osSt := _ResolveOsMicGlassStyle(cfg, state, obsMuted)
+            if (!obsMuted) {
+                AssertEq(osSt.labelText, "LIVE · OS MUTE", tag ": OBS LIVE+OS Muted uses explicit LIVE · OS MUTE label")
+                AssertEq(osSt.iconLabel, "OS!", tag ": OBS LIVE+OS Muted icon-only label is OS!")
+                AssertTrue(fR > fG && fG > fB + 30, tag ": OBS LIVE+OS Muted uses translucent Warm Amber glass hue (R > G > B+30)")
                 osLiveFillPx := fillPx
-            else
+            } else {
+                AssertEq(osSt.labelText, "MUTED · OS", tag ": OBS MUTED+OS Muted uses explicit MUTED · OS label")
+                AssertEq(osSt.iconLabel, "OS", tag ": OBS MUTED+OS Muted icon-only label is OS")
+                AssertTrue(fR > fG + 35 && Abs(fG - fB) <= 12, tag ": OBS MUTED+OS Muted uses translucent Crimson-Red glass hue (R > G+35, G~=B)")
                 osMutedFillPx := fillPx
+            }
 
             ; Zero gaudy magenta/purple outer glow or dark-indigo nested sticker pixels
             AssertEq(CountGaudyClutterPixels(state.MicGui.Hwnd), 0, tag ": zero neon magenta glow or dark-indigo nested sticker pixels")
