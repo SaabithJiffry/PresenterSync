@@ -182,8 +182,10 @@ ddDlg := ShowDualDeckSetupUI(cfg, state)
 AssertTrue(IsObject(ddDlg) && WinExist("ahk_id " ddDlg.Hwnd), "ShowDualDeckSetupUI opens cleanly via WindowFit")
 WinClose("ahk_id " ddDlg.Hwnd)
 
-; 8. C5 zero-leak scan on DualDeckSync.ahk
+; 8. AHK v2 COM wrapper + C5 zero-leak scan on DualDeckSync.ahk
+AssertEq(DualDeckSync.GetPowerPointSlideShowWindowFromHwnd(0), "", "GetPowerPointSlideShowWindowFromHwnd(0) returns empty string safely")
 ddSrc := FileRead(A_ScriptDir "\..\Lib\DualDeckSync.ahk", "UTF-8")
+AssertTrue(InStr(ddSrc, "ComValue(9, pDisp)") > 0 && !InStr(ddSrc, "ComObjFromPtr"), "DualDeckSync uses valid AHK v2 ComValue(9, pDisp) wrapper")
 c5Pat := "i)(d:\\Programs|C:\\Users|presentersync-standards|\.agents/|implementation_plan|tasks_v10)"
 AssertTrue(!RegExMatch(ddSrc, c5Pat), "C5 clean: DualDeckSync.ahk has zero forbidden disclosures")
 

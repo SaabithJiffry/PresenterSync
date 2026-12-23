@@ -3691,7 +3691,7 @@ ShowDualDeckSetupUI(cfg, state := "", onSavedFn := "") {
     Theme.RegisterControl(dlg, btnClose, "Button")
 
     btnTestDiag.OnEvent("Click", (*) => (
-        dRes := DualDeckSync.RunAnimationDiagnostic(cfg, state),
+        dRes := IsSet(DualDeckSync) ? DualDeckSync.RunAnimationDiagnostic(cfg, state) : { summary: "Dual-Deck engine unavailable." },
         lblDiag.Value := dRes.summary
     ))
 

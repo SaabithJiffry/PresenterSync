@@ -1906,6 +1906,7 @@ GenerateHostUuid() {
 }
 
 #Include "%A_LineFile%\..\SessionTimeline.ahk"
+#Include "%A_LineFile%\..\DualDeckSync.ahk"
 
 class Config {
     ConfigFile := ""

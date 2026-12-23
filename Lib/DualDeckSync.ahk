@@ -216,7 +216,9 @@ class DualDeckSync {
             ; OBJID_NATIVEOM = 0xFFFFFFF0 (-16)
             hr := DllCall("oleacc\AccessibleObjectFromWindow", "Ptr", hwnd, "UInt", 0xFFFFFFF0, "Ptr", iid.Ptr, "Ptr*", &pDisp, "Int")
             if (hr == 0 && pDisp) {
-                return ComObjFromPtr(pDisp)
+                obj := ComValue(9, pDisp)
+                pDisp := 0
+                return obj
             }
         } catch as err {
             if (pDisp)
