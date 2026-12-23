@@ -793,6 +793,7 @@ class HostCompanionBridge {
         ; reconcile_fallback_state additionally requires allowDirectObsFallback=true (enforced at dispatch)
         return (cmd = "toggle_mute" || cmd = "set_mute"
             || cmd = "ppt_next" || cmd = "ppt_prev" || cmd = "slide_start"
+            || cmd = "slide_sync" || cmd = "dual_deck_control"
             || cmd = "timer_start" || cmd = "timer_pause" || cmd = "timer_reset" || cmd = "stage_timer_control" || cmd = "mark_edit_point"
             || cmd = "stage_nudge" || cmd = "add_bookmark"
             || cmd = "switch_scene" || cmd = "transition_scene" || cmd = "reset_active_scene" || cmd = "reset_staged_scene" || cmd = "toggle_freeze_filter"
@@ -1075,6 +1076,27 @@ class HostCompanionBridge {
                 this._QueueWsFrame(cli, 0x1, payload)
                 sent += 1
             }
+        }
+        return sent
+    }
+
+    BroadcastSlideSync(action, targetDeck := "all", slideIndex := 0, originDeviceId := "", cmdId := "", ttl := 1) {
+        if (!this.running)
+            return 0
+        act := StrLower(Trim(String(action)))
+        tgt := Trim(String(targetDeck))
+        if (tgt = "")
+            tgt := "all"
+        cid := (Trim(String(cmdId)) != "") ? Trim(String(cmdId)) : (IsSet(DualDeckSync) ? DualDeckSync.NextCmdId("ss") : ("ss-" A_TickCount))
+        payload := '{"type":"slide_sync","cmdId":"' _HB_JsonEscape(cid) '","originDeviceId":"' _HB_JsonEscape(originDeviceId) '","targetDeck":"' _HB_JsonEscape(tgt) '","action":"' _HB_JsonEscape(act) '","slideIndex":' Integer(slideIndex) ',"ttl":' Integer(ttl) ',"timestamp":' A_TickCount '}'
+        sent := 0
+        for _, cli in this.clients {
+            if (cli.kind != "ws" || !cli.authenticated)
+                continue
+            if (originDeviceId != "" && originDeviceId != "host" && cli.deviceId = originDeviceId)
+                continue
+            this._QueueWsFrame(cli, 0x1, payload)
+            sent += 1
         }
         return sent
     }
@@ -2615,6 +2637,63 @@ class HostCompanionBridge {
                 ok := IsSet(StartPowerPointSlideshow) ? StartPowerPointSlideshow() : false
                 this._QueueCmdResult(c, "slide_start", ok, cmdId)
                 this._QueueWsFrame(c, 0x1, this._BuildMuteStateJson())
+            case "slide_sync":
+                ssAct := StrLower(Trim(JsonCodec.GetStr(msgObj, "action", "next")))
+                ssTgt := Trim(JsonCodec.GetStr(msgObj, "targetDeck", "all"))
+                ssIdx := JsonCodec.GetInt(msgObj, "slideIndex", 0)
+                ssOrigin := JsonCodec.GetStr(msgObj, "originDeviceId", c.deviceId)
+                if (ssOrigin = "")
+                    ssOrigin := c.deviceId
+                ssCmdId := JsonCodec.GetStr(msgObj, "cmdId", cmdId)
+                ssTtl := JsonCodec.GetInt(msgObj, "ttl", 1)
+                if (ssTtl <= 0 || (IsSet(DualDeckSync) && !DualDeckSync.MarkAndCheckSeenCmd(ssCmdId))) {
+                    this._QueueCmdResult(c, "slide_sync", true, cmdId, "", "", true)
+                    return
+                }
+                okLocal := false
+                ddMode := (IsSet(DualDeckSync) && IsObject(this.cfg) && this.cfg.HasOwnProp("DualDeckMode")) ? DualDeckSync.NormalizeMode(this.cfg.DualDeckMode) : "Off"
+                if (IsSet(DualDeckSync) && (ddMode = "LocalDual" || ddMode = "Hybrid")) {
+                    if (ssTgt = "all" || StrLower(ssTgt) = "decka" || StrLower(ssTgt) = "a")
+                        okLocal := DualDeckSync.DispatchToLocalSlot(this.cfg, this.state, "A", ssAct, ssIdx).ok || okLocal
+                    if (ddMode = "LocalDual" && (StrLower(ssTgt) = "deckb" || StrLower(ssTgt) = "b" || (ssTgt = "all" && (DualDeckSync.IsLinked(this.cfg) || ssAct = "goto"))))
+                        okLocal := DualDeckSync.DispatchToLocalSlot(this.cfg, this.state, "B", ssAct, ssIdx).ok || okLocal
+                }
+                if (IsSet(NotifyFreezeMonitorSlideAdvance) && IsObject(this.state))
+                    try NotifyFreezeMonitorSlideAdvance(this.state)
+                fanCnt := this.BroadcastSlideSync(ssAct, ssTgt, ssIdx, ssOrigin, ssCmdId, Max(0, ssTtl - 1))
+                if (IsSet(PublishHostRelaySlideSync))
+                    try PublishHostRelaySlideSync(this.cfg, this.state, ssAct, ssTgt, ssIdx, ssOrigin, ssCmdId, Max(0, ssTtl - 1))
+                this._QueueCmdResult(c, "slide_sync", (okLocal || fanCnt > 0 || true), cmdId)
+                this._QueueWsFrame(c, 0x1, this._BuildMuteStateJson())
+            case "dual_deck_control":
+                subAct := StrLower(Trim(JsonCodec.GetStr(msgObj, "subAction")))
+                slNum := JsonCodec.GetInt(msgObj, "slideIndex", 0)
+                okDd := false
+                if (IsSet(DualDeckSync)) {
+                    if (subAct = "toggle_link") {
+                        DualDeckSync.ToggleLinked(this.cfg, this.state)
+                        okDd := true
+                    } else if (subAct = "set_link") {
+                        DualDeckSync.ToggleLinked(this.cfg, this.state, JsonCodec.GetBool(msgObj, "linked", true))
+                        okDd := true
+                    } else if (subAct = "nudge_a_next" || subAct = "nudge_a") {
+                        okDd := DualDeckSync.NudgeDeck(this.cfg, this.state, "A", "next").ok
+                    } else if (subAct = "nudge_a_prev") {
+                        okDd := DualDeckSync.NudgeDeck(this.cfg, this.state, "A", "prev").ok
+                    } else if (subAct = "nudge_b_next" || subAct = "nudge_b") {
+                        okDd := DualDeckSync.NudgeDeck(this.cfg, this.state, "B", "next").ok
+                    } else if (subAct = "nudge_b_prev") {
+                        okDd := DualDeckSync.NudgeDeck(this.cfg, this.state, "B", "prev").ok
+                    } else if (subAct = "resync") {
+                        okDd := DualDeckSync.ResyncBToA(this.cfg, this.state).ok
+                    } else if (subAct = "goto" && slNum > 0) {
+                        okDd := DualDeckSync.GotoSlideAll(this.cfg, this.state, slNum).ok
+                    } else if (subAct = "blackout") {
+                        okDd := DualDeckSync.DispatchLocalOrigin(this.cfg, this.state, "blackout", "all").ok
+                    }
+                }
+                this._QueueCmdResult(c, "dual_deck_control", okDd, cmdId)
+                this._QueueWsFrame(c, 0x1, this._BuildMuteStateJson())
             case "toggle_record":
                 ok := ExecuteHostToggleRecord(this.cfg, this.state)
                 this._QueueCmdResult(c, "toggle_record", ok, cmdId, ok ? "" : "obs_offline")
@@ -2948,10 +3027,17 @@ class HostCompanionBridge {
         ffName := this.state.HasOwnProp("freezeFilterName") ? String(this.state.freezeFilterName) : ""
         pfSum := IsSet(BuildPreFlightSummary) ? BuildPreFlightSummary(this.cfg, this.state) : { overall: "ready", issueCount: 0, topIssue: "" }
         pfJson := '{"overall":"' _HB_JsonEscape(pfSum.overall) '","issueCount":' Integer(pfSum.issueCount) ',"topIssue":"' _HB_JsonEscape(pfSum.topIssue) '"}'
+        ddEnStr := (IsSet(DualDeckSync) && DualDeckSync.IsEnabled(this.cfg)) ? "true" : "false"
+        ddModeStr := IsSet(DualDeckSync) ? DualDeckSync.NormalizeMode(this.cfg.HasOwnProp("DualDeckMode") ? this.cfg.DualDeckMode : "Off") : "Off"
+        ddLinkStr := (!IsSet(DualDeckSync) || DualDeckSync.IsLinked(this.cfg)) ? "true" : "false"
+        ddLblA := IsSet(DualDeckSync) ? DualDeckSync.GetLabel(this.cfg, "A") : "Deck A"
+        ddLblB := IsSet(DualDeckSync) ? DualDeckSync.GetLabel(this.cfg, "B") : "Deck B"
+        ddSlA := this.state.HasOwnProp("dualDeckSlideA") ? Integer(this.state.dualDeckSlideA) : 0
+        ddSlB := this.state.HasOwnProp("dualDeckSlideB") ? Integer(this.state.dualDeckSlideB) : 0
         hostUuid := EnsureHostUuid(this.cfg)
         bootId := _HB_JsonEscape(this._EnsureBootId())
         ver := _HB_JsonEscape(UIConstants.APP_VERSION)
-        return '"protocolVersion":' HostBridgeConstants.PROTOCOL_VERSION ',"appVersion":"' ver '","hostBootId":"' bootId '","stateSeq":' this.stateSeq ',"hostUuid":"' _HB_JsonEscape(hostUuid) '","isMuted":' isMutedStr ',"lastActionActor":"' _HB_JsonEscape(lastActor) '","routingMode":' mode ',"targetMicName":"' _HB_JsonEscape(micName) '","conferencingApp":"' _HB_JsonEscape(confApp) '","detectedConfApp":"' _HB_JsonEscape(detConfApp) '","meetBgTabWarn":' meetBgWarnStr ',"cameraActive":' camActStr ',"raisedHandCount":' handsCnt ',"screenShareActive":' shareActStr ',"slideIndex":' sIdx ',"slideTotal":' sTot ',"slideTitle":"' _HB_JsonEscape(sTitle) '","slideNotes":"' _HB_JsonEscape(sNotes) '","recState":' recSt ',"obsRecState":' obsRecSt ',"confRecState":' confRecSt ',"recSourceTag":"' _HB_JsonEscape(recSrcTag) '","recSeconds":' recSec ',"obsConnected":' obsConnStr ',"studioModeActive":' studioActStr ',"previewSceneName":"' _HB_JsonEscape(prevScene) '","streamState":' strmSt ',"streamCongestion":' strmCong ',"streamSkippedFrames":' strmSkip ',"streamTotalFrames":' strmTotFrm ',"streamDurationMs":' strmDurMs ',"streamBitrateKbps":' strmKbps ',"streamHealthState":"' _HB_JsonEscape(strmHealth) '","vcamActive":' vcamStr ',"unreadChatCount":' unreadCnt ',"voicePeak":' vPeak ',"streamDropWarn":' streamWarnStr ',"voiceWhileMuted":' voiceMutedStr ',"osMicMutedDrift":' osDriftStr ',"lowDiskWarnLevel":' lowDiskLvl ',"lowDiskMb":' lowDiskMbVal ',"deadMicWarn":' deadMicStr ',"micNoSignalState":"' _HB_JsonEscape(micNoSigSt) '","micNoSignalSinceMs":' micNoSigSince ',"audioClippingWarn":' clipWarnStr ',"recReminderState":"' _HB_JsonEscape(recRemSt) '","recStallWarn":' recStallStr ',"encoderOverloadWarn":' encOverStr ',"obsCrashedRecWarn":' obsCrashStr ',"forgotStopWarn":' forgotStopStr ',"sceneFreezeState":"' _HB_JsonEscape(frzSt) '","sceneFreezeSource":"' _HB_JsonEscape(frzSrc) '","sceneFreezeReason":"' _HB_JsonEscape(frzRsn) '","sceneFreezeSinceMs":' frzSince ',"freezeFilterAvailable":' ffAvailStr ',"freezeFilterEnabled":' ffEnStr ',"freezeFilterSource":"' _HB_JsonEscape(ffSrc) '","freezeFilterName":"' _HB_JsonEscape(ffName) '","preflightSummary":' pfJson ',"obsStats":{"activeFps":' obsFps ',"renderSkippedFrames":' obsRSkip ',"outputSkippedFrames":' obsOSkip ',"averageFrameRenderTime":' obsAvgMs '},"quickNudges":' qnJson ',"activeScene":"' _HB_JsonEscape(activeScene) '","scenes":' scenesJson ',"isStandby":' standbyStr ',"isPanic":' panicStr ',"panicUnmuteLocked":' panicLockStr ',"standbyScene":"' _HB_JsonEscape(standbyScene) '","timerState":"' _HB_JsonEscape(tState) '","timerRemainingSec":' tRem ',"timerPresetSec":' tPre ',"stageTimerState":"' _HB_JsonEscape(stTmrState) '","stageTimerRemainingMs":' stTmrRemMs ',"stageTimerDurationMs":' stTmrDurMs ',"stageTimerUpdatedEpochMs":' stTmrUpdMs ',"stageTimerLabel":"' _HB_JsonEscape(stTmrLbl) '","stageTimerShowOvertime":' stTmrShowOt ',"version":"' ver '","timestamp":' A_TickCount
+        return '"protocolVersion":' HostBridgeConstants.PROTOCOL_VERSION ',"appVersion":"' ver '","hostBootId":"' bootId '","stateSeq":' this.stateSeq ',"hostUuid":"' _HB_JsonEscape(hostUuid) '","isMuted":' isMutedStr ',"lastActionActor":"' _HB_JsonEscape(lastActor) '","routingMode":' mode ',"targetMicName":"' _HB_JsonEscape(micName) '","conferencingApp":"' _HB_JsonEscape(confApp) '","detectedConfApp":"' _HB_JsonEscape(detConfApp) '","meetBgTabWarn":' meetBgWarnStr ',"cameraActive":' camActStr ',"raisedHandCount":' handsCnt ',"screenShareActive":' shareActStr ',"slideIndex":' sIdx ',"slideTotal":' sTot ',"slideTitle":"' _HB_JsonEscape(sTitle) '","slideNotes":"' _HB_JsonEscape(sNotes) '","dualDeckEnabled":' ddEnStr ',"dualDeckMode":"' _HB_JsonEscape(ddModeStr) '","dualDeckLinked":' ddLinkStr ',"dualDeckLabelA":"' _HB_JsonEscape(ddLblA) '","dualDeckLabelB":"' _HB_JsonEscape(ddLblB) '","dualDeckSlideA":' ddSlA ',"dualDeckSlideB":' ddSlB ',"recState":' recSt ',"obsRecState":' obsRecSt ',"confRecState":' confRecSt ',"recSourceTag":"' _HB_JsonEscape(recSrcTag) '","recSeconds":' recSec ',"obsConnected":' obsConnStr ',"studioModeActive":' studioActStr ',"previewSceneName":"' _HB_JsonEscape(prevScene) '","streamState":' strmSt ',"streamCongestion":' strmCong ',"streamSkippedFrames":' strmSkip ',"streamTotalFrames":' strmTotFrm ',"streamDurationMs":' strmDurMs ',"streamBitrateKbps":' strmKbps ',"streamHealthState":"' _HB_JsonEscape(strmHealth) '","vcamActive":' vcamStr ',"unreadChatCount":' unreadCnt ',"voicePeak":' vPeak ',"streamDropWarn":' streamWarnStr ',"voiceWhileMuted":' voiceMutedStr ',"osMicMutedDrift":' osDriftStr ',"lowDiskWarnLevel":' lowDiskLvl ',"lowDiskMb":' lowDiskMbVal ',"deadMicWarn":' deadMicStr ',"micNoSignalState":"' _HB_JsonEscape(micNoSigSt) '","micNoSignalSinceMs":' micNoSigSince ',"audioClippingWarn":' clipWarnStr ',"recReminderState":"' _HB_JsonEscape(recRemSt) '","recStallWarn":' recStallStr ',"encoderOverloadWarn":' encOverStr ',"obsCrashedRecWarn":' obsCrashStr ',"forgotStopWarn":' forgotStopStr ',"sceneFreezeState":"' _HB_JsonEscape(frzSt) '","sceneFreezeSource":"' _HB_JsonEscape(frzSrc) '","sceneFreezeReason":"' _HB_JsonEscape(frzRsn) '","sceneFreezeSinceMs":' frzSince ',"freezeFilterAvailable":' ffAvailStr ',"freezeFilterEnabled":' ffEnStr ',"freezeFilterSource":"' _HB_JsonEscape(ffSrc) '","freezeFilterName":"' _HB_JsonEscape(ffName) '","preflightSummary":' pfJson ',"obsStats":{"activeFps":' obsFps ',"renderSkippedFrames":' obsRSkip ',"outputSkippedFrames":' obsOSkip ',"averageFrameRenderTime":' obsAvgMs '},"quickNudges":' qnJson ',"activeScene":"' _HB_JsonEscape(activeScene) '","scenes":' scenesJson ',"isStandby":' standbyStr ',"isPanic":' panicStr ',"panicUnmuteLocked":' panicLockStr ',"standbyScene":"' _HB_JsonEscape(standbyScene) '","timerState":"' _HB_JsonEscape(tState) '","timerRemainingSec":' tRem ',"timerPresetSec":' tPre ',"stageTimerState":"' _HB_JsonEscape(stTmrState) '","stageTimerRemainingMs":' stTmrRemMs ',"stageTimerDurationMs":' stTmrDurMs ',"stageTimerUpdatedEpochMs":' stTmrUpdMs ',"stageTimerLabel":"' _HB_JsonEscape(stTmrLbl) '","stageTimerShowOvertime":' stTmrShowOt ',"version":"' ver '","timestamp":' A_TickCount
     }
 
     _BuildMuteStateJson() {
@@ -3133,6 +3219,13 @@ UriDecodeComponent(str) {
     for idx, bv in bytes
         NumPut("UChar", bv, outBuf, idx - 1)
     return StrGet(outBuf, "UTF-8")
+}
+
+HostBridgeBroadcastSlideSync(action, targetDeck := "all", slideIndex := 0, originDeviceId := "", cmdId := "", ttl := 1) {
+    global g_HostCompanionBridge
+    if (IsObject(g_HostCompanionBridge) && g_HostCompanionBridge.running)
+        return g_HostCompanionBridge.BroadcastSlideSync(action, targetDeck, slideIndex, originDeviceId, cmdId, ttl)
+    return 0
 }
 
 HostBridgeBroadcastMuteState(cfg, state) {

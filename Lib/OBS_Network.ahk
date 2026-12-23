@@ -2128,6 +2128,43 @@ HandleHostRelayMessage(cfg, state, ws, rawMsg) {
         if (IsSet(StartPowerPointSlideshow))
             StartPowerPointSlideshow()
         BroadcastHostRelayMuteState(cfg, state)
+    } else if (pkt.cmd = "slide_sync") {
+        ; Format: action;targetDeck;slideIndex;originDeviceId;cmdId;ttl
+        parts := StrSplit(String(pkt.data), ";")
+        ssAct := (parts.Length >= 1 && parts[1] != "") ? StrLower(Trim(parts[1])) : "next"
+        ssTgt := (parts.Length >= 2 && parts[2] != "") ? Trim(parts[2]) : "all"
+        ssIdx := (parts.Length >= 3 && IsInteger(parts[3])) ? Integer(parts[3]) : 0
+        ssOrg := (parts.Length >= 4) ? Trim(parts[4]) : "relay"
+        ssCid := (parts.Length >= 5) ? Trim(parts[5]) : ""
+        ssTtl := (parts.Length >= 6 && IsInteger(parts[6])) ? Integer(parts[6]) : 1
+        if (ssTtl > 0 && IsSet(DualDeckSync) && DualDeckSync.MarkAndCheckSeenCmd(ssCid)) {
+            ddMode := (cfg.HasOwnProp("DualDeckMode")) ? DualDeckSync.NormalizeMode(cfg.DualDeckMode) : "Off"
+            if (ddMode = "LocalDual" || ddMode = "Hybrid")
+                DualDeckSync.DispatchToLocalSlot(cfg, state, "A", ssAct, ssIdx)
+            if (IsSet(HostBridgeBroadcastSlideSync))
+                HostBridgeBroadcastSlideSync(ssAct, ssTgt, ssIdx, ssOrg, ssCid, Max(0, ssTtl - 1))
+        }
+    } else if (pkt.cmd = "dual_deck_control") {
+        parts := StrSplit(String(pkt.data), ";")
+        subAct := (parts.Length >= 1) ? StrLower(Trim(parts[1])) : ""
+        slNum := (parts.Length >= 2 && IsInteger(parts[2])) ? Integer(parts[2]) : 0
+        if (IsSet(DualDeckSync)) {
+            if (subAct = "toggle_link")
+                DualDeckSync.ToggleLinked(cfg, state)
+            else if (subAct = "nudge_a_next" || subAct = "nudge_a")
+                DualDeckSync.NudgeDeck(cfg, state, "A", "next")
+            else if (subAct = "nudge_a_prev")
+                DualDeckSync.NudgeDeck(cfg, state, "A", "prev")
+            else if (subAct = "nudge_b_next" || subAct = "nudge_b")
+                DualDeckSync.NudgeDeck(cfg, state, "B", "next")
+            else if (subAct = "nudge_b_prev")
+                DualDeckSync.NudgeDeck(cfg, state, "B", "prev")
+            else if (subAct = "resync")
+                DualDeckSync.ResyncBToA(cfg, state)
+            else if (subAct = "goto" && slNum > 0)
+                DualDeckSync.GotoSlideAll(cfg, state, slNum)
+        }
+        BroadcastHostRelayMuteState(cfg, state)
     } else if (pkt.cmd = "toggle_record") {
         ExecuteHostToggleRecord(cfg, state)
     } else if (pkt.cmd = "pause_record") {
@@ -2806,6 +2843,22 @@ BroadcastHostStageNudge(cfg, state, message, sender := "Stage", accentHex := "F5
         }
     }
     return true
+}
+
+PublishHostRelaySlideSync(cfg, state, action, targetDeck := "all", slideIndex := 0, originDeviceId := "", cmdId := "", ttl := 1, mockWs := "") {
+    if (!ShouldEnableHostInternetRelay(cfg) || !IsObject(cfg) || cfg.InternetPairingCode = "")
+        return false
+    topic := GetInternetRelayTopic(cfg.InternetPairingCode)
+    if (topic = "")
+        return false
+    pw := cfg.HasOwnProp("obsPassword") ? cfg.obsPassword : ""
+    pairCode := cfg.InternetPairingCode
+    cid := (cmdId != "") ? cmdId : (IsSet(DualDeckSync) ? DualDeckSync.NextCmdId("rs") : ("rs-" A_TickCount))
+    dataStr := action ";" targetDeck ";" Integer(slideIndex) ";" originDeviceId ";" cid ";" Integer(ttl)
+    pkt := ShouldUseRelayEncryption(cfg, state)
+        ? FormatEncryptedRelayPacket("host", "slide_sync", dataStr, pairCode, pw, state)
+        : FormatRelayPacket("host", "slide_sync", dataStr, "none")
+    return PublishInternetRelayPacket(topic, pkt, GetEffectiveRelayBaseUrl(cfg), mockWs)
 }
 
 ExecuteHostRemotePptCommand(cfg, state, direction := "next") {
