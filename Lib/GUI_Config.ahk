@@ -2083,6 +2083,15 @@ class Config {
     SessionPairingCode := ""
     HostUuid := ""
     BridgePort := 4456
+    DualDeckMode := "Off"
+    DualDeckLinked := true
+    DualDeckLabelA := "Deck A"
+    DualDeckLabelB := "Deck B"
+    DualDeckWindowA := ""
+    DualDeckWindowB := ""
+    DualDeckCatchBlackout := false
+    DualDeckAllowFocusSwap := false
+    DualDeckToggleHotkey := ""
     ActiveProfile := "Default"
     EnableAutoProfileSwitch := false
     AutoProfileRules := ""
@@ -2405,6 +2414,20 @@ class Config {
         this.BridgePort := this.ReadInt("Settings", "BridgePort", 4456)
         if (this.BridgePort < 1 || this.BridgePort > 65535)
             this.BridgePort := 4456
+        this.DualDeckMode := IsSet(DualDeckSync) ? DualDeckSync.NormalizeMode(this.Read("DualDeck", "DualDeckMode", "Off")) : Trim(this.Read("DualDeck", "DualDeckMode", "Off"))
+        if (this.DualDeckMode = "")
+            this.DualDeckMode := "Off"
+        this.DualDeckLinked := this.ReadBool("DualDeck", "DualDeckLinked", true)
+        lblA := Trim(this.Read("DualDeck", "DualDeckLabelA", "Deck A"))
+        lblB := Trim(this.Read("DualDeck", "DualDeckLabelB", "Deck B"))
+        this.DualDeckLabelA := (lblA != "") ? SubStr(lblA, 1, 24) : "Deck A"
+        this.DualDeckLabelB := (lblB != "") ? SubStr(lblB, 1, 24) : "Deck B"
+        this.DualDeckWindowA := Trim(this.Read("DualDeck", "DualDeckWindowA", ""))
+        this.DualDeckWindowB := Trim(this.Read("DualDeck", "DualDeckWindowB", ""))
+        this.DualDeckCatchBlackout := this.ReadBool("DualDeck", "DualDeckCatchBlackout", false)
+        this.DualDeckAllowFocusSwap := this.ReadBool("DualDeck", "DualDeckAllowFocusSwap", false)
+        ddHk := Trim(this.Read("DualDeck", "DualDeckToggleHotkey", ""))
+        this.DualDeckToggleHotkey := (StrLower(ddHk) = "none") ? "" : ddHk
         this.SessionPairingCode := Trim(this.Read("Settings", "SessionPairingCode", ""))
         if (this.SessionPairingCode = "") {
             this.SessionPairingCode := GenerateSessionPairingCode()
@@ -2668,6 +2691,15 @@ class Config {
             { sec: "Settings", key: "FreezeCameraThresholdSec", prop: "FreezeCameraThresholdSec", kind: "int" },
             { sec: "Settings", key: "FreezeSlidesThresholdMs", prop: "FreezeSlidesThresholdMs", kind: "int" },
             { sec: "Settings", key: "FreezeStaticAllowedSources", prop: "FreezeStaticAllowedSources", kind: "str" },
+            { sec: "DualDeck", key: "DualDeckMode", prop: "DualDeckMode", kind: "str" },
+            { sec: "DualDeck", key: "DualDeckLinked", prop: "DualDeckLinked", kind: "bool" },
+            { sec: "DualDeck", key: "DualDeckLabelA", prop: "DualDeckLabelA", kind: "str" },
+            { sec: "DualDeck", key: "DualDeckLabelB", prop: "DualDeckLabelB", kind: "str" },
+            { sec: "DualDeck", key: "DualDeckWindowA", prop: "DualDeckWindowA", kind: "str" },
+            { sec: "DualDeck", key: "DualDeckWindowB", prop: "DualDeckWindowB", kind: "str" },
+            { sec: "DualDeck", key: "DualDeckCatchBlackout", prop: "DualDeckCatchBlackout", kind: "bool" },
+            { sec: "DualDeck", key: "DualDeckAllowFocusSwap", prop: "DualDeckAllowFocusSwap", kind: "bool" },
+            { sec: "DualDeck", key: "DualDeckToggleHotkey", prop: "DualDeckToggleHotkey", kind: "str" },
             { sec: "Gestures", key: "GestureConfigVersion", prop: "GestureConfigVersion", kind: "int" },
             { sec: "Gestures", key: "MicSingleTapAction", prop: "MicSingleTapAction", kind: "str" },
             { sec: "Gestures", key: "MicDoubleTapAction", prop: "MicDoubleTapAction", kind: "str" },
