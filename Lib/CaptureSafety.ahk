@@ -15,6 +15,7 @@ class CaptureSafety {
     static LastErrorCode := 0
     static LastMode := ""
     static GlobalExcludeEnabled := true
+    static ForcePrimaryMonitorPopups := false
     static ProtectedWindows := Map()
     static TrackedWindows := Map()
     static _MicroToastGui := ""
@@ -314,22 +315,67 @@ class CaptureSafety {
         return ""
     }
 
-    ; Target monitor for alerts/banners (#8): pin strictly to HUD/presenting monitor (NEVER cursor/Monitor 2 slides!)
-    static GetPresentingMonitorWorkArea(anchorState := "") {
-        if (IsObject(anchorState) && anchorState.HasOwnProp("MicGui") && IsObject(anchorState.MicGui) && WinExist("ahk_id " anchorState.MicGui.Hwnd)) {
-            wa := this.GetWorkAreaForHwnd(anchorState.MicGui.Hwnd)
-            if (IsObject(wa) && wa.right > wa.left && wa.bottom > wa.top)
-                return wa
-        }
+    ; Strict OS Main / Primary Monitor work area (#3): NEVER returns cursor, foreground, or extended display!
+    static GetPrimaryMonitorWorkArea() {
         try {
             hMon := DllCall("user32\MonitorFromPoint", "Int64", 0, "UInt", 1, "Ptr") ; MONITOR_DEFAULTTOPRIMARY
             wa := this.GetWorkAreaForMonitorHandle(hMon)
             if (IsObject(wa) && wa.right > wa.left && wa.bottom > wa.top)
                 return wa
         }
-        mL := 0, mT := 0, mR := A_ScreenWidth, mB := A_ScreenHeight
-        try MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
-        return { left: mL, top: mT, right: mR, bottom: mB }
+        try {
+            primIdx := MonitorGetPrimary()
+            mL := 0, mT := 0, mR := 0, mB := 0
+            MonitorGetWorkArea(primIdx, &mL, &mT, &mR, &mB)
+            if (mR > mL && mB > mT)
+                return { left: mL, top: mT, right: mR, bottom: mB }
+        }
+        try {
+            rc := Buffer(16, 0)
+            if (DllCall("user32\SystemParametersInfoW", "UInt", 0x0030, "UInt", 0, "Ptr", rc, "UInt", 0, "Int")) { ; SPI_GETWORKAREA
+                sL := NumGet(rc, 0, "Int"), sT := NumGet(rc, 4, "Int")
+                sR := NumGet(rc, 8, "Int"), sB := NumGet(rc, 12, "Int")
+                if (sR > sL && sB > sT)
+                    return { left: sL, top: sT, right: sR, bottom: sB }
+            }
+        }
+        return { left: 0, top: 0, right: A_ScreenWidth, bottom: A_ScreenHeight }
+    }
+
+    ; Target monitor for alerts/banners (#8 / #3):
+    ; - When ForcePrimaryMonitorPopups is true (Windows Remote), ALWAYS pin strictly to OS Main / Primary Monitor!
+    ; - Otherwise pin to HUD/presenting monitor (NEVER cursor/Monitor 2 slides).
+    static GetPresentingMonitorWorkArea(anchorState := "") {
+        if (this.ForcePrimaryMonitorPopups)
+            return this.GetPrimaryMonitorWorkArea()
+        if (IsObject(anchorState) && anchorState.HasOwnProp("MicGui") && IsObject(anchorState.MicGui) && WinExist("ahk_id " anchorState.MicGui.Hwnd)) {
+            wa := this.GetWorkAreaForHwnd(anchorState.MicGui.Hwnd)
+            if (IsObject(wa) && wa.right > wa.left && wa.bottom > wa.top)
+                return wa
+        }
+        return this.GetPrimaryMonitorWorkArea()
+    }
+
+    static ClampPopupToPrimaryMonitorWorkArea(hwnd, yOffsetPx := 24, bottomAlign := false) {
+        if (!hwnd || !DllCall("user32\IsWindow", "Ptr", hwnd, "Int"))
+            return false
+        rc := Buffer(16, 0)
+        if (!DllCall("user32\GetWindowRect", "Ptr", hwnd, "Ptr", rc, "Int"))
+            return false
+        wPx := Max(1, NumGet(rc, 8, "Int") - NumGet(rc, 0, "Int"))
+        hPx := Max(1, NumGet(rc, 12, "Int") - NumGet(rc, 4, "Int"))
+        wa := this.GetPrimaryMonitorWorkArea()
+        pos := this.ComputeSingleMonitorPopupPos(wPx, hPx, wa, yOffsetPx, bottomAlign)
+        DllCall("user32\SetWindowPos", "Ptr", hwnd, "Ptr", -1, "Int", pos.x, "Int", pos.y, "Int", pos.w, "Int", pos.h, "UInt", 0x0210)
+        if (DllCall("user32\GetWindowRect", "Ptr", hwnd, "Ptr", rc, "Int")) {
+            actL := NumGet(rc, 0, "Int"), actT := NumGet(rc, 4, "Int")
+            actR := NumGet(rc, 8, "Int"), actB := NumGet(rc, 12, "Int")
+            if (actL < wa.left || actR > wa.right || actT < wa.top || actB > wa.bottom) {
+                pos2 := this.ComputeSingleMonitorPopupPos(actR - actL, actB - actT, wa, yOffsetPx, bottomAlign)
+                DllCall("user32\SetWindowPos", "Ptr", hwnd, "Ptr", -1, "Int", pos2.x, "Int", pos2.y, "Int", pos2.w, "Int", pos2.h, "UInt", 0x0210)
+            }
+        }
+        return true
     }
 
     ; Pure DPI-normalized single-monitor clamping math (#8): 0px bleed outside workRect (supports negative coords & mixed DPI)
@@ -442,7 +488,9 @@ class CaptureSafety {
 
             mx := 0, my := 0
             targetWa := ""
-            if (anchorHwnd) {
+            if (this.ForcePrimaryMonitorPopups) {
+                targetWa := this.GetPrimaryMonitorWorkArea()
+            } else if (anchorHwnd) {
                 try {
                     targetWa := this.GetWorkAreaForHwnd(anchorHwnd)
                     WinGetPos(&ax, &ay, &aw, &ah, "ahk_id " anchorHwnd)
@@ -487,6 +535,8 @@ ProtectWindowFromCapture(hwnd, exclude := "", osBuildOverride := "") => CaptureS
 ShowCaptureSafeMicroToast(text, durationMs := 1800, anchorHwnd := 0, exclude := "") => CaptureSafety.ShowMicroToast(text, durationMs, anchorHwnd, exclude)
 HideCaptureSafeMicroToast(*) => CaptureSafety.HideMicroToast()
 ClampPopupToMonitorWorkArea(hwnd, anchorState := "", yOffsetPx := 24, bottomAlign := false) => CaptureSafety.ClampPopupToMonitorWorkArea(hwnd, anchorState, yOffsetPx, bottomAlign)
+GetPrimaryMonitorWorkArea() => CaptureSafety.GetPrimaryMonitorWorkArea()
+ClampPopupToPrimaryMonitorWorkArea(hwnd, yOffsetPx := 24, bottomAlign := false) => CaptureSafety.ClampPopupToPrimaryMonitorWorkArea(hwnd, yOffsetPx, bottomAlign)
 
 ; ==============================================================================
 ; VirtualDesktopHelper - Official IVirtualDesktopManager COM wrapper (#3)

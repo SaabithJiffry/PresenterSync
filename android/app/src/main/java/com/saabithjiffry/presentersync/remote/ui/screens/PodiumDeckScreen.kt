@@ -233,7 +233,7 @@ fun PodiumDeckScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        PodiumTopBar(conn = conn, onExitPodium = onExitPodium)
+        PodiumTopBar(conn = conn, alertsEnabled = cfg.enableAlertNotifications, onExitPodium = onExitPodium)
 
         // #2 Synced Stage Countdown Timer (visible ONLY when active/paused/overtime; hides cleanly when idle)
         val stageTimerModel = buildStageTimerDisplayModel(conn)
@@ -276,7 +276,7 @@ fun PodiumDeckScreen(
                 }
             }
             // #4 Audio Clipping Alert Banner
-            if (!conn.isMuted && conn.audioClippingWarn) {
+            if (cfg.enableAlertNotifications && !conn.isMuted && conn.audioClippingWarn) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
                     color = Color(0xFF2F0D0D),
@@ -293,7 +293,7 @@ fun PodiumDeckScreen(
                 }
             }
             // #3 Recording Reminder Banner
-            if (conn.recReminderState == "paused_speaking" || conn.recReminderState == "not_recording") {
+            if (cfg.enableAlertNotifications && (conn.recReminderState == "paused_speaking" || conn.recReminderState == "not_recording")) {
                 val isPausedRem = conn.recReminderState == "paused_speaking"
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -310,14 +310,14 @@ fun PodiumDeckScreen(
                     )
                 }
             }
-            if (conn.sceneFreezeState == "frozen" || conn.sceneFreezeState == "disconnected" || conn.sceneFreezeState == "corrupted") {
+            if (cfg.enableAlertNotifications && (conn.sceneFreezeState == "frozen" || conn.sceneFreezeState == "disconnected" || conn.sceneFreezeState == "corrupted")) {
                 PodiumFreezeAlertBanner(
                     conn = conn,
                     canControl = canControl,
                     onResetSource = { podiumRunWithCooldown(deckTapGate, 250L) { app.connectionManager.sendResetActiveScene("podium_freeze") } }
                 )
             }
-            if (!conn.isMuted && (conn.micNoSignalState == "no_signal" || conn.deadMicWarn)) {
+            if (cfg.enableAlertNotifications && !conn.isMuted && (conn.micNoSignalState == "no_signal" || conn.deadMicWarn)) {
                 PodiumMicNoSignalBanner(
                     canControl = !conn.connected || !conn.isTallyOnly,
                     onMuteMic = { podiumRunWithCooldown(muteTapGate, 80L) { app.connectionManager.toggleMuteFromHud() } }
@@ -715,6 +715,7 @@ private fun PodiumMicNoSignalBanner(
 @Composable
 private fun PodiumTopBar(
     conn: ConnectionUiState,
+    alertsEnabled: Boolean = true,
     onExitPodium: () -> Unit
 ) {
     Row(
@@ -749,7 +750,7 @@ private fun PodiumTopBar(
                         )
                     }
                 }
-                if (conn.sceneFreezeState == "frozen" || conn.sceneFreezeState == "disconnected" || conn.sceneFreezeState == "corrupted") {
+                if (alertsEnabled && (conn.sceneFreezeState == "frozen" || conn.sceneFreezeState == "disconnected" || conn.sceneFreezeState == "corrupted")) {
                     val isLost = conn.sceneFreezeState == "disconnected"
                     val isCorrupt = conn.sceneFreezeState == "corrupted"
                     val badgeCol = when {

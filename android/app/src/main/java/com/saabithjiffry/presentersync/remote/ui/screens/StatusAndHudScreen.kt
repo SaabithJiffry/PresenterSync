@@ -391,7 +391,7 @@ internal fun StatusAndActionsCard(
                                 color = Color(0xFFD97706)
                             )
                         }
-                        if (conn.osMicMutedDrift) {
+                        if (cfg.enableAlertNotifications && conn.osMicMutedDrift) {
                             Text(
                                 text = "OS Mic Muted - Windows hardware/privacy switch is muting the Host mic while LIVE",
                                 style = MaterialTheme.typography.labelMedium,
@@ -399,7 +399,7 @@ internal fun StatusAndActionsCard(
                                 color = Color(0xFFDC2626)
                             )
                         }
-                        if (conn.lowDiskWarnLevel > 0) {
+                        if (cfg.enableAlertNotifications && conn.lowDiskWarnLevel > 0) {
                             Text(
                                 text = if (conn.lowDiskWarnLevel >= 2) "LOW DISK CRITICAL - ${conn.lowDiskMb} MB free on Host recording drive" else "Low disk space - ${conn.lowDiskMb} MB free on Host recording drive",
                                 style = MaterialTheme.typography.labelMedium,
@@ -407,7 +407,7 @@ internal fun StatusAndActionsCard(
                                 color = if (conn.lowDiskWarnLevel >= 2) Color(0xFFDC2626) else Color(0xFFD97706)
                             )
                         }
-                        if (conn.sceneFreezeState == "frozen" || conn.sceneFreezeState == "disconnected" || conn.sceneFreezeState == "corrupted") {
+                        if (cfg.enableAlertNotifications && (conn.sceneFreezeState == "frozen" || conn.sceneFreezeState == "disconnected" || conn.sceneFreezeState == "corrupted")) {
                             val frzLabel = when (conn.sceneFreezeState) {
                                 "disconnected" -> "SIGNAL LOST"
                                 "corrupted" -> "FEED CORRUPTED"
@@ -421,7 +421,7 @@ internal fun StatusAndActionsCard(
                                 color = if (conn.sceneFreezeState == "frozen") Color(0xFFD97706) else Color(0xFFDC2626)
                             )
                         }
-                        if (!conn.isMuted && (conn.micNoSignalState == "no_signal" || conn.deadMicWarn)) {
+                        if (cfg.enableAlertNotifications && !conn.isMuted && (conn.micNoSignalState == "no_signal" || conn.deadMicWarn)) {
                             Text(
                                 text = "Mic is unmuted but no audio signal detected - check mic connection or transmitter power",
                                 style = MaterialTheme.typography.labelMedium,
@@ -429,7 +429,7 @@ internal fun StatusAndActionsCard(
                                 color = Color(0xFFDC2626)
                             )
                         }
-                        if (conn.voiceWhileMuted && conn.isMuted) {
+                        if (cfg.enableAlertNotifications && conn.voiceWhileMuted && conn.isMuted) {
                             Text(
                                 text = "⚠ You're on mute — mic signal detected on Host",
                                 style = MaterialTheme.typography.labelMedium,

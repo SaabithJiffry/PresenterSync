@@ -333,16 +333,20 @@ class FloatingHudForegroundService : LifecycleService() {
                         if (!warnedOvertimeThisRun) {
                             warnedOvertimeThisRun = true
                             warned2mThisRun = true
-                            hapticAlertPlayer.play(HapticAlertType.TIMER_OVERTIME, cfg)
+                            if (cfg.enableAlertNotifications) {
+                                hapticAlertPlayer.play(HapticAlertType.TIMER_OVERTIME, cfg)
+                            }
                         }
                     } else if (conn.timerRemainingSec <= 120) {
                         if (!warned2mThisRun) {
                             warned2mThisRun = true
-                            hapticAlertPlayer.play(HapticAlertType.TIMER_WARNING_2M, cfg)
+                            if (cfg.enableAlertNotifications) {
+                                hapticAlertPlayer.play(HapticAlertType.TIMER_WARNING_2M, cfg)
+                            }
                         }
                     }
                 }
-                if (conn.voiceWhileMuted && !prevVoiceWhileMuted) {
+                if (conn.voiceWhileMuted && !prevVoiceWhileMuted && cfg.enableAlertNotifications) {
                     hapticAlertPlayer.play(HapticAlertType.SPEAKING_WHILE_MUTED, cfg)
                 }
                 prevVoiceWhileMuted = conn.voiceWhileMuted
@@ -359,7 +363,7 @@ class FloatingHudForegroundService : LifecycleService() {
                         if (cfg.enableAudioCue) {
                             audioCuePlayer.playMuteCue(ev.isMuted)
                         }
-                        if (cfg.enableMuteToast) {
+                        if (cfg.enableMuteToast && cfg.enableAlertNotifications) {
                             val (anchor, pillH) = overlayManager.currentAnchorForToast()
                             toastBannerManager.showMuteToast(ev.isMuted, cfg, anchor.x, anchor.y, pillH)
                         }
@@ -371,24 +375,26 @@ class FloatingHudForegroundService : LifecycleService() {
                         overlayManager.flashPill(ev.durationMs)
                     }
                     is RemoteEvent.StageNudge -> {
-                        hapticAlertPlayer.play(HapticAlertType.STAGE_NUDGE, cfg)
-                        val (anchor, pillH) = overlayManager.currentAnchorForToast()
-                        val accentCol = runCatching {
-                            val h = com.saabithjiffry.presentersync.remote.config.HudColorPalettes.normalizeColorHex(ev.accentHex, "#F59E0B")
-                            android.graphics.Color.parseColor(h)
-                        }.getOrDefault(android.graphics.Color.parseColor("#F59E0B"))
-                        toastBannerManager.showAlertToast(
-                            message = "${ev.sender}: ${ev.message}",
-                            accentDotColor = accentCol,
-                            cfg = cfg,
-                            anchorX = anchor.x,
-                            anchorY = anchor.y,
-                            pillHeightPx = pillH,
-                            durationMs = 4500L
-                        )
+                        if (cfg.enableAlertNotifications) {
+                            hapticAlertPlayer.play(HapticAlertType.STAGE_NUDGE, cfg)
+                            val (anchor, pillH) = overlayManager.currentAnchorForToast()
+                            val accentCol = runCatching {
+                                val h = com.saabithjiffry.presentersync.remote.config.HudColorPalettes.normalizeColorHex(ev.accentHex, "#F59E0B")
+                                android.graphics.Color.parseColor(h)
+                            }.getOrDefault(android.graphics.Color.parseColor("#F59E0B"))
+                            toastBannerManager.showAlertToast(
+                                message = "${ev.sender}: ${ev.message}",
+                                accentDotColor = accentCol,
+                                cfg = cfg,
+                                anchorX = anchor.x,
+                                anchorY = anchor.y,
+                                pillHeightPx = pillH,
+                                durationMs = 4500L
+                            )
+                        }
                     }
                     RemoteEvent.VoiceWhileMutedAlert -> {
-                        if (cfg.enableVoiceWhileMutedAlert) {
+                        if (cfg.enableAlertNotifications && cfg.enableVoiceWhileMutedAlert) {
                             val (anchor, pillH) = overlayManager.currentAnchorForToast()
                             toastBannerManager.showAlertToast(
                                 message = "You're on mute — mic signal detected",

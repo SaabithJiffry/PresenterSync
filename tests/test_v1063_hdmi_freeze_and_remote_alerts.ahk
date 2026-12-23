@@ -241,5 +241,91 @@ EvaluateSceneFreezeSample(cfgGen, stGen, { sourceName: "Video Capture Device", s
 AssertEq(stGen.sceneFreezeState, "frozen", "#1e: Genuine frozen HDMI capture reliably triggers FEED FROZEN")
 AssertEq(_FormatFreezeReasonLabel(stGen.sceneFreezeReason), "Presenter screen changed while HDMI capture stayed frozen", "#1e: Reason label preserved cleanly")
 
+; =============================================================================
+; #2: Cross-Remote Alert Notifications Toggle & 100% Suppression Parity
+; =============================================================================
+remSrc := FileRead(A_LineFile "\..\..\PresenterSync_Remote.ahk", "UTF-8")
+
+; #2a: Windows Remote exposes 1-click Alert Notifications in Tray, Mic/Scene Pill menu, and top of Connection UI
+AssertTrue(InStr(remSrc, '_AddRemoteCheckedMenuItem(A_TrayMenu, "Alert Notifications"') > 0, "#2a: Top-level Tray menu (and Mic pill right-click) exposes 1-click Alert Notifications")
+AssertTrue(InStr(remSrc, '_AddRemoteCheckedMenuItem(scMenu, "Alert Notifications"') > 0, "#2a: Scene pill right-click menu exposes 1-click Alert Notifications")
+posQuickPair := InStr(remSrc, "Quick Pair (Recommended)")
+posAlertsTop := InStr(remSrc, "Alert Notifications (Main Display Only):")
+posNetMode := InStr(remSrc, 'AddThemedCtrl(dlg, "Text", "xm w360 y+10", "Network Mode:")')
+AssertTrue(posQuickPair > 0 && posAlertsTop > posQuickPair && posAlertsTop < posNetMode, "#2a: Alert Notifications switch placed prominently near top of ShowRemoteConnectionUI (above manual LAN/WAN fields)")
+AssertTrue(InStr(remSrc, "ToggleRemoteAlertNotifications(cfg, state, newVal :=") > 0, "#2a: Centralized ToggleRemoteAlertNotifications helper defined")
+AssertTrue(InStr(remSrc, 'cfg.HasOwnProp("EnableMuteToast") && cfg.EnableMuteToast && (!cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications)') > 0, "#2a: Mute toast respects master EnableAlertNotifications toggle")
+AssertTrue(InStr(remSrc, "HideCaptureSafeMicroToast()") > 0 && InStr(remSrc, "HideRemoteFreezeBanner(state)") > 0, "#2a: Disabling notifications immediately dismisses all visible banners & micro-toasts")
+
+; #2b: Browser Web Remote compact Alerts: ON/OFF toggle & suppression parity
+webHtml := BuildWebRemoteHtml("10.6.2", 4456)
+AssertTrue(InStr(webHtml, 'id="alertsBtn"') > 0, "#2b: Web Remote renders compact Alerts: ON/OFF header toggle")
+AssertTrue(InStr(webHtml, 'ps_web_alerts_enabled') > 0 && InStr(webHtml, 'applyAlertsEnabled') > 0, "#2b: Web Remote persists Alerts toggle in localStorage")
+AssertTrue(InStr(webHtml, 'if(!alertsEnabled&&!force)return;') > 0, "#2b: Web Remote showToast suppresses alert toasts when Alerts OFF")
+AssertTrue(InStr(webHtml, 'fBad=(alertsEnabled&&(fSt==="frozen"||fLost||fCorrupt))') > 0, "#2b: Web Remote suppresses FEED FROZEN/CORRUPTED/SIGNAL LOST banners when Alerts OFF")
+AssertTrue(InStr(webHtml, 'noSigNow=(alertsEnabled&&!m.isMuted') > 0 && InStr(webHtml, 'clipNow=(alertsEnabled&&!m.isMuted') > 0, "#2b: Web Remote suppresses No Mic Signal & Audio Clipping banners when Alerts OFF")
+
+; =============================================================================
+; #3: Windows Remote Alerts Strictly Pinned to OS Main / Primary Display
+; =============================================================================
+AssertTrue(InStr(remSrc, "CaptureSafety.ForcePrimaryMonitorPopups := true") > 0, "#3a: Windows Remote enables CaptureSafety.ForcePrimaryMonitorPopups at startup")
+AssertTrue(InStr(remSrc, "ClampPopupToPrimaryMonitorWorkArea(fGui.Hwnd") > 0, "#3a: ShowRemoteFreezeBanner clamps strictly to OS Primary Monitor")
+AssertTrue(InStr(remSrc, "ClampPopupToPrimaryMonitorWorkArea(bGui.Hwnd") > 0, "#3a: ShowRemoteDeadMicBanner clamps strictly to OS Primary Monitor")
+AssertTrue(InStr(remSrc, "ClampPopupToPrimaryMonitorWorkArea(vGui.Hwnd") > 0, "#3a: EvaluateRemoteVersionMismatchPrompt clamps strictly to OS Primary Monitor")
+AssertTrue(InStr(remSrc, "ReclampRemoteAlertBannersToPrimary(state)") > 0, "#3a: WM_DISPLAYCHANGE reclamps active Remote banners to Primary Monitor")
+
+; #3b: Live CaptureSafety Primary Monitor clamping & ForcePrimaryMonitorPopups verification
+primWa := GetPrimaryMonitorWorkArea()
+AssertTrue(IsObject(primWa) && primWa.right > primWa.left && primWa.bottom > primWa.top, "#3b: GetPrimaryMonitorWorkArea returns valid non-empty OS Primary work area")
+
+prevForce := CaptureSafety.ForcePrimaryMonitorPopups
+CaptureSafety.ForcePrimaryMonitorPopups := true
+try {
+    ; Create a dummy popup initially placed far off-primary (simulating extended display right & negative left)
+    gAlert := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "RemotePrimaryClampTest")
+    gAlert.Add("Text", "xm w420", "FEED FROZEN — Test Primary Display Clamp")
+    gAlert.Show("x2800 y120 AutoSize NoActivate Hide")
+    okClamp1 := ClampPopupToPrimaryMonitorWorkArea(gAlert.Hwnd, 84, false)
+    rc1 := Buffer(16, 0)
+    DllCall("user32\GetWindowRect", "Ptr", gAlert.Hwnd, "Ptr", rc1, "Int")
+    l1 := NumGet(rc1, 0, "Int"), t1 := NumGet(rc1, 4, "Int"), r1 := NumGet(rc1, 8, "Int"), b1 := NumGet(rc1, 12, "Int")
+    AssertTrue(okClamp1 && l1 >= primWa.left && r1 <= primWa.right && t1 >= primWa.top && b1 <= primWa.bottom,
+        "#3c: Off-primary right popup clamps 100% inside OS Primary Monitor (0px bleed)")
+
+    ; Simulate negative left extended monitor coordinates
+    DllCall("user32\SetWindowPos", "Ptr", gAlert.Hwnd, "Ptr", -1, "Int", -1400, "Int", 60, "Int", 0, "Int", 0, "UInt", 0x0011)
+    okClamp2 := ClampPopupToPrimaryMonitorWorkArea(gAlert.Hwnd, 24, true)
+    DllCall("user32\GetWindowRect", "Ptr", gAlert.Hwnd, "Ptr", rc1, "Int")
+    l2 := NumGet(rc1, 0, "Int"), t2 := NumGet(rc1, 4, "Int"), r2 := NumGet(rc1, 8, "Int"), b2 := NumGet(rc1, 12, "Int")
+    AssertTrue(okClamp2 && l2 >= primWa.left && r2 <= primWa.right && t2 >= primWa.top && b2 <= primWa.bottom,
+        "#3c: Negative-coordinate extended popup clamps 100% inside OS Primary Monitor (0px bleed)")
+
+    ; Shared GetPresentingMonitorWorkArea MUST return Primary when ForcePrimaryMonitorPopups=true
+    presWa := CaptureSafety.GetPresentingMonitorWorkArea({ MicGui: gAlert })
+    AssertEq(presWa.left, primWa.left, "#3d: ForcePrimaryMonitorPopups forces GetPresentingMonitorWorkArea.left == Primary")
+    AssertEq(presWa.right, primWa.right, "#3d: ForcePrimaryMonitorPopups forces GetPresentingMonitorWorkArea.right == Primary")
+
+    ; ShowCaptureSafeMicroToast with ForcePrimaryMonitorPopups=true clamps strictly inside Primary
+    okToast := ShowCaptureSafeMicroToast("Remote Primary-Only Toast Test", 1000, gAlert.Hwnd)
+    AssertTrue(okToast && IsObject(CaptureSafety._MicroToastGui), "#3d: ShowCaptureSafeMicroToast renders cleanly")
+    if (IsObject(CaptureSafety._MicroToastGui)) {
+        rcT := Buffer(16, 0)
+        DllCall("user32\GetWindowRect", "Ptr", CaptureSafety._MicroToastGui.Hwnd, "Ptr", rcT, "Int")
+        tl := NumGet(rcT, 0, "Int"), tt := NumGet(rcT, 4, "Int"), tr := NumGet(rcT, 8, "Int"), tb := NumGet(rcT, 12, "Int")
+        AssertTrue(tl >= primWa.left && tr <= primWa.right && tt >= primWa.top && tb <= primWa.bottom,
+            "#3d: MicroToast stays 100% inside OS Primary Monitor with ForcePrimaryMonitorPopups=true")
+        HideCaptureSafeMicroToast()
+    }
+    gAlert.Destroy()
+} finally {
+    CaptureSafety.ForcePrimaryMonitorPopups := prevForce
+}
+
+; Verify mixed-DPI & negative extended-monitor pure math: Primary [0..1366] x [0..728] while Extended sits at [-1920..0] or [1366..3286]
+primDpiWa := { left: 0, top: 0, right: 1366, bottom: 728 }
+posDpi := CaptureSafety.ComputeSingleMonitorPopupPos(460, 120, primDpiWa, 84, false)
+AssertTrue(posDpi.x >= 0 && (posDpi.x + posDpi.w) <= 1366 && posDpi.y >= 0 && (posDpi.y + posDpi.h) <= 728,
+    "#3e: Mixed-DPI 1366x768 @ 150% Primary work area clamps popup with 0px bleed to adjacent extended monitor")
+
 try FileAppend("PASS=" passed " FAIL=" failed "`n", "*")
 ExitApp(failed > 0 ? 1 : 0)

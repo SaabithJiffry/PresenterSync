@@ -176,6 +176,7 @@ data class RemoteConfig(
     val sleekCorners: Boolean = false,
     val aggressivePulse: Boolean = false,
     val enableAudioCue: Boolean = false,
+    val enableAlertNotifications: Boolean = true,
     val enableMuteToast: Boolean = false,
     val enableVoiceWhileMutedAlert: Boolean = true,
     val enableHapticAlerts: Boolean = true,
@@ -483,6 +484,7 @@ class RemoteConfigStore private constructor(
             sleekCorners = prefs.getBoolean("sleekCorners", false),
             aggressivePulse = prefs.getBoolean("aggressivePulse", false),
             enableAudioCue = prefs.getBoolean("enableAudioCue", false),
+            enableAlertNotifications = prefs.getBoolean("enableAlertNotifications", true),
             enableMuteToast = prefs.getBoolean("enableMuteToast", false),
             enableVoiceWhileMutedAlert = prefs.getBoolean("enableVoiceWhileMutedAlert", true),
             enableHapticAlerts = prefs.getBoolean("enableHapticAlerts", true),
@@ -655,6 +657,7 @@ class RemoteConfigStore private constructor(
             sleekCorners = false,
             aggressivePulse = false,
             enableAudioCue = false,
+            enableAlertNotifications = true,
             enableMuteToast = false,
             enableVoiceWhileMutedAlert = true,
             enableHudClickActions = true,
@@ -804,6 +807,7 @@ class RemoteConfigStore private constructor(
             .putBoolean("sleekCorners", c.sleekCorners)
             .putBoolean("aggressivePulse", c.aggressivePulse)
             .putBoolean("enableAudioCue", c.enableAudioCue)
+            .putBoolean("enableAlertNotifications", c.enableAlertNotifications)
             .putBoolean("enableMuteToast", c.enableMuteToast)
             .putBoolean("hideFromScreenCapture", c.hideFromScreenCapture)
             .putBoolean("confirmBeforeStopRecording", c.confirmBeforeStopRecording)

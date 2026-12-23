@@ -1078,6 +1078,12 @@ private fun SmartBoardErgonomicsCard(
                 onCheckedChange = { v -> configStore.update { it.copy(enableAudioCue = v) } }
             )
             ExplorerSettingToggleRow(
+                title = "Enable Alert Notifications",
+                subtitle = "Show pop-up toasts & banners (Feed Frozen, Clipping, Rec Reminder, Stage Nudges, Mic Alerts); never hides Mute pill",
+                checked = cfg.enableAlertNotifications,
+                onCheckedChange = { v -> configStore.update { it.copy(enableAlertNotifications = v) } }
+            )
+            ExplorerSettingToggleRow(
                 title = "Show 2s Floating Mute Toast",
                 subtitle = "Display brief 'Mic: MUTED' / 'Mic: LIVE' Explorer badge near the pill",
                 checked = cfg.enableMuteToast,

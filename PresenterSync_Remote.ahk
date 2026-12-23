@@ -851,6 +851,7 @@ class RemoteState {
 AppConfig := RemoteConfig()
 if (IsSet(CaptureSafety))
     CaptureSafety.SetGlobalExclude(AppConfig.ExcludeFromCapture)
+CaptureSafety.ForcePrimaryMonitorPopups := true ; #3: Pin ALL Windows Remote alerts strictly to OS Main / Primary Display
 Theme.Init(AppConfig.ThemeMode)
 AppState := RemoteState(AppConfig)
 DiagnosticLogger.BindContext(AppConfig, AppState)
@@ -1039,7 +1040,8 @@ HandleRemoteAuthFailure(cfg, state, ws, statusCode, trayMsg) {
     CloseRemoteSocketRef(ws, state, true)
     RefreshRemoteMicHudAlpha(cfg, state)
     state.NotifyTrayStatus()
-    TrayTip(trayMsg, "PresenterSync Remote", 3)
+    if (trayMsg != "" && (!IsObject(cfg) || !cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications))
+        TrayTip(trayMsg, "PresenterSync Remote", 3)
 }
 
 ApplyRemoteRelayTelemetryPacket(cfg, state, telObj) {
@@ -1579,8 +1581,10 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
             HandleRemoteAuthFailure(cfg, state, ws, isMissingPw ? "pw_required" : "auth_failed",
                 "Host Bridge authentication failed (" (ev.reason != "" ? ev.reason : "Invalid code/token") "). Re-pair in Change OBS Connection.")
         } else if (ev.kind = "flash_pill") {
-            hwnd := (state.HasOwnProp("MicGui") && IsObject(state.MicGui)) ? state.MicGui.Hwnd : 0
-            ShowCaptureSafeMicroToast("Host flashed this pill!", ev.HasOwnProp("durationMs") ? ev.durationMs : 1800, hwnd)
+            if (!cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications) {
+                hwnd := (state.HasOwnProp("MicGui") && IsObject(state.MicGui)) ? state.MicGui.Hwnd : 0
+                ShowCaptureSafeMicroToast("Host flashed this pill!", ev.HasOwnProp("durationMs") ? ev.durationMs : 1800, hwnd)
+            }
         } else if (ev.kind = "mute_state" || ev.kind = "sync_resync") {
             CancelRemoteBridgeHandshakeWatchdog(state)
             if (ev.HasOwnProp("hostBootId") && ev.hostBootId != "" && ev.hostBootId != state.hostBootId) {
@@ -1642,7 +1646,7 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
             if (IsSet(ApplyRemoteSceneAppearance) && cfg.HasOwnProp("ShowSceneIndicator") && cfg.ShowSceneIndicator)
                 try ApplyRemoteSceneAppearance(cfg, state)
             state.NotifyTrayStatus()
-            if (!state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners)
+            if ((!state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners) && (!cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications))
                 ShowCaptureSafeMicroToast("Session Reset by Host", 2500)
         } else if (ev.kind = "nack") {
             wasOpt := (state.HasOwnProp("_optimisticMutePending") && state._optimisticMutePending)
@@ -1651,8 +1655,9 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
                 try TrySendWsText(ws, BuildRemoteBridgeSyncReqJson(cfg))
             if (IsSet(DiagnosticLogger))
                 try DiagnosticLogger.RecordBreadcrumb("Bridge", "CommandNack", ev.action " code=" ev.code " reason=" ev.reason)
-            if (ev.code = "forbidden" || ev.code = "panic_locked" || ev.code = "no_target_scene"
-                || ev.code = "obs_offline" || ev.code = "role_denied" || ev.code = "input_paused" || ev.code = "confirm_required")
+            if ((!cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications)
+                && (ev.code = "forbidden" || ev.code = "panic_locked" || ev.code = "no_target_scene"
+                || ev.code = "obs_offline" || ev.code = "role_denied" || ev.code = "input_paused" || ev.code = "confirm_required"))
                 ShowCaptureSafeMicroToast("Host declined '" ev.action "': " (ev.reason != "" ? ev.reason : ev.code), 2800)
         } else if (ev.kind = "close_remote") {
             if (state.HasOwnProp("onRemoteCloseSignal") && IsObject(state.onRemoteCloseSignal))
@@ -1735,7 +1740,8 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
             if (pkt.HasOwnProp("clockSkewRejected") && pkt.clockSkewRejected && (!IsSet(g_IsTestMode) || !g_IsTestMode)) {
                 if (!state.HasOwnProp("_lastSkewWarnTick") || (A_TickCount - state._lastSkewWarnTick) >= 60000) {
                     state._lastSkewWarnTick := A_TickCount
-                    try TrayTip("WAN Relay message rejected (>5 min clock skew). Sync system clock on Host and Remote.", "PresenterSync Remote", 2)
+                    if (!cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications)
+                        try TrayTip("WAN Relay message rejected (>5 min clock skew). Sync system clock on Host and Remote.", "PresenterSync Remote", 2)
                 }
             }
             return
@@ -1963,6 +1969,7 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
                 state.currentAlpha := GetRemoteEffectiveAlpha(state)
                 ApplyMicAppearance(cfg, state)
                 state.NotifyTrayStatus()
+                if (!cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications)
                 TrayTip("Audio source '" cfg.TargetMicName "' was not found in OBS Studio.", "PresenterSync Remote", 2)
             } else if (RegExMatch(msg, '"inputMuted"\s*:\s*(true|false)', &matchMuted)) {
                 CancelRemoteOptimisticReconcile(state)
@@ -1989,7 +1996,8 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
                     state.connStatus := "mic_error"
                     state.NotifyTrayStatus()
                 }
-                ShowCaptureSafeMicroToast("PresenterSync Remote: Audio source '" cfg.TargetMicName "' not found in OBS", 2500)
+                if (IsObject(cfg) && (!cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications))
+            ShowCaptureSafeMicroToast("PresenterSync Remote: Audio source '" cfg.TargetMicName "' not found in OBS", 2500)
             } else if (state.connStatus = "mic_error" && RegExMatch(msg, '"result"\s*:\s*true')) {
                 state.connStatus := "connected"
                 state.NotifyTrayStatus()
@@ -2226,6 +2234,7 @@ OnRemoteDisplayChange(cfg, state, wParam, lParam, msg, hwnd) {
             }
         }
     }
+    ReclampRemoteAlertBannersToPrimary(state)
 }
 
 RemoteHeartbeatTick(cfg, state) {
@@ -2301,7 +2310,7 @@ SyncRemoteMuteState(cfg, state, newMuted, isOptimistic := false) {
         if (!isOptimistic) {
             if (cfg.HasOwnProp("EnableAudioCue") && cfg.EnableAudioCue)
                 PlayMuteAudioCue(newMuted)
-            if (cfg.HasOwnProp("EnableMuteToast") && cfg.EnableMuteToast)
+            if (cfg.HasOwnProp("EnableMuteToast") && cfg.EnableMuteToast && (!cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications))
                 ShowMuteToast(newMuted)
         }
     } else if (!isOptimistic) {
@@ -3005,6 +3014,8 @@ ShowRemoteSceneSwitcherMenu(cfg, state, showNow := true) {
         try scMenu.Disable("Transition (Preview <-> Program)")
         try scMenu.Disable("Reset Active Program Scene")
     }
+    scMenu.Add()
+    _AddRemoteCheckedMenuItem(scMenu, "Alert Notifications", (*) => ToggleRemoteAlertNotifications(cfg, state), !cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications)
     scMenu.Add("Hide Active Scene Indicator", ToggleRemoteSceneIndicator.Bind(cfg, state))
     if (IsObject(state))
         state._activeRemoteScenePopupMenu := scMenu
@@ -3080,14 +3091,14 @@ EvaluateRemoteVersionMismatchPrompt(cfg, state, hostVer) {
             Theme.RegisterControl(vGui, btnDis, "Button")
         }
         vGui.Show("AutoSize NoActivate Hide")
-        if (IsSet(ClampPopupToMonitorWorkArea)) {
-            ClampPopupToMonitorWorkArea(vGui.Hwnd, state, 24, true)
+        if (IsSet(ClampPopupToPrimaryMonitorWorkArea)) {
+            ClampPopupToPrimaryMonitorWorkArea(vGui.Hwnd, 24, true)
             DllCall("user32\ShowWindow", "Ptr", vGui.Hwnd, "Int", 4)
             DllCall("user32\SetWindowPos", "Ptr", vGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
         } else {
             vGui.GetPos(, , &gw, &gh)
-            MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
-            vGui.Show("x" (mL + Round(((mR - mL) - gw) / 2)) " y" (mB - gh - 24) " NoActivate")
+            wa := IsSet(GetPrimaryMonitorWorkArea) ? GetPrimaryMonitorWorkArea() : { left: 0, top: 0, right: A_ScreenWidth, bottom: A_ScreenHeight }
+            vGui.Show("x" (wa.left + Round(((wa.right - wa.left) - gw) / 2)) " y" (wa.bottom - gh - 24) " NoActivate")
             WinSetAlwaysOnTop(1, "ahk_id " vGui.Hwnd)
         }
         state._remoteVersionBannerGui := vGui
@@ -3172,6 +3183,54 @@ ImportRemotePreferencesJson(cfg, state, sourcePath) {
     return res
 }
 
+ToggleRemoteAlertNotifications(cfg, state, newVal := "") {
+    if (!IsObject(cfg))
+        return false
+    nextOn := (newVal = "") ? !(cfg.HasOwnProp("EnableAlertNotifications") ? !!cfg.EnableAlertNotifications : true) : !!newVal
+    cfg.EnableAlertNotifications := nextOn
+    if (cfg.HasMethod("WriteBool"))
+        cfg.WriteBool("Alerts", "EnableAlertNotifications", nextOn)
+    if (!nextOn && IsObject(state)) {
+        HideRemoteFreezeBanner(state)
+        HideRemoteDeadMicBanner(state)
+        HideRemoteVersionMismatchBanner(state)
+        if (IsSet(HideStageNudgeBanner))
+            HideStageNudgeBanner()
+        if (IsSet(HideCaptureSafeMicroToast))
+            HideCaptureSafeMicroToast()
+    }
+    if (IsObject(state) && state.HasOwnProp("rebuildTrayFn") && state.rebuildTrayFn) {
+        try state.rebuildTrayFn.Call()
+    } else if (IsObject(state)) {
+        try BuildRemoteTrayMenu(cfg, state)
+    }
+    return nextOn
+}
+
+ReclampRemoteAlertBannersToPrimary(state) {
+    if (!IsObject(state) || !IsSet(ClampPopupToPrimaryMonitorWorkArea))
+        return 0
+    reclamped := 0
+    specs := [
+        ["_remoteFreezeBannerGui", 84, false],
+        ["_remoteDeadMicBannerGui", 148, false],
+        ["_remoteVersionBannerGui", 24, true]
+    ]
+    for _, sp in specs {
+        prop := sp[1]
+        if (state.HasOwnProp(prop) && IsObject(state.%prop%) && DllCall("user32\IsWindow", "Ptr", state.%prop%.Hwnd, "Int")) {
+            if (ClampPopupToPrimaryMonitorWorkArea(state.%prop%.Hwnd, sp[2], sp[3]))
+                reclamped += 1
+        }
+    }
+    global g_StageNudgeGui
+    if (IsSet(g_StageNudgeGui) && IsObject(g_StageNudgeGui) && DllCall("user32\IsWindow", "Ptr", g_StageNudgeGui.Hwnd, "Int")) {
+        if (ClampPopupToPrimaryMonitorWorkArea(g_StageNudgeGui.Hwnd, 22, false))
+            reclamped += 1
+    }
+    return reclamped
+}
+
 IsRemoteAlertCategoryAllowed(cfg, category) {
     if (!IsObject(cfg))
         return true
@@ -3252,12 +3311,12 @@ ShowRemoteFreezeBanner(cfg, state, alertState, sourceName := "", reason := "") {
         if (IsSet(Theme))
             Theme.RegisterControl(fGui, btnDis, "Button")
         fGui.Show("AutoSize NoActivate Hide")
-        if (IsSet(ClampPopupToMonitorWorkArea))
-            ClampPopupToMonitorWorkArea(fGui.Hwnd, state, 84, false)
+        if (IsSet(ClampPopupToPrimaryMonitorWorkArea))
+            ClampPopupToPrimaryMonitorWorkArea(fGui.Hwnd, 84, false)
         else {
             fGui.GetPos(, , &gw, &gh)
-            MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
-            fGui.Show("x" (mL + Round(((mR - mL) - gw) / 2)) " y" (mT + 84) " NoActivate")
+            wa := IsSet(GetPrimaryMonitorWorkArea) ? GetPrimaryMonitorWorkArea() : { left: 0, top: 0, right: A_ScreenWidth, bottom: A_ScreenHeight }
+            fGui.Show("x" (wa.left + Round(((wa.right - wa.left) - gw) / 2)) " y" (wa.top + 84) " NoActivate")
         }
         DllCall("user32\ShowWindow", "Ptr", fGui.Hwnd, "Int", 4)
         DllCall("user32\SetWindowPos", "Ptr", fGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
@@ -3313,12 +3372,12 @@ ShowRemoteDeadMicBanner(cfg, state) {
         if (IsSet(Theme))
             Theme.RegisterControl(bGui, btnDis, "Button")
         bGui.Show("AutoSize NoActivate Hide")
-        if (IsSet(ClampPopupToMonitorWorkArea))
-            ClampPopupToMonitorWorkArea(bGui.Hwnd, state, 148, false)
+        if (IsSet(ClampPopupToPrimaryMonitorWorkArea))
+            ClampPopupToPrimaryMonitorWorkArea(bGui.Hwnd, 148, false)
         else {
             bGui.GetPos(, , &gw, &gh)
-            MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
-            bGui.Show("x" (mL + Round(((mR - mL) - gw) / 2)) " y" (mT + 148) " NoActivate")
+            wa := IsSet(GetPrimaryMonitorWorkArea) ? GetPrimaryMonitorWorkArea() : { left: 0, top: 0, right: A_ScreenWidth, bottom: A_ScreenHeight }
+            bGui.Show("x" (wa.left + Round(((wa.right - wa.left) - gw) / 2)) " y" (wa.top + 148) " NoActivate")
         }
         DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
         DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
@@ -4503,6 +4562,7 @@ BuildRemoteTrayMenu(cfg, state) {
     A_TrayMenu.Add("Import Pairing QR Image...", (*) => _ImportQrFromWizard("", "", cfg, state))
     A_TrayMenu.Add("Open Quick Deck...", (*) => ShowRemoteTouchDeckGUI(cfg, state))
     _AddRemoteCheckedMenuItem(A_TrayMenu, "Show Mute Indicator", ToggleRemoteIndicator.Bind(cfg, state), cfg.ShowIndicator)
+    _AddRemoteCheckedMenuItem(A_TrayMenu, "Alert Notifications", (*) => ToggleRemoteAlertNotifications(cfg, state), (!cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications))
     A_TrayMenu.Add("Bring HUD to Front / Restart Pill", RestartRemoteHudPills.Bind(cfg, state))
     A_TrayMenu.Add()
 
@@ -4546,12 +4606,7 @@ BuildRemoteTrayMenu(cfg, state) {
     AppearanceMenu.Add("Visual Style && Sizing", StyleMenu)
 
     AlertsMenu := Menu()
-    _AddRemoteCheckedMenuItem(AlertsMenu, "Enable Alert Notifications (Pop-ups)", (*) => (
-        cfg.EnableAlertNotifications := !cfg.EnableAlertNotifications,
-        cfg.WriteBool("Alerts", "EnableAlertNotifications", cfg.EnableAlertNotifications),
-        (!cfg.EnableAlertNotifications ? (HideRemoteFreezeBanner(state), HideRemoteDeadMicBanner(state), HideRemoteVersionMismatchBanner(state), HideStageNudgeBanner()) : 0),
-        BuildRemoteTrayMenu(cfg, state)
-    ), (!cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications))
+    _AddRemoteCheckedMenuItem(AlertsMenu, "Enable Alert Notifications (Pop-ups)", (*) => ToggleRemoteAlertNotifications(cfg, state), (!cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications))
     AlertsMenu.Add()
     _AddRemoteCheckedMenuItem(AlertsMenu, "Aggressive Mute Pulse", ToggleRemotePulse.Bind(cfg, state), cfg.AggressivePulse)
     _AddRemoteCheckedMenuItem(AlertsMenu, "Mute Audio Cue (Beep)", ToggleAudioCue.Bind(cfg, state), cfg.EnableAudioCue)
@@ -5501,6 +5556,32 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     Theme.RegisterControl(dlg, btnImportQr, "Button")
     Theme.RegisterControl(dlg, btnPasteUri, "Button")
 
+    ; Prominent Master Alert Notifications Switch (Main Display Only; synced live with Tray & Pill menu)
+    dlg.SetFont("s9 w600", Theme.UiFont)
+    AddThemedCtrl(dlg, "Text", "xm w360 y+10", "Alert Notifications (Main Display Only):")
+    dlg.SetFont("s9 w400", Theme.UiFont)
+    masterAlertsOn := !cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications
+    chkAlertsMaster := AddThemedCtrl(dlg, "Checkbox", "xm w360 y+4" (masterAlertsOn ? " Checked" : ""), "Enable Alert Notifications (Pop-ups; never hides Mute pill)")
+    chkAlertMutedVoice := AddThemedCtrl(dlg, "Checkbox", "xm w176 y+4" ((!cfg.HasOwnProp("AlertMicMutedVoice") || cfg.AlertMicMutedVoice) ? " Checked" : ""), "Mic Muted Voice")
+    chkAlertDeadAir := AddThemedCtrl(dlg, "Checkbox", "x+8 yp w176" ((!cfg.HasOwnProp("AlertDeadAirMic") || cfg.AlertDeadAirMic) ? " Checked" : ""), "Dead-Air / No Signal")
+    chkAlertFeed := AddThemedCtrl(dlg, "Checkbox", "xm w176 y+4" ((!cfg.HasOwnProp("AlertFeedHealth") || cfg.AlertFeedHealth) ? " Checked" : ""), "Feed Frozen / Lost")
+    chkAlertVer := AddThemedCtrl(dlg, "Checkbox", "x+8 yp w176" ((!cfg.HasOwnProp("AlertVersionMismatch") || cfg.AlertVersionMismatch) ? " Checked" : ""), "Version Mismatch")
+    chkAlertNudges := AddThemedCtrl(dlg, "Checkbox", "xm w176 y+4" ((!cfg.HasOwnProp("AlertStageNudges") || cfg.AlertStageNudges) ? " Checked" : ""), "Manual Stage Nudges")
+    chkAlertClipping := AddThemedCtrl(dlg, "Checkbox", "x+8 yp w176" ((!cfg.HasOwnProp("AlertAudioClipping") || cfg.AlertAudioClipping) ? " Checked" : ""), "Audio Clipping (0 dBFS)")
+    chkAlertRecRem := AddThemedCtrl(dlg, "Checkbox", "xm w176 y+4" ((!cfg.HasOwnProp("AlertRecReminder") || cfg.AlertRecReminder) ? " Checked" : ""), "Rec Paused / Not Rec")
+    chkAlertStageTmr := AddThemedCtrl(dlg, "Checkbox", "x+8 yp w176" ((!cfg.HasOwnProp("AlertStageTimer") || cfg.AlertStageTimer) ? " Checked" : ""), "Stage Timer Warnings")
+    UpdateAlertChecks(*) {
+        en := !!chkAlertsMaster.Value
+        for _, cBox in [chkAlertMutedVoice, chkAlertDeadAir, chkAlertFeed, chkAlertVer, chkAlertNudges, chkAlertClipping, chkAlertRecRem, chkAlertStageTmr]
+            cBox.Enabled := en
+    }
+    OnMasterAlertsToggle(*) {
+        ToggleRemoteAlertNotifications(cfg, state, !!chkAlertsMaster.Value)
+        UpdateAlertChecks()
+    }
+    chkAlertsMaster.OnEvent("Click", OnMasterAlertsToggle)
+    UpdateAlertChecks()
+
     AddThemedCtrl(dlg, "Text", "xm w360 y+10 Center", "— Or Configure Manual LAN / WAN Details —", "Text", "muted")
 
     dlg.SetFont("s9 w600", Theme.UiFont)
@@ -5576,28 +5657,6 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     AddThemedCtrl(dlg, "Text", "xm w360 y+8", "Exact Audio Source Name:")
     editMic := AddThemedCtrl(dlg, "Edit", "xm w360", cfg.TargetMicName)
 
-    ; Granular Alert Notifications (#8 Part B — Parity with Android Remote; never hides core Mute pill)
-    dlg.SetFont("s9 w600", Theme.UiFont)
-    AddThemedCtrl(dlg, "Text", "xm w360 y+10", "Alert Notifications (Pop-up Banners):")
-    dlg.SetFont("s9 w400", Theme.UiFont)
-    masterAlertsOn := !cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications
-    chkAlertsMaster := AddThemedCtrl(dlg, "Checkbox", "xm w360 y+4" (masterAlertsOn ? " Checked" : ""), "Enable Alert Notifications (does not affect Mute pill)")
-    chkAlertMutedVoice := AddThemedCtrl(dlg, "Checkbox", "xm w176 y+4" ((!cfg.HasOwnProp("AlertMicMutedVoice") || cfg.AlertMicMutedVoice) ? " Checked" : ""), "Mic Muted Voice")
-    chkAlertDeadAir := AddThemedCtrl(dlg, "Checkbox", "x+8 yp w176" ((!cfg.HasOwnProp("AlertDeadAirMic") || cfg.AlertDeadAirMic) ? " Checked" : ""), "Dead-Air / No Signal")
-    chkAlertFeed := AddThemedCtrl(dlg, "Checkbox", "xm w176 y+4" ((!cfg.HasOwnProp("AlertFeedHealth") || cfg.AlertFeedHealth) ? " Checked" : ""), "Feed Frozen / Lost")
-    chkAlertVer := AddThemedCtrl(dlg, "Checkbox", "x+8 yp w176" ((!cfg.HasOwnProp("AlertVersionMismatch") || cfg.AlertVersionMismatch) ? " Checked" : ""), "Version Mismatch")
-    chkAlertNudges := AddThemedCtrl(dlg, "Checkbox", "xm w176 y+4" ((!cfg.HasOwnProp("AlertStageNudges") || cfg.AlertStageNudges) ? " Checked" : ""), "Manual Stage Nudges")
-    chkAlertClipping := AddThemedCtrl(dlg, "Checkbox", "x+8 yp w176" ((!cfg.HasOwnProp("AlertAudioClipping") || cfg.AlertAudioClipping) ? " Checked" : ""), "Audio Clipping (0 dBFS)")
-    chkAlertRecRem := AddThemedCtrl(dlg, "Checkbox", "xm w176 y+4" ((!cfg.HasOwnProp("AlertRecReminder") || cfg.AlertRecReminder) ? " Checked" : ""), "Rec Paused / Not Rec")
-    chkAlertStageTmr := AddThemedCtrl(dlg, "Checkbox", "x+8 yp w176" ((!cfg.HasOwnProp("AlertStageTimer") || cfg.AlertStageTimer) ? " Checked" : ""), "Stage Timer Warnings")
-    UpdateAlertChecks(*) {
-        en := !!chkAlertsMaster.Value
-        for _, cBox in [chkAlertMutedVoice, chkAlertDeadAir, chkAlertFeed, chkAlertVer, chkAlertNudges, chkAlertClipping, chkAlertRecRem, chkAlertStageTmr]
-            cBox.Enabled := en
-    }
-    chkAlertsMaster.OnEvent("Click", UpdateAlertChecks)
-    UpdateAlertChecks()
-
     ; #6 Test Alerts & Preview HUD Sandbox (isolated 3s [TEST] banner respecting alert toggles)
     AddThemedCtrl(dlg, "Text", "xm w360 y+8", "Test Alerts Sandbox (3s isolated preview):")
     remTestAlerts := ["Feed Frozen", "Feed Corrupted", "Mic Muted (Voice)", "Dead-Air Mic", "Audio Clipping", "Recording Paused", "Stage Nudge", "Stage Timer Warning"]
@@ -5605,8 +5664,8 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     btnRemTestAlert := AddThemedCtrl(dlg, "Button", "x+8 yp-1 w142 h26", "Send Test Alert (3s)")
     OnRemSendTestAlert(*) {
         spec := ResolveTestAlertSpec(ddlRemTestAlert.Text)
-        if (!IsRemoteAlertCategoryAllowed(cfg, spec.category)) {
-            ShowStageNudgeBanner("[TEST] '" spec.label "' alert is currently disabled in [Alerts]", "64748B", 2400, "Test Sandbox")
+        if (!cfg.EnableAlertNotifications || !IsRemoteAlertCategoryAllowed(cfg, spec.category)) {
+            statusTxt.Value := "Alert Notifications disabled for '" spec.label "' (no pop-up shown)"
             return
         }
         ShowStageNudgeBanner(spec.msg, spec.accent, 3000, "Test Sandbox")
