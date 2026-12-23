@@ -29,6 +29,7 @@ global g_IsTestMode := true
 #Include "%A_LineFile%\..\..\Lib\GUI_Config.ahk"
 #Include "%A_LineFile%\..\..\Lib\HudRenderer.ahk"
 #Include "%A_LineFile%\..\..\Lib\WebRemoteUI.ahk"
+#Include "%A_LineFile%\..\..\Lib\SelfUpdater.ahk"
 
 passed := 0
 failed := 0
@@ -326,6 +327,258 @@ primDpiWa := { left: 0, top: 0, right: 1366, bottom: 728 }
 posDpi := CaptureSafety.ComputeSingleMonitorPopupPos(460, 120, primDpiWa, 84, false)
 AssertTrue(posDpi.x >= 0 && (posDpi.x + posDpi.w) <= 1366 && posDpi.y >= 0 && (posDpi.y + posDpi.h) <= 728,
     "#3e: Mixed-DPI 1366x768 @ 150% Primary work area clamps popup with 0px bleed to adjacent extended monitor")
+
+; =============================================================================
+; #5: OBS Local Recording Performance — WebSocket Meter Coalescing, Freeze Throttle & Atomic Profile Batch
+; =============================================================================
+rxQ := []
+meterFrame := '{"op":5,"d":{"eventType":"InputVolumeMeters","eventData":{"inputs":[{"inputName":"Mic/Aux","inputLevelsMul":[[0.02,0.03,0.01]]}]}}}'
+muteEvt := '{"op":5,"d":{"eventType":"InputMuteStateChanged","eventData":{"inputName":"Mic/Aux","inputMuted":true}}}'
+sceneEvt := '{"op":5,"d":{"eventType":"CurrentProgramSceneChanged","eventData":{"sceneName":"Program: Laptop"}}}'
+
+; Interleave 250 InputVolumeMeters frames with mute & scene control events
+Loop 125
+    WebSocket.EnqueueRxTextFrame(rxQ, meterFrame, 256)
+WebSocket.EnqueueRxTextFrame(rxQ, muteEvt, 256)
+Loop 125
+    WebSocket.EnqueueRxTextFrame(rxQ, meterFrame, 256)
+WebSocket.EnqueueRxTextFrame(rxQ, sceneEvt, 256)
+
+AssertTrue(rxQ.Length <= 4, "#5a: 250 InputVolumeMeters frames coalesce in-place (queue len=" rxQ.Length " <= 4)")
+
+cfgPerfPath := A_Temp "\ps_v1063_perf_tmp_" A_TickCount ".ini"
+cfgPerf := Config(cfgPerfPath)
+cfgPerf.targetMicName := "Mic/Aux"
+cfgPerf.EnableWS := true
+cfgPerf.EnableZoom := false
+cfgPerf.ShowIndicator := false
+cfgPerf.ShowExtraHuds := false
+cfgPerf.FreezeMonitorEnabled := true
+cfgPerf.FreezeMonitorMode := "Auto"
+stPerf := OverlayState(cfgPerf)
+stPerf.obsConnected := true
+stPerf.isMuted := false
+stPerf.currentSceneName := "Main Camera"
+tDrain0 := A_TickCount
+drainRes := WebSocket.DrainRxQueueBounded(rxQ, (txt) => HandleObsMessage(cfgPerf, stPerf, "", txt), 12, 50)
+drainMs := A_TickCount - tDrain0
+AssertEq(drainRes.remaining, 0, "#5a: Bounded drain completes entire coalesced queue cleanly")
+AssertTrue(drainMs < 50, "#5a: Mute + Scene control events process in < 50ms under 250-meter burst (elapsed=" drainMs "ms)")
+AssertEq(stPerf.isMuted, true, "#5a: InputMuteStateChanged applied accurately after 250-frame meter burst")
+AssertEq(stPerf.currentSceneName, "Program: Laptop", "#5a: CurrentProgramSceneChanged applied accurately after 250-frame meter burst")
+cfgPerf.FlushDeferredWrites()
+stPerf.StopAllTimers()
+try FileDelete(cfgPerfPath)
+try FileDelete(cfgPerfPath ".bak")
+
+; #5b: SceneFreezeMonitor recording-aware cadence & in-flight guard
+AssertEq(GetSceneFreezePollIntervalMs(cfgPerf, stPerf), 1750, "#5b: FreezeMonitor poll interval is 1750ms when idle")
+stPerf.obsRecState := 1
+AssertEq(GetSceneFreezePollIntervalMs(cfgPerf, stPerf), 3500, "#5b: FreezeMonitor relaxes poll interval to 3500ms during active OBS local recording")
+fstPerf := EnsureFreezeState(stPerf)
+fstPerf.pollInFlight := true
+fstPerf._lastPollStart := A_TickCount
+prevSeq := fstPerf.pollSeq
+_PollSceneFreezeTick(cfgPerf, stPerf)
+AssertEq(fstPerf.pollSeq, prevSeq, "#5b: In-flight guard blocks overlapping GetSourceScreenshot poll")
+fstPerf.cachedScene := "Program: Laptop"
+fstPerf.cachedBestTarget := { name: "Cam", kind: "camera" }
+InvalidateFreezeMonitorTargetCache(stPerf)
+AssertEq(fstPerf.cachedScene, "", "#5b: InvalidateFreezeMonitorTargetCache clears cached scene target cleanly")
+
+; #5c: Atomic batched ApplyProfile avoids sequential IniWrite stalls
+tmpProfDir := A_Temp "\ps_v1063_prof_batch_" A_TickCount
+DirCreate(tmpProfDir)
+try {
+    profIni := tmpProfDir "\MicOverlay_Config.ini"
+    cfgBatch := Config(profIni)
+    cfgBatch.targetMicName := "Broadcast Mic"
+    cfgBatch.ShowText := true
+    cfgBatch.SaveProfile("StudioRoom")
+    cfgBatch.targetMicName := "Backup Mic"
+    tApply0 := A_TickCount
+    okProf := cfgBatch.ApplyProfile("StudioRoom")
+    applyMs := A_TickCount - tApply0
+    AssertTrue(okProf && cfgBatch.targetMicName = "Broadcast Mic", "#5c: Batched ApplyProfile restores saved settings accurately")
+    AssertTrue(applyMs < 1500, "#5c: Batched ApplyProfile avoids 13s sequential IniWrite stall (elapsed=" applyMs "ms)")
+} finally {
+    try DirDelete(tmpProfDir, true)
+}
+
+; =============================================================================
+; #6: OBS Local Recording Timer Ticks Live & Is Not Starved by 500ms Zoom Polls
+; =============================================================================
+stRec := OverlayState(Config(A_Temp "\ps_v1063_rec_tmp_" A_TickCount ".ini"))
+cfgRec := stRec.hudCfg
+cfgRec.EnableWS := true
+cfgRec.EnableZoom := true
+cfgRec.ShowIndicator := false
+cfgRec.ShowExtraHuds := true
+cfgRec.ShowRecTimer := true
+SyncRecState(cfgRec, stRec, 1, 0, "obs")
+AssertEq(stRec.obsRecState, 1, "#6a: OBS STARTED sets obsRecState == 1")
+AssertEq(stRec._recTimerRunning, true, "#6a: OBS STARTED arms _recTimerRunning == true")
+
+; Simulate 500ms Zoom poll calling SyncRecState(conf=0): must keep _recTimerRunning true without resetting timer
+SyncRecState(cfgRec, stRec, 0, -1, "conf")
+AssertEq(stRec.obsRecState, 1, "#6b: Conf idle sync preserves obsRecState == 1")
+AssertEq(stRec._recTimerRunning, true, "#6b: Conf idle sync keeps _recTimerRunning == true (no timer starvation)")
+
+; Simulate 3 seconds elapsed via anchor tick and invoke RecTimerTick
+stRec.obsRecAnchorTick := A_TickCount - 3100
+RecTimerTick(cfgRec, stRec)
+AssertTrue(stRec.obsRecElapsedSec >= 3 && stRec.recElapsedSec >= 3, "#6c: RecTimerTick advances obsRecElapsedSec & recElapsedSec live (" stRec.obsRecElapsedSec "s)")
+
+; Pause freezes elapsed duration and stops timer
+SyncRecState(cfgRec, stRec, 2, -1, "obs")
+AssertEq(stRec.obsRecState, 2, "#6d: PAUSED sets obsRecState == 2")
+AssertEq(stRec._recTimerRunning, false, "#6d: PAUSED stops _recTimerRunning")
+pausedSec := stRec.obsRecElapsedSec
+AssertTrue(pausedSec >= 3, "#6d: PAUSED preserves accumulated elapsed seconds (" pausedSec "s)")
+
+; Resume continues from exact accumulated anchorMs and re-arms timer
+SyncRecState(cfgRec, stRec, 1, -1, "obs")
+AssertEq(stRec.obsRecState, 1, "#6e: RESUMED sets obsRecState == 1")
+AssertEq(stRec._recTimerRunning, true, "#6e: RESUMED re-arms _recTimerRunning == true")
+stRec.obsRecAnchorTick := A_TickCount - 2100
+RecTimerTick(cfgRec, stRec)
+AssertTrue(stRec.obsRecElapsedSec >= pausedSec + 2, "#6e: RESUMED continues counting cleanly from paused duration (" stRec.obsRecElapsedSec "s)")
+
+; Stop clears elapsed seconds and stops timer
+SyncRecState(cfgRec, stRec, 0, -1, "obs")
+AssertEq(stRec.obsRecState, 0, "#6f: STOPPED sets obsRecState == 0")
+AssertEq(stRec.obsRecElapsedSec, 0, "#6f: STOPPED resets obsRecElapsedSec == 0")
+AssertEq(stRec._recTimerRunning, false, "#6f: STOPPED clears _recTimerRunning")
+stRec.StopAllTimers()
+try FileDelete(cfgRec.ConfigFile)
+
+; =============================================================================
+; #7: Dead-Mic Suppression While OS-Muted, Vertical Alert Stack Manager & SS_NOPREFIX
+; =============================================================================
+stDm := OverlayState(cfgRec)
+stDm.isMuted := false
+stDm.isStandby := false
+stDm.suppressNudgeBanners := true
+cfgRec.EnableDeadMicWatchdog := true
+cfgRec.DeadMicThresholdSec := 15
+cfgRec.EnableOsMuteDriftWatchdog := true
+
+; While OS mic is muted, 40s of 0.0 peak must NEVER trigger Dead-Mic alert
+EvaluateOsMicDrift(cfgRec, stDm, true, 10000, "USB Mic")
+AssertEq(stDm.osMicMuted, true, "#7a: Precondition osMicMuted == true")
+EvaluateDeadMicWatchdog(cfgRec, stDm, 0.0, true, 10000)
+EvaluateDeadMicWatchdog(cfgRec, stDm, 0.0, true, 55000)
+AssertEq(stDm.deadMicWarn, false, "#7a: Dead-Mic alert suppressed 100% while OS mic is muted")
+AssertEq(stDm.micNoSignalState, "ok", "#7a: micNoSignalState stays 'ok' while OS mic is muted")
+
+; Unmute OS mic -> 5s post-unmute grace window suppresses Dead-Mic immediately after OS unmute
+EvaluateOsMicDrift(cfgRec, stDm, false, 60000, "USB Mic")
+AssertEq(stDm.osMicMuted, false, "#7b: OS mic unmuted")
+EvaluateDeadMicWatchdog(cfgRec, stDm, 0.0, true, 62000)
+AssertEq(stDm.deadMicWarn, false, "#7b: Dead-Mic suppressed during 5s post-OS-unmute grace window")
+
+; After 5s grace expires, genuine dead-air still fires after 15s threshold
+EvaluateDeadMicWatchdog(cfgRec, stDm, 0.0, true, 66000)
+EvaluateDeadMicWatchdog(cfgRec, stDm, 0.0, true, 82000)
+AssertEq(stDm.deadMicWarn, true, "#7b: Genuine Dead-Mic still triggers after post-OS-unmute grace expires")
+
+; Engaging OS mute while Dead-Mic is active immediately clears Dead-Mic
+EvaluateOsMicDrift(cfgRec, stDm, true, 83000, "USB Mic")
+AssertEq(stDm.deadMicWarn, false, "#7c: Engaging OS mute auto-dismisses active Dead-Mic alert immediately")
+EvaluateOsMicDrift(cfgRec, stDm, false, 84000, "USB Mic")
+stDm.StopAllTimers()
+
+; #7d: Vertical Alert Stack Manager pure math & live HWND zero-overlap + reflow
+stackItems := [
+    { key: "rec_reminder", w: 460, h: 110, priority: 50 },
+    { key: "os_mic_muted", w: 484, h: 126, priority: 20 },
+    { key: "scene_freeze", w: 468, h: 108, priority: 30 }
+]
+negWa := { left: -1920, top: 0, right: 0, bottom: 1080 }
+stPos := ComputeAlertStackPositions(stackItems, negWa, 16, 10)
+AssertEq(stPos.Length, 3, "#7d: ComputeAlertStackPositions returns all 3 stacked banners")
+AssertEq(stPos[1].key, "os_mic_muted", "#7d: Highest priority (20) stacks first")
+AssertEq(stPos[2].key, "scene_freeze", "#7d: Priority 30 stacks second")
+AssertEq(stPos[3].key, "rec_reminder", "#7d: Priority 50 stacks third")
+AssertEq(stPos[1].y, 16, "#7d: First banner starts at topMargin=16")
+AssertEq(stPos[2].y, stPos[1].y + stPos[1].h + 10, "#7d: Second banner has exact 10px vertical gap (zero overlap)")
+AssertEq(stPos[3].y, stPos[2].y + stPos[2].h + 10, "#7d: Third banner has exact 10px vertical gap (zero overlap)")
+AssertTrue(stPos[1].x >= negWa.left && (stPos[1].x + stPos[1].w) <= negWa.right, "#7d: Stacked banners clamp inside negative-coordinate monitor")
+
+; Live HWND registration + reflow on dismiss
+CaptureSafety.ClearAlertBannerStack()
+gS1 := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "StackTest1")
+gS1.Add("Text", "xm w420 h80 +0x80", "OBS & Zoom Alert 1")
+gS1.Show("AutoSize NoActivate Hide")
+gS2 := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "StackTest2")
+gS2.Add("Text", "xm w420 h70 +0x80", "OBS & Zoom Alert 2")
+gS2.Show("AutoSize NoActivate Hide")
+RegisterAlertBanner("test_b1", gS1.Hwnd, "", 20, true)
+RegisterAlertBanner("test_b2", gS2.Hwnd, "", 30, true)
+rcS1 := Buffer(16, 0), rcS2 := Buffer(16, 0)
+DllCall("user32\GetWindowRect", "Ptr", gS1.Hwnd, "Ptr", rcS1, "Int")
+DllCall("user32\GetWindowRect", "Ptr", gS2.Hwnd, "Ptr", rcS2, "Int")
+s1Top := NumGet(rcS1, 4, "Int"), s1Bot := NumGet(rcS1, 12, "Int")
+s2Top := NumGet(rcS2, 4, "Int")
+AssertTrue(s2Top >= s1Bot + 10, "#7e: Live stacked alert HWNDs have >= 10px vertical gap (zero overlap: b1Bot=" s1Bot " b2Top=" s2Top ")")
+UnregisterAlertBanner("test_b1", "", true)
+DllCall("user32\GetWindowRect", "Ptr", gS2.Hwnd, "Ptr", rcS2, "Int")
+s2TopAfter := NumGet(rcS2, 4, "Int")
+AssertEq(s2TopAfter, s1Top, "#7e: Dismissing top alert reflows remaining banner cleanly to top slot")
+UnregisterAlertBanner("test_b2", "", true)
+gS1.Destroy(), gS2.Destroy()
+
+; #7f: SS_NOPREFIX (+0x80) verified on System Mic Muted banner body containing "OBS & Zoom"
+stAmp := { isMuted: false, osMicDeviceName: "Test Mic", osMicUnmuteFailedHw: false }
+ShowOsMicMutedBanner(cfgRec, stAmp, true)
+AssertTrue(IsObject(stAmp._osMicAlertBannerCtrls) && IsObject(stAmp._osMicAlertBannerCtrls.body), "#7f: ShowOsMicMutedBanner creates body text control")
+bodyStyle := DllCall("user32\GetWindowLongPtr", "Ptr", stAmp._osMicAlertBannerCtrls.body.Hwnd, "Int", -16, "Ptr")
+AssertTrue(!!(bodyStyle & 0x80), "#7f: System Mic Muted body text has SS_NOPREFIX (0x80) so 'OBS & Zoom' renders ampersand verbatim")
+DismissOsMicMutedBanner(stAmp)
+
+; =============================================================================
+; #8: Distinct Translucent Glass OS MUTE Styling (LIVE · OS MUTE vs MUTED · OS)
+; =============================================================================
+stLiveOs := _ResolveOsMicGlassStyle({ HudColorPreset: "Standard", MonoIcon: false }, "", false)
+stMutedOs := _ResolveOsMicGlassStyle({ HudColorPreset: "Standard", MonoIcon: false }, "", true)
+AssertEq(stLiveOs.bgRgb, "B45309", "#8a: OBS LIVE + OS Muted uses Warm Amber glass #B45309")
+AssertEq(stLiveOs.labelText, "LIVE · OS MUTE", "#8a: OBS LIVE + OS Muted label is 'LIVE · OS MUTE'")
+AssertEq(stLiveOs.iconLabel, "OS!", "#8a: OBS LIVE + OS Muted icon-only label is 'OS!'")
+AssertEq(stMutedOs.bgRgb, "7F1D1D", "#8b: OBS MUTED + OS Muted uses Crimson-Red glass #7F1D1D")
+AssertEq(stMutedOs.labelText, "MUTED · OS", "#8b: OBS MUTED + OS Muted label is 'MUTED · OS'")
+AssertEq(stMutedOs.iconLabel, "OS", "#8b: OBS MUTED + OS Muted icon-only label is 'OS'")
+AssertTrue(stLiveOs.bgRgb != stMutedOs.bgRgb && stLiveOs.labelText != stMutedOs.labelText, "#8c: OBS LIVE and OBS MUTED OS-mute states have unmistakably distinct fill and label")
+
+; =============================================================================
+; #9: SelfUpdater Stable vs Nightly Isolation & Rollback Target Verification (v10.6.2/v10.6.1/v10.6.0)
+; =============================================================================
+mockRelJson := '['
+    . '{"tag_name":"v10.6.0","name":"v10.6.0","draft":false,"prerelease":false,"html_url":"https://github.com/SaabithJiffry/PresenterSync/releases/tag/v10.6.0","body":"v10.6.0 notes","assets":[{"name":"PresenterSync.exe","size":3841536,"browser_download_url":"https://example.invalid/10.6.0/PresenterSync.exe"},{"name":"SHA256SUMS.txt","size":266,"browser_download_url":"https://example.invalid/10.6.0/SHA256SUMS.txt"}]},'
+    . '{"tag_name":"v10.6.3-rc1","name":"v10.6.3-rc1","draft":false,"prerelease":true,"html_url":"https://example.invalid/rc","body":"prerelease","assets":[]},'
+    . '{"tag_name":"v10.6.4","name":"v10.6.4","draft":true,"prerelease":false,"html_url":"https://example.invalid/draft","body":"draft","assets":[]},'
+    . '{"tag_name":"v10.6.2","name":"v10.6.2","draft":false,"prerelease":false,"html_url":"https://github.com/SaabithJiffry/PresenterSync/releases/tag/v10.6.2","body":"Fixed \"draft\":true and \"prerelease\":true handling in notes","assets":[{"name":"PresenterSync.exe","size":3904512,"browser_download_url":"https://example.invalid/10.6.2/PresenterSync.exe"},{"name":"SHA256SUMS.txt","size":266,"browser_download_url":"https://example.invalid/10.6.2/SHA256SUMS.txt"}]},'
+    . '{"tag_name":"v10.6.1","name":"v10.6.1","draft":false,"prerelease":false,"html_url":"https://github.com/SaabithJiffry/PresenterSync/releases/tag/v10.6.1","body":"v10.6.1 notes","assets":[{"name":"PresenterSync.exe","size":3869184,"browser_download_url":"https://example.invalid/10.6.1/PresenterSync.exe"},{"name":"SHA256SUMS.txt","size":266,"browser_download_url":"https://example.invalid/10.6.1/SHA256SUMS.txt"}]}'
+    . ']'
+parsedStable := ParseGitHubReleaseListJson(mockRelJson, "PresenterSync.exe")
+AssertEq(parsedStable.Length, 3, "#9a: ParseGitHubReleaseListJson excludes draft/prerelease while keeping v10.6.2 whose body mentions draft/prerelease")
+AssertEq(parsedStable[1].version, "10.6.2", "#9a: SemVer descending sort places v10.6.2 first")
+AssertEq(parsedStable[2].version, "10.6.1", "#9a: SemVer descending sort places v10.6.1 second")
+AssertEq(parsedStable[3].version, "10.6.0", "#9a: SemVer descending sort places v10.6.0 third")
+AssertEq(parsedStable[1].isLatestStable, true, "#9a: Highest SemVer v10.6.2 is marked Latest Stable")
+
+; Rollback from 10.6.3 -> v10.6.2, v10.6.1, v10.6.0 all available with strict Stable channel isolation
+rb1062 := ResolveStableReleaseSelection(parsedStable[1], "10.6.3", "aaaaaaaa", "PresenterSync.exe")
+rb1061 := ResolveStableReleaseSelection(parsedStable[2], "10.6.3", "aaaaaaaa", "PresenterSync.exe")
+rb1060 := ResolveStableReleaseSelection(parsedStable[3], "10.6.3", "aaaaaaaa", "PresenterSync.exe")
+AssertTrue(rb1062.ok && rb1062.channel = "Stable" && rb1062.rollbackAvailable, "#9b: Rollback to Stable v10.6.2 is available from v10.6.3")
+AssertTrue(rb1061.ok && rb1061.channel = "Stable" && rb1061.rollbackAvailable, "#9b: Rollback to Stable v10.6.1 is available from v10.6.3")
+AssertTrue(rb1060.ok && rb1060.channel = "Stable" && rb1060.rollbackAvailable, "#9b: Rollback to Stable v10.6.0 is available from v10.6.3")
+
+; Local pre-release 10.6.2 EXE (different SHA) sees stable_handoff to published Stable v10.6.2
+mockSums1062 := "97db188e33feadb1ec4e3ce72d3391adf8bdacdf3b3d6b8bdcc3dfebb81e8e93  PresenterSync.exe`n"
+ho1062 := ResolveStableReleaseSelection(parsedStable[1], "10.6.2", "e42010794dc5741e755241efd9ad77e058325364e1607a1147089cc59d9ee8ab", "PresenterSync.exe", { stableSumsText: mockSums1062 })
+AssertEq(ho1062.status, "stable_handoff", "#9c: Local pre-release 10.6.2 binary offers verified handoff to published Stable v10.6.2")
+AssertEq(ho1062.updateAvailable, true, "#9c: Stable v10.6.2 handoff enables 1-click install")
 
 try FileAppend("PASS=" passed " FAIL=" failed "`n", "*")
 ExitApp(failed > 0 ? 1 : 0)
