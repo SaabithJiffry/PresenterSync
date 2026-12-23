@@ -345,10 +345,11 @@ def main() -> int:
                         f"(() => {{ document.getElementById('codeIn').value = {json.dumps(code)}; document.getElementById('connBtn').click(); }})()"
                     )
                     ec.wait_for_condition(
-                        "Web Remote connected deck visible",
+                        "Web Remote connected deck visible and initial state hydrated",
                         lambda: cdp.eval_js(
                             "!document.getElementById('deck').classList.contains('hide') && "
-                            "(document.getElementById('st').textContent || '').toLowerCase().includes('connected')"
+                            "(document.getElementById('st').textContent || '').toLowerCase().includes('connected') && "
+                            "(document.getElementById('scPillTxt').textContent || '') !== 'Scene'"
                         )
                         is True,
                         timeout=8.0,
