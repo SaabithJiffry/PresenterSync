@@ -724,13 +724,15 @@ class Theme {
             this.fnSetPreferredAppMode := DllCall("GetProcAddress", "Ptr", this.hUxtheme, "Ptr", 135, "Ptr")
             this.fnFlushMenuThemes := DllCall("GetProcAddress", "Ptr", this.hUxtheme, "Ptr", 136, "Ptr")
         }
-        this.hkSubclassPtr := CallbackCreate(HotkeyFluentSubclassProc, "Fast")
-        this.tabSubclassPtr := CallbackCreate(TabFluentSubclassProc, "Fast")
-        this.staticSubclassPtr := CallbackCreate(StaticFluentSubclassProc, "Fast")
-        this.btnSubclassPtr := CallbackCreate(ButtonFluentSubclassProc, "Fast")
-        this.gbSubclassPtr := CallbackCreate(GroupBoxFluentSubclassProc, "Fast")
-        this.hdrSubclassPtr := CallbackCreate(HeaderFluentSubclassProc, "Fast")
-        this.parentSubclassPtr := CallbackCreate(ParentDialogSubclassProc, "Fast")
+        ; Use standard callbacks (not "Fast") so DefSubclassProc passthroughs (WM_CLOSE/WM_SIZE/WM_COMMAND/OnEvent)
+        ; never deadlock AHK's thread scheduler; leaf paint helpers use Critical("On") + non-pumping SendMessageW.
+        this.hkSubclassPtr := CallbackCreate(HotkeyFluentSubclassProc)
+        this.tabSubclassPtr := CallbackCreate(TabFluentSubclassProc)
+        this.staticSubclassPtr := CallbackCreate(StaticFluentSubclassProc)
+        this.btnSubclassPtr := CallbackCreate(ButtonFluentSubclassProc)
+        this.gbSubclassPtr := CallbackCreate(GroupBoxFluentSubclassProc)
+        this.hdrSubclassPtr := CallbackCreate(HeaderFluentSubclassProc)
+        this.parentSubclassPtr := CallbackCreate(ParentDialogSubclassProc)
         OnMessage(0x001A, WM_SETTINGCHANGE_Theme)
         this.initialized := true
     }
@@ -1113,6 +1115,7 @@ DrawFluentControlText(hdc, textStr, x, y, w, h, hFont, textColorBgr, alignFlags 
 }
 
 _PaintButtonToDC(hwnd, hdc, pL := 0, pT := 0, pR := 0, pB := 0) {
+    Critical("On")
     hdcMem := 0
     hbm := 0
     obm := 0
@@ -1270,6 +1273,7 @@ ButtonFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
 }
 
 _PaintHotkeyToDC(hwnd, hdc, pL := 0, pT := 0, pR := 0, pB := 0) {
+    Critical("On")
     hdcMem := 0
     hbm := 0
     obm := 0
@@ -1379,6 +1383,7 @@ HotkeyFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
 }
 
 _PaintTabToDC(hwnd, hdc, pL := 0, pT := 0, pR := 0, pB := 0) {
+    Critical("On")
     hdcMem := 0
     hbm := 0
     obm := 0
@@ -1589,6 +1594,7 @@ TabFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
 }
 
 _FillParentDialogBackground(hwnd, hdc) {
+    Critical("On")
     guiObj := Theme.OpenWindows.Has(hwnd) ? Theme.OpenWindows[hwnd] : ""
     isDark := (IsObject(guiObj) && guiObj.HasOwnProp("_isDark")) ? guiObj._isDark : Theme.IsDarkMode()
     useSurface := false
@@ -1633,6 +1639,7 @@ StaticFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
         return DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
     }
     if (uMsg == 0x000F && !DllCall("IsWindowEnabled", "Ptr", hwnd)) {
+        Critical("On")
         ps := Buffer(72, 0)
         hdc := DllCall("BeginPaint", "Ptr", hwnd, "Ptr", ps, "Ptr")
         hBrBg := 0
@@ -1676,6 +1683,7 @@ StaticFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
 }
 
 _PaintGroupBoxToDC(hwnd, hdc) {
+    Critical("On")
     hBrBg := 0
     pGraphics := 0
     pPen := 0
@@ -1778,6 +1786,7 @@ GroupBoxFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
 }
 
 _PaintHeaderToDC(hwnd, hdc, dwRefData, pL := 0, pT := 0, pR := 0, pB := 0) {
+    Critical("On")
     hdcMem := 0, hbm := 0, obm := 0, hBrBg := 0, hPen := 0, oldPen := 0
     try {
         if (!hdc)
