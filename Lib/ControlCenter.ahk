@@ -2213,6 +2213,10 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
             ddm := IsSet(DualDeckSync) ? DualDeckSync.NormalizeMode(vals.DualDeckMode) : Trim(String(vals.DualDeckMode))
             cfg.DualDeckMode := ddm
             cfg.Write("DualDeck", "DualDeckMode", ddm)
+            if (IsSet(HostBridgeBroadcastMuteState) && IsObject(state))
+                try HostBridgeBroadcastMuteState(cfg, state)
+            if (IsSet(BroadcastHostRelayMuteState) && IsObject(state))
+                try BroadcastHostRelayMuteState(cfg, state)
         }
 
         ; Tab 4: HUD & Appearance
@@ -3663,7 +3667,8 @@ ShowDualDeckSetupUI(cfg, state := "", onSavedFn := "") {
     ))
 
     hasConflict := IsSet(DualDeckSync) && DualDeckSync.HasBlackoutConflict(cfg)
-    chkBlackout := dlg.Add("Checkbox", "x16 y282 w528 h22" ((cfg.HasOwnProp("DualDeckCatchBlackout") && cfg.DualDeckCatchBlackout) ? " Checked" : ""), "Sync 'B' Blackout key (requires Pointer Mute Button NOT set to 'b')")
+    blkChkOpt := (!hasConflict && cfg.HasOwnProp("DualDeckCatchBlackout") && cfg.DualDeckCatchBlackout) ? " Checked" : (hasConflict ? " Disabled" : "")
+    chkBlackout := dlg.Add("Checkbox", "x16 y282 w528 h22" blkChkOpt, "Sync 'B' Blackout key (requires Pointer Mute Button NOT set to 'b')")
     Theme.RegisterControl(dlg, chkBlackout, "Checkbox")
     if (hasConflict) {
         lblBlkWarn := dlg.Add("Text", "x34 y304 w510 h18", "Conflict: Clicker Mute Button is 'b'. Move it first or use Operator Console Blackout.")
@@ -3707,7 +3712,7 @@ ShowDualDeckSetupUI(cfg, state := "", onSavedFn := "") {
         cfg.DualDeckLabelB := (Trim(edLblB.Value) != "") ? SubStr(Trim(edLblB.Value), 1, 24) : "Deck B",
         cfg.DualDeckWindowA := RegExMatch(Trim(cbWinA.Text), "i)^auto\b") ? "" : Trim(cbWinA.Text),
         cfg.DualDeckWindowB := RegExMatch(Trim(cbWinB.Text), "i)^auto\b") ? "" : Trim(cbWinB.Text),
-        cfg.DualDeckCatchBlackout := !!chkBlackout.Value,
+        cfg.DualDeckCatchBlackout := (!hasConflict && !!chkBlackout.Value),
         cfg.DualDeckAllowFocusSwap := !!chkFocusSwap.Value,
         cfg.DualDeckToggleHotkey := (StrLower(Trim(edToggleHk.Value)) = "none") ? "" : Trim(edToggleHk.Value),
         cfg.Write("DualDeck", "DualDeckMode", cfg.DualDeckMode),
@@ -3719,6 +3724,8 @@ ShowDualDeckSetupUI(cfg, state := "", onSavedFn := "") {
         cfg.WriteBool("DualDeck", "DualDeckAllowFocusSwap", cfg.DualDeckAllowFocusSwap),
         cfg.Write("DualDeck", "DualDeckToggleHotkey", cfg.DualDeckToggleHotkey),
         _ApplyLiveHotkeyRebindOrReload(state, dlg),
+        (IsSet(HostBridgeBroadcastMuteState) && IsObject(state) ? HostBridgeBroadcastMuteState(cfg, state) : 0),
+        (IsSet(BroadcastHostRelayMuteState) && IsObject(state) ? BroadcastHostRelayMuteState(cfg, state) : 0),
         (IsObject(onSavedFn) ? onSavedFn.Call() : 0),
         CloseDualDeck()
     ))

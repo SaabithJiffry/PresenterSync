@@ -2586,9 +2586,10 @@ _HandleIncomingRemoteSlideSync(cfg, state, action, targetDeck := "all", slideInd
         if (tLow = "all" || tLow = "" || tLow = "b" || tLow = "deckb")
             okLocal := DualDeckSync.DispatchToLocalSlot(cfg, state, "B", action, slideIndex).ok || okLocal
     } else if (role = "DeckB") {
-        okLocal := DualDeckSync.DispatchToLocalSlot(cfg, state, "B", action, slideIndex).ok
+        ; Single-deck Remote laptop assigned DeckB typically runs 1 local presentation window (fallbackIdx=1)
+        okLocal := DualDeckSync.DispatchToLocalSlot(cfg, state, "B", action, slideIndex, "", 1).ok
     } else {
-        okLocal := DualDeckSync.DispatchToLocalSlot(cfg, state, "A", action, slideIndex).ok
+        okLocal := DualDeckSync.DispatchToLocalSlot(cfg, state, "A", action, slideIndex, "", 1).ok
     }
     if (okLocal && IsObject(state))
         try EmitRemotePresentationPulse(cfg, state, true)
@@ -2613,9 +2614,10 @@ SendRemoteBridgeDeckCommand(cfg, state, actionType) {
                 DualDeckSync.DispatchToLocalSlot(cfg, state, "A", ddAct, 0)
                 DualDeckSync.DispatchToLocalSlot(cfg, state, "B", ddAct, 0)
             } else if (ddRole = "DeckB") {
-                DualDeckSync.DispatchToLocalSlot(cfg, state, "B", ddAct, 0)
+                ; Single-deck Remote laptop assigned DeckB resolves its 1st local presentation window (fallbackIdx=1)
+                DualDeckSync.DispatchToLocalSlot(cfg, state, "B", ddAct, 0, "", 1)
             } else {
-                DualDeckSync.DispatchToLocalSlot(cfg, state, "A", ddAct, 0)
+                DualDeckSync.DispatchToLocalSlot(cfg, state, "A", ddAct, 0, "", 1)
             }
             try EmitRemotePresentationPulse(cfg, state, true)
             if (IsRemoteUsingInternetChannel(cfg, state)) {

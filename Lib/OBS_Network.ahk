@@ -2139,10 +2139,21 @@ HandleHostRelayMessage(cfg, state, ws, rawMsg) {
         ssTtl := (parts.Length >= 6 && IsInteger(parts[6])) ? Integer(parts[6]) : 1
         if (ssTtl > 0 && IsSet(DualDeckSync) && DualDeckSync.MarkAndCheckSeenCmd(ssCid)) {
             ddMode := (cfg.HasOwnProp("DualDeckMode")) ? DualDeckSync.NormalizeMode(cfg.DualDeckMode) : "Off"
-            if (ddMode = "LocalDual" || ddMode = "Hybrid")
-                DualDeckSync.DispatchToLocalSlot(cfg, state, "A", ssAct, ssIdx)
-            if (IsSet(HostBridgeBroadcastSlideSync))
+            ssTgtLow := StrLower(ssTgt)
+            syncAllowed := (ssTgtLow != "all" || DualDeckSync.IsLinked(cfg) || ssAct = "goto")
+            if (ddMode = "LocalDual" || ddMode = "Hybrid") {
+                if (ssTgtLow = "all" || ssTgtLow = "decka" || ssTgtLow = "a")
+                    DualDeckSync.DispatchToLocalSlot(cfg, state, "A", ssAct, ssIdx)
+                if (ddMode = "LocalDual" && (ssTgtLow = "deckb" || ssTgtLow = "b" || (ssTgtLow = "all" && syncAllowed)))
+                    DualDeckSync.DispatchToLocalSlot(cfg, state, "B", ssAct, ssIdx)
+            }
+            if (ddMode != "Off" && IsSet(NotifyFreezeMonitorSlideAdvance) && IsObject(state))
+                try NotifyFreezeMonitorSlideAdvance(state)
+            if ((ddMode = "Broadcast" || ddMode = "Hybrid") && syncAllowed && IsSet(HostBridgeBroadcastSlideSync))
                 HostBridgeBroadcastSlideSync(ssAct, ssTgt, ssIdx, ssOrg, ssCid, Max(0, ssTtl - 1))
+            if (IsSet(HostBridgeBroadcastMuteState) && IsObject(state))
+                try HostBridgeBroadcastMuteState(cfg, state)
+            BroadcastHostRelayMuteState(cfg, state)
         }
     } else if (pkt.cmd = "dual_deck_control") {
         parts := StrSplit(String(pkt.data), ";")

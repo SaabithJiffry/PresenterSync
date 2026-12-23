@@ -801,9 +801,11 @@ SendToPPT(cfg, Key) {
     t0 := A_TickCount
     DiagnosticLogger.RecordBreadcrumb("Input", "SendToPPT", Key)
 
-    if (IsSet(DualDeckSync) && DualDeckSync.IsEnabled(cfg) && !DualDeckSync.IsSyntheticGuarded()) {
+    if (IsSet(DualDeckSync) && DualDeckSync.IsEnabled(cfg)) {
         ddAct := DualDeckSync.MapKeyToAction(Key)
         if (ddAct != "") {
+            if (DualDeckSync.IsSyntheticGuarded())
+                return
             if (ddAct = "blackout" && (!cfg.HasOwnProp("DualDeckCatchBlackout") || !cfg.DualDeckCatchBlackout)) {
                 ; Respect opt-in blackout setting
             } else {

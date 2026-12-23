@@ -2652,18 +2652,23 @@ class HostCompanionBridge {
                 }
                 okLocal := false
                 ddMode := (IsSet(DualDeckSync) && IsObject(this.cfg) && this.cfg.HasOwnProp("DualDeckMode")) ? DualDeckSync.NormalizeMode(this.cfg.DualDeckMode) : "Off"
+                ssTgtLow := StrLower(ssTgt)
+                syncAllowed := (!IsSet(DualDeckSync) || ssTgtLow != "all" || DualDeckSync.IsLinked(this.cfg) || ssAct = "goto")
                 if (IsSet(DualDeckSync) && (ddMode = "LocalDual" || ddMode = "Hybrid")) {
-                    if (ssTgt = "all" || StrLower(ssTgt) = "decka" || StrLower(ssTgt) = "a")
+                    if (ssTgtLow = "all" || ssTgtLow = "decka" || ssTgtLow = "a")
                         okLocal := DualDeckSync.DispatchToLocalSlot(this.cfg, this.state, "A", ssAct, ssIdx).ok || okLocal
-                    if (ddMode = "LocalDual" && (StrLower(ssTgt) = "deckb" || StrLower(ssTgt) = "b" || (ssTgt = "all" && (DualDeckSync.IsLinked(this.cfg) || ssAct = "goto"))))
+                    if (ddMode = "LocalDual" && (ssTgtLow = "deckb" || ssTgtLow = "b" || (ssTgtLow = "all" && syncAllowed)))
                         okLocal := DualDeckSync.DispatchToLocalSlot(this.cfg, this.state, "B", ssAct, ssIdx).ok || okLocal
                 }
-                if (IsSet(NotifyFreezeMonitorSlideAdvance) && IsObject(this.state))
+                if (IsSet(NotifyFreezeMonitorSlideAdvance) && IsObject(this.state) && (ddMode != "Off"))
                     try NotifyFreezeMonitorSlideAdvance(this.state)
-                fanCnt := this.BroadcastSlideSync(ssAct, ssTgt, ssIdx, ssOrigin, ssCmdId, Max(0, ssTtl - 1))
-                if (IsSet(PublishHostRelaySlideSync))
-                    try PublishHostRelaySlideSync(this.cfg, this.state, ssAct, ssTgt, ssIdx, ssOrigin, ssCmdId, Max(0, ssTtl - 1))
-                this._QueueCmdResult(c, "slide_sync", (okLocal || fanCnt > 0 || true), cmdId)
+                fanCnt := 0
+                if ((ddMode = "Broadcast" || ddMode = "Hybrid") && syncAllowed) {
+                    fanCnt := this.BroadcastSlideSync(ssAct, ssTgt, ssIdx, ssOrigin, ssCmdId, Max(0, ssTtl - 1))
+                    if (IsSet(PublishHostRelaySlideSync))
+                        try PublishHostRelaySlideSync(this.cfg, this.state, ssAct, ssTgt, ssIdx, ssOrigin, ssCmdId, Max(0, ssTtl - 1))
+                }
+                this._QueueCmdResult(c, "slide_sync", (okLocal || fanCnt > 0 || ddMode != "Off"), cmdId)
                 this.BroadcastMuteState(this.cfg, this.state)
             case "dual_deck_control":
                 subAct := StrLower(Trim(JsonCodec.GetStr(msgObj, "subAction")))

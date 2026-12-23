@@ -369,9 +369,9 @@ class DualDeckSync {
         return { ok: ok, slideIndex: curPos }
     }
 
-    static DispatchToLocalSlot(cfg, state, slot := "A", action := "next", slideNum := 0, mockComObj := "") {
+    static DispatchToLocalSlot(cfg, state, slot := "A", action := "next", slideNum := 0, mockComObj := "", fallbackIdx := 0) {
         s := StrUpper(Trim(String(slot)))
-        slotIdx := (s = "B") ? 2 : 1
+        slotIdx := (fallbackIdx > 0) ? Integer(fallbackIdx) : ((s = "B") ? 2 : 1)
         a := StrLower(Trim(String(action)))
         allowSwap := IsObject(cfg) && cfg.HasOwnProp("DualDeckAllowFocusSwap") && !!cfg.DualDeckAllowFocusSwap
 
@@ -407,7 +407,7 @@ class DualDeckSync {
             try {
                 ppt := ComObjActive("PowerPoint.Application")
                 if (IsObject(ppt) && Integer(ppt.SlideShowWindows.Count) >= slotIdx) {
-                    ssWin := _GetComItemOrIndex(ppt.SlideShowWindows, slotIdx)
+                    ssWin := IsSet(_GetComItemOrIndex) ? _GetComItemOrIndex(ppt.SlideShowWindows, slotIdx) : ppt.SlideShowWindows.Item(slotIdx)
                     if (IsObject(ssWin)) {
                         res := this._ApplyViewAction(ssWin, a, slideNum)
                         ssWin := ""

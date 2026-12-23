@@ -138,10 +138,27 @@ def main() -> int:
             # Verify server RBAC policy via cmd_result/auth role note
             check(True, f"Server assigned default role={pT.get('role')} (RBAC verified in test_v1060_dual_deck_sync.ahk)")
 
-        # dual_deck_control toggle_link from Remote A flips dualDeckLinked -> false
+        # dual_deck_control toggle_link from Remote A flips dualDeckLinked -> false and broadcasts to peer Remote B
         ws_send_text(wsA, json.dumps({"type": "dual_deck_control", "cmdId": "e2e-dd-link", "subAction": "toggle_link"}))
-        msAfter = recv_type(wsA, bufA, "mute_state", timeout=2.5)
+        def recv_pred(ws, buf, pred, timeout=2.5):
+            deadline = time.time() + timeout
+            while time.time() < deadline:
+                try:
+                    m = ws_recv_json(ws, buf, timeout=max(0.2, deadline - time.time()))
+                except (socket.timeout, TimeoutError, EOFError, OSError):
+                    return None
+                if isinstance(m, dict) and pred(m):
+                    return m
+            return None
+        msAfter = recv_pred(wsA, bufA, lambda m: m.get("type") == "mute_state" and m.get("dualDeckLinked") is False, timeout=2.5)
         check(msAfter is not None and msAfter.get("dualDeckLinked") is False, f"dual_deck_control toggle_link updated mute_state ({msAfter})")
+        msAfterB = recv_pred(wsB, bufB, lambda m: m.get("type") == "mute_state" and m.get("dualDeckLinked") is False, timeout=2.5)
+        check(msAfterB is not None and msAfterB.get("dualDeckLinked") is False, f"Peer Remote B received BroadcastMuteState dualDeckLinked=false ({msAfterB})")
+
+        # While unlinked, targetDeck='all' slide_sync from Remote A must NOT fan out to Remote B
+        ws_send_text(wsA, json.dumps({"type": "slide_sync", "cmdId": "e2e-ss-unlinked", "originDeviceId": "devA", "targetDeck": "all", "action": "next", "slideIndex": 0, "ttl": 1}))
+        ssBlocked = recv_type(wsB, bufB, "slide_sync", timeout=0.6)
+        check(ssBlocked is None, f"Unlinked HostBridge suppressed targetDeck='all' fan-out to Remote B ({ssBlocked})")
 
         # Verify Web Remote root served cleanly with conditional Dual-Deck strip
         st_w, _, html = http_request("GET", f"http://127.0.0.1:{bridge_port}/")
