@@ -143,9 +143,19 @@ def main() -> int:
         msAfter = recv_type(wsA, bufA, "mute_state", timeout=2.5)
         check(msAfter is not None and msAfter.get("dualDeckLinked") is False, f"dual_deck_control toggle_link updated mute_state ({msAfter})")
 
-        # Verify Web Remote root served cleanly
+        # Verify Web Remote root served cleanly with conditional Dual-Deck strip
         st_w, _, html = http_request("GET", f"http://127.0.0.1:{bridge_port}/")
         check(st_w == 200 and "PresenterSync" in html, f"Web Remote root served cleanly ({st_w})")
+        check(
+            'id="dualDeckBar"' in html
+            and 'class="ddBar hide"' in html
+            and "dual_deck_control" in html
+            and "nudge_a_prev" in html
+            and "nudge_b_next" in html
+            and "toggle_link" in html
+            and "resync" in html,
+            "Web Remote HTML contains conditional hidden Dual-Deck strip and control bindings",
+        )
 
         for ws in (wsA, wsB, wsT):
             try:
