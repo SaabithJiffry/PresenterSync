@@ -270,6 +270,12 @@ private val HELP_TOPICS = listOf(
         "Tap 'Podium Deck (Full-Screen OLED Mode)' on Status & HUD for a keep-screen-on lectern view with oversized Mute/Unmute, OBS Transition, Prev/Next/F5 Slides + Speaker Notes, Timer, BRB, and Quick-Nudge chips. Add the 2x1 PresenterSync widget to your Android Home Screen for instant LIVE/MUTED/REC status & 1-tap mute."
     ),
     HelpTopic(
+        "Director Deck",
+        "Dual-Deck Synchronized Slide Control (Deck A / Deck B & NDI)",
+        "Conditional Podium strip shown when Dual-Deck Sync is enabled on the Primary Host.",
+        "When Dual-Deck Sync is active on Primary (e.g., English & Sinhala decks), Podium Deck displays a compact strip with Link/Unlink, ±1 Deck A/B nudges, and Resync. Use POWERPNT.EXE /x for two local PowerPoint instances on Windows, or pair NDI Screen Capture over Gigabit LAN into OBS Studio."
+    ),
+    HelpTopic(
         "Pointer & Keys",
         "Background BT Media Clicker & Silent Haptic Alerts",
         "Control mute/slides with BT media buttons (screen off) and feel silent vibration cues.",

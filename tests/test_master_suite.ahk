@@ -3092,6 +3092,22 @@ Assert("Scope guard: Secondary Independent Mic Pill lives strictly in Primary Ap
     && InStr(remM9Src, UIConstants.APP_VERSION)
     && !RegExMatch(remM9Src, "SecondaryMicGui|ShowSecondaryMicHud|SecondaryPosition|ToggleSecondaryMic"))
 
+; ==============================================================================
+; SECTION 29: DUAL-DECK SYNC & HELP PARITY SMOKE
+; ==============================================================================
+Assert("DualDeckSync module loaded with safe defaults and echo-loop shield",
+    IsSet(DualDeckSync)
+    && DualDeckSync.ShouldRoleHandleTarget("DeckA", "all")
+    && !DualDeckSync.ShouldRoleHandleTarget("DeckA", "DeckB"))
+Assert("HelpCenter documents Dual-Deck Sync, POWERPNT.EXE /x, and NDI over Gigabit LAN",
+    InStr(FileRead(A_ScriptDir "\..\Lib\HelpCenter.ahk", "UTF-8"), "feat-dual-deck")
+    && InStr(FileRead(A_ScriptDir "\..\Lib\HelpCenter.ahk", "UTF-8"), "POWERPNT.EXE /x"))
+Assert("New regression suites exist on disk for CI registration",
+    FileExist(A_ScriptDir "\test_v1060_firstopen_render.ahk")
+    && FileExist(A_ScriptDir "\test_v1060_dual_deck_core.ahk")
+    && FileExist(A_ScriptDir "\test_v1060_dual_deck_sync.ahk")
+    && FileExist(A_ScriptDir "\test_v1060_dual_deck_e2e.py"))
+
 ; Cleanup test ini & timeline autosave
 if FileExist(testIni)
     FileDelete(testIni)

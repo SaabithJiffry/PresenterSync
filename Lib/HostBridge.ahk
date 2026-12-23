@@ -2664,7 +2664,7 @@ class HostCompanionBridge {
                 if (IsSet(PublishHostRelaySlideSync))
                     try PublishHostRelaySlideSync(this.cfg, this.state, ssAct, ssTgt, ssIdx, ssOrigin, ssCmdId, Max(0, ssTtl - 1))
                 this._QueueCmdResult(c, "slide_sync", (okLocal || fanCnt > 0 || true), cmdId)
-                this._QueueWsFrame(c, 0x1, this._BuildMuteStateJson())
+                this.BroadcastMuteState(this.cfg, this.state)
             case "dual_deck_control":
                 subAct := StrLower(Trim(JsonCodec.GetStr(msgObj, "subAction")))
                 slNum := JsonCodec.GetInt(msgObj, "slideIndex", 0)
@@ -2693,7 +2693,7 @@ class HostCompanionBridge {
                     }
                 }
                 this._QueueCmdResult(c, "dual_deck_control", okDd, cmdId)
-                this._QueueWsFrame(c, 0x1, this._BuildMuteStateJson())
+                this.BroadcastMuteState(this.cfg, this.state)
             case "toggle_record":
                 ok := ExecuteHostToggleRecord(this.cfg, this.state)
                 this._QueueCmdResult(c, "toggle_record", ok, cmdId, ok ? "" : "obs_offline")

@@ -200,6 +200,7 @@ BuildWebRemoteHtml(appVersion := "", activePort := 4456) {
         . '<li><b>Studio Podium, Stage Timer &amp; Edit Marks:</b> Tap <b>Podium</b> for OLED lectern controls, live synced <b>Stage Countdown Timer</b> (Amber &le;5m / Red Pulse &le;1m &amp; Overtime), 1-click <b>Mark Edit Point</b> chapters, or <b>Float HUD</b> (Doc PiP / Popup / LAN Video PiP).</li>'
         . '<li><b>Pre-Flight &amp; Smart Alerts:</b> Displays compact <b>Pre-Flight Readiness</b> status, <b>AUDIO CLIPPING</b> (0 dBFS), <b>RECORDING PAUSED / NOT RECORDING</b>, <b>FEED FROZEN / CORRUPTED / SIGNAL LOST</b>, and <b>NO MIC SIGNAL</b> banners.</li>'
         . '<li><b>Controls &amp; Roles:</b> Tap-to-mute, OBS scene switching, PowerPoint navigation + speaker notes, Stage Nudges, RBAC roles (Presenter / Director / Tally-Only), and <b>Esc</b> to close dialogs.</li>'
+        . '<li><b>Dual-Deck Sync (Optional):</b> When enabled on the Primary Host, shows a compact Deck A / Deck B strip (e.g., English &amp; Sinhala) with Link/Unlink, &plusmn;1 nudges, and Resync (supports POWERPNT.EXE /x and NDI over Gigabit LAN).</li>'
         . '</ul>'
         . '</div>'
         . '<div class="modalLinks">'
