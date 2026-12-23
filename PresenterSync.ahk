@@ -24,6 +24,7 @@ SetKeyDelay -1, -1
 #Include <Gdip>
 #Include <OBS_Network>
 #Include <SceneFreezeMonitor>
+#Include <DualDeckSync>
 #Include <GUI_Config>
 #Include <WindowFit>
 #Include <OperatorConsole>
@@ -152,6 +153,7 @@ AppState.triggerMuteFn := (*) => TriggerMute(AppConfig, AppState, true)
 AppState.triggerTransitionFn := (*) => TriggerObsSceneTransition(AppConfig, AppState, true)
 AppState.pptNextFn := (*) => SendToPPT(AppConfig, "{Right}")
 AppState.pptPrevFn := (*) => SendToPPT(AppConfig, "{Left}")
+AppState.dualDeckDispatchFn := (act, tgt := "all", opts := "") => DualDeckSync.DispatchAction(AppConfig, AppState, act, tgt, opts)
 AppState.autoProfileTimerFn := PollAutoProfileTrigger.Bind(AppConfig, AppState)
 BuildTrayMenu(AppConfig, AppState)
 InitHUD(AppConfig, AppState)
@@ -699,6 +701,12 @@ BindSystemHotkeys(cfg, state) {
         _TryRegisterSystemHotkey(cfg.FreezeFilterHotkey, (*) => DispatchFreezeFilterHotkey(cfg, state))
     if (cfg.HasOwnProp("MarkChapterHotkey") && cfg.MarkChapterHotkey != "")
         _TryRegisterSystemHotkey(cfg.MarkChapterHotkey, (*) => ExecuteHostMarkEditPoint(cfg, state, "Edit Point", "Hotkey", false))
+    if (cfg.HasOwnProp("DualDeckToggleHotkey") && cfg.DualDeckToggleHotkey != "" && StrLower(cfg.DualDeckToggleHotkey) != "none")
+        _TryRegisterSystemHotkey(cfg.DualDeckToggleHotkey, (*) => (
+            _newLnk := DualDeckSync.ToggleLinked(cfg, state),
+            ShowCaptureSafeMicroToast("Dual-Deck Sync: " (_newLnk ? "LINKED" : "UNLINKED"), 1800),
+            BuildTrayMenu(cfg, state)
+        ))
     ArcadeVault.RegisterGame("snake", "HUD Snake", "!^+s", "Ctrl+Alt+Shift+S", (c, s) => HudSnake.Toggle(c, s), () => HudSnake.Stop())
     ArcadeVault.RegisterGame("asteroids", "Asteroid Blaster", "!^+a", "Ctrl+Alt+Shift+A", (c, s) => GameAsteroids.Toggle(c, s), () => GameAsteroids.Stop())
     ArcadeVault.RegisterGame("brick_breaker", "Brick Breaker", "!^+b", "Ctrl+Alt+Shift+B", (c, s) => GameBrickBreaker.Toggle(c, s), () => GameBrickBreaker.Stop())
@@ -753,6 +761,8 @@ BindPptInterceptHotkeys(cfg, state := "") {
             { key: "Esc", send: "{Esc}" },
             { key: "+F5", send: "{Blind}{F5}" }
         ]
+        if (IsSet(DualDeckSync) && DualDeckSync.IsEnabled(cfg) && cfg.HasOwnProp("DualDeckCatchBlackout") && cfg.DualDeckCatchBlackout && !DualDeckSync.HasBlackoutConflict(cfg))
+            pptBindings.Push({ key: "b", send: "b" })
 
         for item in pptBindings {
             if IsPptKeyAllowed(cfg, item.key) {
@@ -783,6 +793,19 @@ SendToPPT(cfg, Key) {
     LastSignal := A_TickCount
     t0 := A_TickCount
     DiagnosticLogger.RecordBreadcrumb("Input", "SendToPPT", Key)
+
+    if (IsSet(DualDeckSync) && DualDeckSync.IsEnabled(cfg) && !DualDeckSync.IsSyntheticGuarded()) {
+        ddAct := DualDeckSync.MapKeyToAction(Key)
+        if (ddAct != "") {
+            if (ddAct = "blackout" && (!cfg.HasOwnProp("DualDeckCatchBlackout") || !cfg.DualDeckCatchBlackout)) {
+                ; Respect opt-in blackout setting
+            } else {
+                DualDeckSync.DispatchLocalOrigin(cfg, AppState, ddAct, "all")
+                DiagnosticLogger.CheckLatency("Input", "SendToPPT_DualDeck", t0, 120, Key)
+                return
+            }
+        }
+    }
 
     if WinExist("ahk_class screenClass ahk_exe POWERPNT.EXE") {
         if (IsSet(SessionTimeline))
