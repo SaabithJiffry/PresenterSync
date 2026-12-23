@@ -1376,6 +1376,16 @@ BuildRemotePresentationPulseJson(cfg, screenHash := "", slideAdvance := false, t
     return '{"type":"presentation_pulse","cmdId":"' _RBC_JsonEscape(_RBC_NextCmdId(cfg)) '","ts":' tVal ',"screenHash":"' _RBC_JsonEscape(screenHash) '","slideAdvance":' (slideAdvance ? "true" : "false") ',"deviceId":"' _RBC_JsonEscape(_RBC_GetDeviceId(cfg)) '"}'
 }
 
+BuildRemoteSlideSyncJson(cfg, action := "next", targetDeck := "all", slideIndex := 0, cmdId := "", ttl := 1) {
+    devId := _RBC_GetDeviceId(cfg)
+    cid := (Trim(String(cmdId)) != "") ? Trim(String(cmdId)) : _RBC_NextCmdId(cfg)
+    return '{"type":"slide_sync","cmdId":"' _RBC_JsonEscape(cid) '","originDeviceId":"' _RBC_JsonEscape(devId) '","targetDeck":"' _RBC_JsonEscape(targetDeck) '","action":"' _RBC_JsonEscape(action) '","slideIndex":' Integer(slideIndex) ',"ttl":' Integer(ttl) ',"deviceId":"' _RBC_JsonEscape(devId) '"}'
+}
+
+BuildRemoteDualDeckControlJson(cfg, subAction, slideIndex := 0) {
+    return '{"type":"dual_deck_control","cmdId":"' _RBC_JsonEscape(_RBC_NextCmdId(cfg)) '","subAction":"' _RBC_JsonEscape(subAction) '","slideIndex":' Integer(slideIndex) ',"deviceId":"' _RBC_JsonEscape(_RBC_GetDeviceId(cfg)) '"}'
+}
+
 ParseHostBridgeWsEvent(rawText) {
     obj := JsonCodec.Parse(rawText)
     if !(obj is Map)
@@ -1421,6 +1431,16 @@ ParseHostBridgeWsEvent(rawText) {
         slideTotal: JsonCodec.GetInt(obj, "slideTotal", 0),
         slideTitle: JsonCodec.GetStr(obj, "slideTitle"),
         slideNotes: JsonCodec.GetStr(obj, "slideNotes"),
+        dualDeckEnabled: JsonCodec.GetBool(obj, "dualDeckEnabled", false),
+        dualDeckMode: JsonCodec.GetStr(obj, "dualDeckMode", "Off"),
+        dualDeckLinked: JsonCodec.GetBool(obj, "dualDeckLinked", true),
+        dualDeckLabelA: JsonCodec.GetStr(obj, "dualDeckLabelA", "Deck A"),
+        dualDeckLabelB: JsonCodec.GetStr(obj, "dualDeckLabelB", "Deck B"),
+        dualDeckSlideA: JsonCodec.GetInt(obj, "dualDeckSlideA", 0),
+        dualDeckSlideB: JsonCodec.GetInt(obj, "dualDeckSlideB", 0),
+        targetDeck: JsonCodec.GetStr(obj, "targetDeck", "all"),
+        originDeviceId: JsonCodec.GetStr(obj, "originDeviceId"),
+        ttl: JsonCodec.GetInt(obj, "ttl", 1),
         recState: JsonCodec.GetInt(obj, "recState", 0),
         obsRecState: JsonCodec.GetInt(obj, "obsRecState", 0),
         confRecState: JsonCodec.GetInt(obj, "confRecState", 0),

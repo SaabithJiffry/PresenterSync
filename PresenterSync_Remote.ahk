@@ -140,6 +140,12 @@ class RemoteConfig {
     ShowSceneIndicator := false
     GroupSceneWithMicHud := true
     SlideTargetMode := "Host"
+    DualDeckRole := "Off"
+    DualDeckLabelA := "Deck A"
+    DualDeckLabelB := "Deck B"
+    DualDeckWindowA := ""
+    DualDeckWindowB := ""
+    DualDeckAllowFocusSwap := false
     KioskPin := ""
     ConfirmBeforeStopRecording := true
     ExitBrbSafelyMuted := true
@@ -361,6 +367,14 @@ class RemoteConfig {
         this.RemoteNextSlideKey := this.Read("Shortcuts", "RemoteNextSlideKey", "")
         this.RemotePrevSlideKey := this.Read("Shortcuts", "RemotePrevSlideKey", "")
         this.RemoteTransitionKey := this.Read("Shortcuts", "RemoteTransitionKey", "")
+        this.DualDeckRole := IsSet(DualDeckSync) ? DualDeckSync.NormalizeRole(this.Read("DualDeck", "DualDeckRole", "Off")) : Trim(this.Read("DualDeck", "DualDeckRole", "Off"))
+        lblA := Trim(this.Read("DualDeck", "DualDeckLabelA", "Deck A"))
+        lblB := Trim(this.Read("DualDeck", "DualDeckLabelB", "Deck B"))
+        this.DualDeckLabelA := (lblA != "") ? SubStr(lblA, 1, 24) : "Deck A"
+        this.DualDeckLabelB := (lblB != "") ? SubStr(lblB, 1, 24) : "Deck B"
+        this.DualDeckWindowA := Trim(this.Read("DualDeck", "DualDeckWindowA", ""))
+        this.DualDeckWindowB := Trim(this.Read("DualDeck", "DualDeckWindowB", ""))
+        this.DualDeckAllowFocusSwap := this.ReadBool("DualDeck", "DualDeckAllowFocusSwap", 0)
         this.ResetSceneHotkey := Trim(this.Read("Shortcuts", "ResetSceneHotkey", ""))
         if (StrLower(this.ResetSceneHotkey) = "none")
             this.ResetSceneHotkey := ""
@@ -1599,6 +1613,8 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
             SyncRemoteBridgeTelemetry(cfg, state, ev)
             if (ev.HasOwnProp("appVersion") && ev.appVersion != "")
                 EvaluateRemoteVersionMismatchPrompt(cfg, state, ev.appVersion)
+        } else if (ev.kind = "slide_sync") {
+            _HandleIncomingRemoteSlideSync(cfg, state, ev.action, ev.targetDeck, ev.slideIndex, ev.originDeviceId, ev.cmdId, ev.ttl)
         } else if (ev.kind = "obs_fallback_update") {
             if ((ev.HasOwnProp("hasObsFallback") && ev.hasObsFallback) || (ev.HasOwnProp("hasDirectObsPolicy") && ev.hasDirectObsPolicy))
                 _ApplyRemoteObsFallbackCreds(cfg, ev)
@@ -1769,6 +1785,15 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
             nMsg := nSep > 0 ? SubStr(pkt.data, nSep + 1) : pkt.data
             if ((!state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners) && IsRemoteAlertCategoryAllowed(cfg, "stage_nudges"))
                 ShowStageNudgeBanner(nMsg, "F59E0B", 4500, nSender)
+        } else if (pkt.cmd = "slide_sync") {
+            parts := StrSplit(String(pkt.data), ";")
+            ssAct := (parts.Length >= 1 && parts[1] != "") ? StrLower(Trim(parts[1])) : "next"
+            ssTgt := (parts.Length >= 2 && parts[2] != "") ? Trim(parts[2]) : "all"
+            ssIdx := (parts.Length >= 3 && IsInteger(parts[3])) ? Integer(parts[3]) : 0
+            ssOrg := (parts.Length >= 4) ? Trim(parts[4]) : ""
+            ssCid := (parts.Length >= 5) ? Trim(parts[5]) : ""
+            ssTtl := (parts.Length >= 6 && IsInteger(parts[6])) ? Integer(parts[6]) : 1
+            _HandleIncomingRemoteSlideSync(cfg, state, ssAct, ssTgt, ssIdx, ssOrg, ssCid, ssTtl)
         } else if (pkt.cmd = "close_remote") {
             if (state.HasOwnProp("onRemoteCloseSignal") && IsObject(state.onRemoteCloseSignal))
                 state.onRemoteCloseSignal.Call()
@@ -2542,18 +2567,71 @@ EmitRemotePresentationPulse(cfg, state, slideAdvance := false) {
     return TrySendWsText(state.obsWs, BuildRemotePresentationPulseJson(cfg, sh, slideAdvance, A_TickCount))
 }
 
+_HandleIncomingRemoteSlideSync(cfg, state, action, targetDeck := "all", slideIndex := 0, originDeviceId := "", cmdId := "", ttl := 1) {
+    if (!IsObject(cfg) || !IsSet(DualDeckSync))
+        return false
+    myId := cfg.HasOwnProp("DeviceId") ? Trim(String(cfg.DeviceId)) : ""
+    if (originDeviceId != "" && myId != "" && originDeviceId = myId)
+        return false
+    if (!DualDeckSync.MarkAndCheckSeenCmd(cmdId))
+        return false
+    role := cfg.HasOwnProp("DualDeckRole") ? DualDeckSync.NormalizeRole(cfg.DualDeckRole) : "Off"
+    if (!DualDeckSync.ShouldRoleHandleTarget(role, targetDeck))
+        return false
+    okLocal := false
+    if (role = "LocalDual") {
+        tLow := StrLower(Trim(String(targetDeck)))
+        if (tLow = "all" || tLow = "" || tLow = "a" || tLow = "decka")
+            okLocal := DualDeckSync.DispatchToLocalSlot(cfg, state, "A", action, slideIndex).ok || okLocal
+        if (tLow = "all" || tLow = "" || tLow = "b" || tLow = "deckb")
+            okLocal := DualDeckSync.DispatchToLocalSlot(cfg, state, "B", action, slideIndex).ok || okLocal
+    } else if (role = "DeckB") {
+        okLocal := DualDeckSync.DispatchToLocalSlot(cfg, state, "B", action, slideIndex).ok
+    } else {
+        okLocal := DualDeckSync.DispatchToLocalSlot(cfg, state, "A", action, slideIndex).ok
+    }
+    if (okLocal && IsObject(state))
+        try EmitRemotePresentationPulse(cfg, state, true)
+    return okLocal
+}
+
 SendRemoteBridgeDeckCommand(cfg, state, actionType) {
     static lastTransTick := 0
     actLow := StrLower(Trim(String(actionType)))
+    if (IsRemoteReadOnlyRole(cfg, state)) {
+        ShowCaptureSafeMicroToast("Read-only Tally-Only role cannot control host/OBS.", 2200)
+        return false
+    }
+    ; Refinement #2: Bidirectional Remote-Origin Dual-Deck Sync (advance local + fan out upstream excluding self)
+    if ((actLow = "ppt_next" || actLow = "ppt_prev") && IsObject(cfg) && IsSet(DualDeckSync) && cfg.HasOwnProp("DualDeckRole")) {
+        ddRole := DualDeckSync.NormalizeRole(cfg.DualDeckRole)
+        if (ddRole != "Off") {
+            ddAct := (actLow = "ppt_prev") ? "prev" : "next"
+            cid := DualDeckSync.NextCmdId("rem")
+            DualDeckSync.MarkAndCheckSeenCmd(cid)
+            if (ddRole = "LocalDual") {
+                DualDeckSync.DispatchToLocalSlot(cfg, state, "A", ddAct, 0)
+                DualDeckSync.DispatchToLocalSlot(cfg, state, "B", ddAct, 0)
+            } else if (ddRole = "DeckB") {
+                DualDeckSync.DispatchToLocalSlot(cfg, state, "B", ddAct, 0)
+            } else {
+                DualDeckSync.DispatchToLocalSlot(cfg, state, "A", ddAct, 0)
+            }
+            try EmitRemotePresentationPulse(cfg, state, true)
+            if (IsRemoteUsingInternetChannel(cfg, state)) {
+                myDev := cfg.HasOwnProp("DeviceId") ? cfg.DeviceId : "remote"
+                _SendRemoteRelayAction(cfg, state, "slide_sync", ddAct ";all;0;" myDev ";" cid ";1")
+            } else if (IsRemoteUsingBridgeChannel(cfg, state)) {
+                TrySendWsText(state.obsWs, BuildRemoteSlideSyncJson(cfg, ddAct, "all", 0, cid, 1))
+            }
+            return true
+        }
+    }
     if ((actLow = "ppt_next" || actLow = "ppt_prev") && IsObject(cfg) && cfg.HasOwnProp("SlideTargetMode") && cfg.SlideTargetMode = "Local") {
         res := TryDispatchFallbackSlideKey(actLow = "ppt_prev" ? "prev" : "next")
         if (res.handled)
             try EmitRemotePresentationPulse(cfg, state, true)
         return res.handled
-    }
-    if (IsRemoteReadOnlyRole(cfg, state)) {
-        ShowCaptureSafeMicroToast("Read-only Tally-Only role cannot control host/OBS.", 2200)
-        return false
     }
     if (actLow = "transition_scene") {
         now := A_TickCount
@@ -5547,6 +5625,18 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
         (!IsSet(g_IsTestMode) || !g_IsTestMode) ? _RunRemoteImportPrefsUI(cfg, state) : 0
     ))
 
+    ddRoles := ["Off", "DeckA", "DeckB", "All", "LocalDual"]
+    ddRoleLabels := ["Off (Single)", "Deck A", "Deck B", "All Remotes", "Local Dual (2 Displays)"]
+    ddRoleIdx := 1
+    curRemRole := (IsSet(DualDeckSync) && cfg.HasOwnProp("DualDeckRole")) ? DualDeckSync.NormalizeRole(cfg.DualDeckRole) : "Off"
+    for rIdx, rv in ddRoles {
+        if (rv = curRemRole)
+            ddRoleIdx := rIdx
+    }
+    AddThemedCtrl(dlg, "Text", "xm y+10 w110 h22 +0x200", "Dual-Deck Role:", "Text")
+    ddlDualDeckRole := AddThemedCtrl(dlg, "DropDownList", "x+6 yp w244 Choose" ddRoleIdx, ddRoleLabels, "DropDownList")
+    AddThemedCtrl(dlg, "Text", "xm y+4 w360", "Tip: Use 'Local Dual' for 2 local decks (POWERPNT.EXE /x).", "Text", "muted")
+
     statusTxt := AddThemedCtrl(dlg, "Text", "xm w360 y+10 Center", "Status: Ready to pair, test, or connect", "Text", "muted")
 
     ApplyPairResultToDialog(pairRes) {
@@ -5877,6 +5967,8 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
         cfg.AlertStageTimer := !!chkAlertStageTmr.Value
         cfg.ExcludeFromCapture := !!chkExcludeCapture.Value
         cfg.WriteBool("Appearance", "ExcludeFromCapture", cfg.ExcludeFromCapture)
+        cfg.DualDeckRole := ddRoles[Max(1, Min(ddRoles.Length, ddlDualDeckRole.Value))]
+        cfg.Write("DualDeck", "DualDeckRole", cfg.DualDeckRole)
         if (IsSet(CaptureSafety))
             CaptureSafety.SyncGlobalCaptureExclusion(cfg.ExcludeFromCapture, state, cfg)
         cfg.WriteBool("Alerts", "EnableAlertNotifications", cfg.EnableAlertNotifications)
