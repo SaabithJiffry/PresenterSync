@@ -437,4 +437,64 @@ class HostBridgeClientTest {
         assertEquals("HDMI Capture", received.get()?.sceneFreezeSource)
         client.close()
     }
+
+    @Test
+    fun parsesDualDeckTelemetryAndSendsDualDeckControl() {
+        val telemetryLatch = CountDownLatch(1)
+        val cmdLatch = CountDownLatch(1)
+        val received = java.util.concurrent.atomic.AtomicReference<BridgeTelemetryState?>()
+        val seenCmd = java.util.concurrent.atomic.AtomicReference<JSONObject?>()
+        server.enqueue(MockResponse().withWebSocketUpgrade(object : WebSocketListener() {
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                val obj = JSONObject(text)
+                when (obj.optString("type")) {
+                    "auth" -> {
+                        webSocket.send("""{"type":"auth_ok","protocolVersion":2,"hostBootId":"b5","stateSeq":1,"hostName":"HALL-PC","role":"Presenter"}""")
+                        webSocket.send("""{"type":"mute_state","stateSeq":2,"isMuted":false,"dualDeckEnabled":true,"dualDeckLinked":false,"dualDeckLabelA":"English","dualDeckLabelB":"Sinhala","dualDeckSlideA":4,"dualDeckSlideB":3}""")
+                    }
+                    "dual_deck_control" -> {
+                        seenCmd.set(obj)
+                        cmdLatch.countDown()
+                    }
+                }
+            }
+        }))
+        val client = HostBridgeClient(
+            httpClient = httpClient,
+            wsBaseUrl = "ws://127.0.0.1:${server.port}/ws",
+            sessionToken = "tok-dd",
+            sessionCode = "",
+            deviceId = "dev-dd",
+            deviceName = "Podium",
+            callbacks = object : HostBridgeCallbacks {
+                override fun onBridgeConnected(hostName: String) = Unit
+                override fun onBridgeAuthFailed(reason: String) = Unit
+                override fun onMuteStateChanged(isMuted: Boolean, routingMode: Int, targetMicName: String) = Unit
+                override fun onTelemetryChanged(telemetry: BridgeTelemetryState) {
+                    received.set(telemetry)
+                    telemetryLatch.countDown()
+                }
+                override fun onCloseRemoteSignal() = Unit
+                override fun onBridgeDisconnected(reason: String) = Unit
+            }
+        )
+        client.connect()
+        assertTrue(telemetryLatch.await(3, TimeUnit.SECONDS))
+        val t = received.get()
+        assertTrue(t?.dualDeckEnabled == true)
+        assertFalse(t?.dualDeckLinked == true)
+        assertEquals("English", t?.dualDeckLabelA)
+        assertEquals("Sinhala", t?.dualDeckLabelB)
+        assertEquals(4, t?.dualDeckSlideA)
+        assertEquals(3, t?.dualDeckSlideB)
+        assertTrue(client.sendDualDeckControl("nudge_b_next", source = "podium"))
+        assertTrue(cmdLatch.await(3, TimeUnit.SECONDS))
+        val cmd = seenCmd.get()
+        assertEquals("dual_deck_control", cmd?.optString("type"))
+        assertEquals("nudge_b_next", cmd?.optString("subAction"))
+        assertEquals("dev-dd", cmd?.optString("deviceId"))
+        assertEquals("podium", cmd?.optString("source"))
+        assertTrue((cmd?.optString("cmdId") ?: "").isNotBlank())
+        client.close()
+    }
 }

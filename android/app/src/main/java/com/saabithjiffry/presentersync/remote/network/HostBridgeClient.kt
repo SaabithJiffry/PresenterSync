@@ -58,6 +58,12 @@ data class BridgeTelemetryState(
     val slideTotal: Int = 0,
     val slideTitle: String = "",
     val slideNotes: String = "",
+    val dualDeckEnabled: Boolean = false,
+    val dualDeckLinked: Boolean = true,
+    val dualDeckLabelA: String = "Deck A",
+    val dualDeckLabelB: String = "Deck B",
+    val dualDeckSlideA: Int = 0,
+    val dualDeckSlideB: Int = 0,
     val sceneFreezeState: String = "ok",
     val sceneFreezeSource: String = "",
     val sceneFreezeReason: String = "",
@@ -330,6 +336,12 @@ class HostBridgeClient(
                             slideTotal = obj.optInt("slideTotal", 0).coerceAtLeast(0),
                             slideTitle = obj.optString("slideTitle", ""),
                             slideNotes = obj.optString("slideNotes", ""),
+                            dualDeckEnabled = obj.optBoolean("dualDeckEnabled", false),
+                            dualDeckLinked = obj.optBoolean("dualDeckLinked", true),
+                            dualDeckLabelA = obj.optString("dualDeckLabelA", "Deck A").ifBlank { "Deck A" },
+                            dualDeckLabelB = obj.optString("dualDeckLabelB", "Deck B").ifBlank { "Deck B" },
+                            dualDeckSlideA = obj.optInt("dualDeckSlideA", 0).coerceAtLeast(0),
+                            dualDeckSlideB = obj.optInt("dualDeckSlideB", 0).coerceAtLeast(0),
                             sceneFreezeState = obj.optString("sceneFreezeState", "ok").ifBlank { "ok" },
                             sceneFreezeSource = obj.optString("sceneFreezeSource", ""),
                             sceneFreezeReason = obj.optString("sceneFreezeReason", ""),
@@ -605,6 +617,20 @@ class HostBridgeClient(
             put("action", action)
             if (durationSec > 0) put("durationSec", durationSec)
             if (deltaSec != 0) put("deltaSec", deltaSec)
+            put("cmdId", nextCmdId())
+            put("deviceId", deviceId)
+            put("source", source)
+        }.toString()
+        return ws.send(payload)
+    }
+
+    fun sendDualDeckControl(subAction: String, slideIndex: Int = 0, source: String = "podium"): Boolean {
+        val ws = webSocket ?: return false
+        if (!authenticated) return false
+        val payload = JSONObject().apply {
+            put("type", "dual_deck_control")
+            put("subAction", subAction)
+            if (slideIndex > 0) put("slideIndex", slideIndex)
             put("cmdId", nextCmdId())
             put("deviceId", deviceId)
             put("source", source)

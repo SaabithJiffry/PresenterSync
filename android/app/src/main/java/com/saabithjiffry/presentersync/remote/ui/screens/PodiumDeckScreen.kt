@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -452,7 +453,8 @@ fun PodiumDeckScreen(
                 canControlSlides = canDeckControl,
                 onPrevSlide = { podiumRunWithCooldown(deckTapGate, 200L) { app.connectionManager.sendPptPrev("podium") } },
                 onNextSlide = { podiumRunWithCooldown(deckTapGate, 200L) { app.connectionManager.sendPptNext("podium") } },
-                onStartSlideshow = { podiumRunWithCooldown(deckTapGate, 200L) { app.connectionManager.sendStartSlideshow("podium") } }
+                onStartSlideshow = { podiumRunWithCooldown(deckTapGate, 200L) { app.connectionManager.sendStartSlideshow("podium") } },
+                onDualDeckControl = { sub -> podiumRunWithCooldown(deckTapGate, 200L) { app.connectionManager.sendDualDeckControl(sub, source = "podium") } }
             )
 
             PodiumTimerAndStandbyCard(
@@ -881,7 +883,8 @@ private fun PodiumSlidesAndNotesCard(
     canControlSlides: Boolean,
     onPrevSlide: () -> Unit,
     onNextSlide: () -> Unit,
-    onStartSlideshow: () -> Unit
+    onStartSlideshow: () -> Unit,
+    onDualDeckControl: (String) -> Unit = {}
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -951,6 +954,81 @@ private fun PodiumSlidesAndNotesCard(
                 Text("Start Slideshow (F5)", fontWeight = FontWeight.SemiBold)
             }
 
+            if (conn.dualDeckEnabled) {
+                val linked = conn.dualDeckLinked
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFF0B1220),
+                    border = BorderStroke(1.dp, Color(0xFF2B354B))
+                ) {
+                    Column(
+                        modifier = Modifier.padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = if (linked) Color(0xFF065F46) else Color(0xFFD97706)
+                            ) {
+                                Text(
+                                    text = if (linked) "DUAL: LINKED" else "DUAL: UNLINKED",
+                                    color = if (linked) Color(0xFFD1FAE5) else Color(0xFFFFFFFF),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    maxLines = 1
+                                )
+                            }
+                            Spacer(modifier = Modifier.weight(1f))
+                            OutlinedButton(
+                                onClick = { onDualDeckControl("toggle_link") },
+                                enabled = canControlSlides,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.height(34.dp),
+                                border = BorderStroke(1.dp, PodiumOledBorder),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFE2E8F0))
+                            ) {
+                                Text(if (linked) "Unlink" else "Link", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { onDualDeckControl("resync") },
+                                enabled = canControlSlides,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                modifier = Modifier.height(34.dp),
+                                border = BorderStroke(1.dp, PodiumOledBorder),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFE2E8F0))
+                            ) {
+                                Text("Resync", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            PodiumDualDeckTile(
+                                label = conn.dualDeckLabelA + (if (conn.dualDeckSlideA > 0) " #${conn.dualDeckSlideA}" else ""),
+                                enabled = canControlSlides,
+                                onPrev = { onDualDeckControl("nudge_a_prev") },
+                                onNext = { onDualDeckControl("nudge_a_next") },
+                                modifier = Modifier.weight(1f)
+                            )
+                            PodiumDualDeckTile(
+                                label = conn.dualDeckLabelB + (if (conn.dualDeckSlideB > 0) " #${conn.dualDeckSlideB}" else ""),
+                                enabled = canControlSlides,
+                                onPrev = { onDualDeckControl("nudge_b_prev") },
+                                onNext = { onDualDeckControl("nudge_b_next") },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+                }
+            }
+
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -969,6 +1047,58 @@ private fun PodiumSlidesAndNotesCard(
                         .verticalScroll(notesScroll)
                         .padding(10.dp)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PodiumDualDeckTile(
+    label: String,
+    enabled: Boolean,
+    onPrev: () -> Unit,
+    onNext: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        color = Color(0xFF111827),
+        border = BorderStroke(1.dp, Color(0xFF1F2937))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = label,
+                color = Color(0xFFE2E8F0),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedButton(
+                onClick = onPrev,
+                enabled = enabled,
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.size(34.dp),
+                border = BorderStroke(1.dp, PodiumOledBorder),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFE2E8F0))
+            ) {
+                Text("−", fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            }
+            OutlinedButton(
+                onClick = onNext,
+                enabled = enabled,
+                contentPadding = PaddingValues(0.dp),
+                modifier = Modifier.size(34.dp),
+                border = BorderStroke(1.dp, PodiumOledBorder),
+                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFE2E8F0))
+            ) {
+                Text("+", fontSize = 14.sp, fontWeight = FontWeight.Bold)
             }
         }
     }

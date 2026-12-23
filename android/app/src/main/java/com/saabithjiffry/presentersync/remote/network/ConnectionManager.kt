@@ -120,6 +120,12 @@ data class ConnectionUiState(
     val slideTotal: Int = 0,
     val slideTitle: String = "",
     val slideNotes: String = "",
+    val dualDeckEnabled: Boolean = false,
+    val dualDeckLinked: Boolean = true,
+    val dualDeckLabelA: String = "Deck A",
+    val dualDeckLabelB: String = "Deck B",
+    val dualDeckSlideA: Int = 0,
+    val dualDeckSlideB: Int = 0,
     val remoteRole: String = "Presenter",
     val lastActionActor: String = "",
     val directObsAllowed: Boolean = true,
@@ -557,6 +563,10 @@ class ConnectionManager(
             slideTotal = 0,
             slideTitle = "",
             slideNotes = "",
+            dualDeckEnabled = false,
+            dualDeckLinked = true,
+            dualDeckSlideA = 0,
+            dualDeckSlideB = 0,
             directObsAllowed = configStore.current.directObsFallbackAllowed,
             lastNudgeMessage = if (clearSessionTelemetry) "" else cur.lastNudgeMessage,
             lastNudgeSender = if (clearSessionTelemetry) "" else cur.lastNudgeSender,
@@ -985,6 +995,10 @@ class ConnectionManager(
                         slideTotal = 0,
                         slideTitle = "",
                         slideNotes = "",
+                        dualDeckEnabled = false,
+                        dualDeckLinked = true,
+                        dualDeckSlideA = 0,
+                        dualDeckSlideB = 0,
                         lastNudgeMessage = "",
                         lastNudgeSender = "",
                         lastNudgeId = "",
@@ -1415,6 +1429,12 @@ class ConnectionManager(
                             slideIndex = telemetry.slideIndex,
                             slideTotal = telemetry.slideTotal,
                             slideTitle = telemetry.slideTitle,
+                            dualDeckEnabled = telemetry.dualDeckEnabled,
+                            dualDeckLinked = telemetry.dualDeckLinked,
+                            dualDeckLabelA = telemetry.dualDeckLabelA,
+                            dualDeckLabelB = telemetry.dualDeckLabelB,
+                            dualDeckSlideA = telemetry.dualDeckSlideA,
+                            dualDeckSlideB = telemetry.dualDeckSlideB,
                             activeScene = telemetry.activeScene.ifBlank { _uiState.value.activeScene },
                             scenes = telemetry.scenes.ifEmpty { _uiState.value.scenes },
                             isStandby = telemetry.isStandby,
@@ -1718,6 +1738,12 @@ class ConnectionManager(
             slideTotal = telemetry.slideTotal,
             slideTitle = telemetry.slideTitle,
             slideNotes = telemetry.slideNotes,
+            dualDeckEnabled = telemetry.dualDeckEnabled,
+            dualDeckLinked = telemetry.dualDeckLinked,
+            dualDeckLabelA = telemetry.dualDeckLabelA,
+            dualDeckLabelB = telemetry.dualDeckLabelB,
+            dualDeckSlideA = telemetry.dualDeckSlideA,
+            dualDeckSlideB = telemetry.dualDeckSlideB,
             sceneFreezeState = telemetry.sceneFreezeState,
             sceneFreezeSource = telemetry.sceneFreezeSource,
             sceneFreezeReason = telemetry.sceneFreezeReason,
@@ -2339,6 +2365,20 @@ class ConnectionManager(
             else -> "timer_start"
         }
         return sendTimerCommand(mapped, durationSec, source)
+    }
+
+    fun sendDualDeckControl(subAction: String, slideIndex: Int = 0, source: String = "podium"): Boolean {
+        val st = _uiState.value
+        if (st.connected && st.isTallyOnly) {
+            _events.tryEmit(RemoteEvent.ToastMessage("Read-only Tally-Only role cannot control Dual-Deck Sync."))
+            return false
+        }
+        val bridge = bridgeClient
+        if (st.connected && bridge != null && st.usingBridge) {
+            return bridge.sendDualDeckControl(subAction, slideIndex, source)
+        }
+        _events.tryEmit(RemoteEvent.ToastMessage("Dual-Deck Sync requires an active Host Bridge connection."))
+        return false
     }
 
     fun sendMarkEditPoint(label: String = "", source: String = "podium"): Boolean {
