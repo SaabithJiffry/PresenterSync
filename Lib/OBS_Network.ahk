@@ -3467,6 +3467,9 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
         _RecoverOrphanSceneResetItems(cfg, state)
         escMic := EscapeJsonStr(cfg.targetMicName)
         SendObsRequest(ws, "GetInputMute", "InitState", '{"inputName":"' escMic '"}')
+        SendObsRequest(ws, "GetInputSettings", "InitTargetMicSettings", '{"inputName":"' escMic '"}')
+        if (IsSet(AudioMeter) && AudioMeter.HasMethod("SetTargetDeviceHint"))
+            try AudioMeter.SetTargetDeviceHint(state.HasOwnProp("obsTargetMicDeviceId") ? state.obsTargetMicDeviceId : "", cfg.targetMicName, cfg.HasOwnProp("AudioRoutingMode") ? cfg.AudioRoutingMode : 1)
         SendObsRequest(ws, "GetRecordStatus", "InitRecState")
         SendObsRequest(ws, "GetRecordDirectory", "InitRecordDir")
         SendObsRequest(ws, "GetStudioModeEnabled", "InitStudioState")
@@ -3582,6 +3585,16 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
                 PushObsMuteToZoom(cfg, state, isMutedOBS)
                 SyncUIState(cfg, state, isMutedOBS, false)
                 BroadcastHostRelayMuteState(cfg, state)
+            }
+        }
+        else if (InStr(msg, '"requestId":"InitTargetMicSettings"') || InStr(msg, '"requestId": "InitTargetMicSettings"')) {
+            if (!RegExMatch(msg, '"result"\s*:\s*false')) {
+                obsDevId := ""
+                if (RegExMatch(msg, '"device_id"\s*:\s*"((?:[^"\\]|\\.)*)"', &mDevId))
+                    obsDevId := UnescapeJsonStr(mDevId[1])
+                state.obsTargetMicDeviceId := (StrLower(Trim(obsDevId)) = "default") ? "" : Trim(obsDevId)
+                if (IsSet(AudioMeter) && AudioMeter.HasMethod("SetTargetDeviceHint"))
+                    try AudioMeter.SetTargetDeviceHint(state.obsTargetMicDeviceId, cfg.targetMicName, cfg.HasOwnProp("AudioRoutingMode") ? cfg.AudioRoutingMode : 1)
             }
         }
         else if (InStr(msg, '"requestId":"HostClickerMute"') || InStr(msg, '"requestId": "HostClickerMute"')

@@ -171,7 +171,10 @@ UpdateZoomMonitorTimer(AppConfig, AppState)
 if (AppConfig.EnableRemoteConnections)
     UpdateHostInternetRelay(AppConfig, AppState)
 UpdateAutoProfileTimer(AppConfig, AppState)
+if (IsSet(AudioMeter) && AudioMeter.HasMethod("SetTargetDeviceHint"))
+    try AudioMeter.SetTargetDeviceHint("", AppConfig.targetMicName, AppConfig.AudioRoutingMode)
 UpdateCoreAudioWatchdogTimer(AppConfig, AppState)
+try CoreAudioWatchdogTick(AppConfig, AppState)
 UpdateSafetyWatchdogTimer(AppConfig, AppState)
 if (AppConfig.EnableRemoteConnections)
     StartHostCompanionBridge(AppConfig, AppState, AppConfig.BridgePort)
@@ -194,10 +197,15 @@ BuildTrayMenu(cfg, state) {
     A_TrayMenu.Delete()
 
     micHdr := (IsObject(state) && state.HasOwnProp("isMuted") && state.isMuted) ? "MUTED" : "LIVE"
+    osMuteTag := (IsObject(state) && state.HasOwnProp("osMicMuted") && state.osMicMuted) ? " [OS MUTE!]" : ""
     obsHdr := (IsObject(state) && state.HasOwnProp("obsConnected") && state.obsConnected) ? "OBS: CONN" : "OBS: OFF"
-    hdrLabel := "PresenterSync — " micHdr " | " obsHdr
+    hdrLabel := "PresenterSync — " micHdr osMuteTag " | " obsHdr
     A_TrayMenu.Add(hdrLabel, (*) => 0)
     try A_TrayMenu.Disable(hdrLabel)
+    if (IsObject(state) && state.HasOwnProp("osMicMuted") && state.osMicMuted) {
+        A_TrayMenu.Add("⚠ Unmute System Mic (Windows)", (*) => UnmuteOsMicFromPrimary(cfg, state))
+        A_TrayMenu.Add("Open Windows Sound Settings...", (*) => OpenWindowsSoundSettings())
+    }
     A_TrayMenu.Add()
 
     ; 1. ESSENTIALS (TOP-LEVEL)
@@ -316,6 +324,7 @@ BuildTrayMenu(cfg, state) {
     _AddCheckedMenuItem(AlertsMenu, "Mute Audio Cue (Beep)", ToggleAudioCue.Bind(cfg, state), cfg.EnableAudioCue)
     _AddCheckedMenuItem(AlertsMenu, "Mute Status Toast", ToggleMuteToast.Bind(cfg, state), cfg.EnableMuteToast)
     _AddCheckedMenuItem(AlertsMenu, "Voice-While-Muted Alert", (*) => (ToggleBoolSetting(cfg, state, "EnableVoiceWhileMutedAlert"), UpdateMutedVoiceMonitorTimer(cfg, state), (IsSet(UpdateObsEventSubscriptions) ? UpdateObsEventSubscriptions(cfg, state) : 0)), cfg.EnableVoiceWhileMutedAlert)
+    _AddCheckedMenuItem(AlertsMenu, "System / OS Mic Mute Alert && Pill Glow", (*) => (ToggleBoolSetting(cfg, state, "EnableOsMuteDriftWatchdog"), UpdateCoreAudioWatchdogTimer(cfg, state), ApplyMicAppearance(cfg, state)), cfg.EnableOsMuteDriftWatchdog)
     _AddCheckedMenuItem(AlertsMenu, "Audio Clipping Alert (0 dBFS)", (*) => (ToggleBoolSetting(cfg, state, "EnableAudioClippingAlert"), UpdateSafetyWatchdogTimer(cfg, state), (IsSet(UpdateObsEventSubscriptions) ? UpdateObsEventSubscriptions(cfg, state) : 0)), cfg.EnableAudioClippingAlert)
     AppearanceMenu.Add("Alerts && Feedback", AlertsMenu)
 

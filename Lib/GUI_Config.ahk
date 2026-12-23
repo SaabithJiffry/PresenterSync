@@ -395,9 +395,17 @@ class AudioMeter {
     static _epVol := ""
     static _nextEpRetryTick := 0
     static _activeDeviceId := ""
+    static _activeDeviceName := ""
+    static _activeMatchKind := "default"
+    static _targetObsDeviceId := ""
+    static _targetFriendlyHint := ""
+    static _routingMode := 1
     static _lastHotSwapCheckTick := 0
     static _mockOsMute := ""
     static _mockSetOsMuteFn := ""
+    static _mockDeviceName := ""
+    static _mockEnumDevices := ""
+    static _mockDeviceMuteMap := ""
 
     static NormalizePeak(rawPeak) {
         p := Min(1.0, Max(0.0, Float(rawPeak)))
@@ -411,25 +419,203 @@ class AudioMeter {
         this._nextRetryTick := 0
         this._nextEpRetryTick := 0
         this._activeDeviceId := ""
+        this._activeDeviceName := ""
+        this._activeMatchKind := "default"
+    }
+
+    static SetTargetDeviceHint(obsDeviceId := "", friendlyHint := "", routingMode := 1) {
+        cleanDevId := Trim(String(obsDeviceId))
+        if (StrLower(cleanDevId) = "default")
+            cleanDevId := ""
+        cleanHint := Trim(String(friendlyHint))
+        rm := Integer(routingMode)
+        if (rm < 1 || rm > 3)
+            rm := 1
+        changed := (cleanDevId != this._targetObsDeviceId || cleanHint != this._targetFriendlyHint || rm != this._routingMode)
+        this._targetObsDeviceId := cleanDevId
+        this._targetFriendlyHint := cleanHint
+        this._routingMode := rm
+        if (changed) {
+            this._meter := ""
+            this._epVol := ""
+            this._nextRetryTick := 0
+            this._nextEpRetryTick := 0
+            this._activeDeviceId := ""
+            this._activeDeviceName := ""
+            this._activeMatchKind := "default"
+        }
+        return changed
+    }
+
+    static _EnsureEnumerator() {
+        if (!IsObject(this._enum))
+            this._enum := ComObject("{BCDE0395-E52F-467C-8E3D-C4579291692E}", "{A95664D2-9614-4F35-A746-DE8DB63617E6}")
+        return this._enum
+    }
+
+    static _GetDeviceId(devObj) {
+        if (!IsObject(devObj))
+            return ""
+        pId := 0
+        try ComCall(5, devObj, "Ptr*", &pId) ; IMMDevice::GetId
+        if (pId) {
+            idStr := StrGet(pId, "UTF-16")
+            DllCall("ole32\CoTaskMemFree", "Ptr", pId)
+            return idStr
+        }
+        return ""
+    }
+
+    static _GetDeviceFriendlyName(devObj) {
+        if (!IsObject(devObj))
+            return ""
+        pStore := 0
+        try ComCall(4, devObj, "UInt", 0, "Ptr*", &pStore) ; IMMDevice::OpenPropertyStore(STGM_READ)
+        if (!pStore)
+            return ""
+        store := ComValue(13, pStore)
+        pKey := Buffer(20, 0)
+        if (DllCall("ole32\CLSIDFromString", "WStr", "{a45c254e-df1c-4efd-8020-67d146a850e0}", "Ptr", pKey, "Int") != 0)
+            return ""
+        NumPut("UInt", 14, pKey, 16) ; PKEY_Device_FriendlyName
+        propVar := Buffer(24, 0)
+        nameStr := ""
+        try {
+            hr := ComCall(5, store, "Ptr", pKey, "Ptr", propVar) ; IPropertyStore::GetValue
+            if (hr == 0 && NumGet(propVar, 0, "UShort") == 31) { ; VT_LPWSTR
+                pStr := NumGet(propVar, 8, "Ptr")
+                if (pStr)
+                    nameStr := Trim(StrGet(pStr, "UTF-16"))
+            }
+        } finally {
+            try DllCall("ole32\PropVariantClear", "Ptr", propVar)
+        }
+        return nameStr
+    }
+
+    static EnumCaptureEndpoints() {
+        if (IsObject(this._mockEnumDevices) && (this._mockEnumDevices is Array))
+            return this._mockEnumDevices
+        out := []
+        try {
+            enumObj := this._EnsureEnumerator()
+            pColl := 0
+            hr := ComCall(3, enumObj, "Int", 1, "UInt", 1, "Ptr*", &pColl) ; EnumAudioEndpoints(eCapture=1, DEVICE_STATE_ACTIVE=1)
+            if (hr != 0 || !pColl)
+                return out
+            coll := ComValue(13, pColl)
+            cnt := 0
+            ComCall(3, coll, "UInt*", &cnt) ; IMMDeviceCollection::GetCount
+            Loop cnt {
+                pDev := 0
+                try ComCall(4, coll, "UInt", A_Index - 1, "Ptr*", &pDev) ; Item
+                if (!pDev)
+                    continue
+                dev := ComValue(13, pDev)
+                idStr := this._GetDeviceId(dev)
+                nmStr := this._GetDeviceFriendlyName(dev)
+                if (idStr != "")
+                    out.Push({ id: idStr, name: (nmStr != "" ? nmStr : idStr) })
+            }
+        } catch {
+            this._enum := ""
+        }
+        return out
+    }
+
+    static _IsGenericObsMicName(nm) {
+        s := StrLower(Trim(String(nm)))
+        return (s = "" || s = "default" || RegExMatch(s, "^mic/aux(\s*\d+)?$") || RegExMatch(s, "^desktop audio(\s*\d+)?$"))
+    }
+
+    static _ResolveTargetDevice() {
+        if (IsObject(this._mockEnumDevices) && (this._mockEnumDevices is Array)) {
+            if (this._targetObsDeviceId != "") {
+                for _, item in this._mockEnumDevices {
+                    if (StrLower(item.id) = StrLower(this._targetObsDeviceId))
+                        return { dev: "", id: item.id, name: item.name, matchedBy: "obs_device_id" }
+                }
+            }
+            if (!this._IsGenericObsMicName(this._targetFriendlyHint)) {
+                needle := StrLower(this._targetFriendlyHint)
+                for _, item in this._mockEnumDevices {
+                    hay := StrLower(item.name)
+                    if (hay = needle || InStr(hay, needle) || InStr(needle, hay))
+                        return { dev: "", id: item.id, name: item.name, matchedBy: "friendly_name" }
+                }
+            }
+            if (this._mockEnumDevices.Length > 0)
+                return { dev: "", id: this._mockEnumDevices[1].id, name: this._mockEnumDevices[1].name, matchedBy: "default" }
+            return { dev: "", id: "", name: "", matchedBy: "none" }
+        }
+        try {
+            enumObj := this._EnsureEnumerator()
+            ; 1. Exact OBS WASAPI device_id match
+            if (this._targetObsDeviceId != "") {
+                pDev := 0
+                try ComCall(5, enumObj, "WStr", this._targetObsDeviceId, "Ptr*", &pDev) ; GetDevice
+                if (pDev) {
+                    dev := ComValue(13, pDev)
+                    stateFlags := 0
+                    try ComCall(6, dev, "UInt*", &stateFlags) ; IMMDevice::GetState (1 = ACTIVE)
+                    if (stateFlags == 1) {
+                        nm := this._GetDeviceFriendlyName(dev)
+                        return { dev: dev, id: this._targetObsDeviceId, name: (nm != "" ? nm : this._targetObsDeviceId), matchedBy: "obs_device_id" }
+                    }
+                }
+            }
+            ; 2. Friendly name match against active capture endpoints (skip generic "Mic/Aux")
+            if (!this._IsGenericObsMicName(this._targetFriendlyHint)) {
+                needle := StrLower(this._targetFriendlyHint)
+                eps := this.EnumCaptureEndpoints()
+                matchedEp := ""
+                for _, ep in eps {
+                    hay := StrLower(ep.name)
+                    if (hay = needle || InStr(hay, needle) || InStr(needle, hay)) {
+                        matchedEp := ep
+                        break
+                    }
+                }
+                if (IsObject(matchedEp)) {
+                    pDev := 0
+                    try ComCall(5, enumObj, "WStr", matchedEp.id, "Ptr*", &pDev)
+                    if (pDev) {
+                        dev := ComValue(13, pDev)
+                        return { dev: dev, id: matchedEp.id, name: matchedEp.name, matchedBy: "friendly_name" }
+                    }
+                }
+            }
+            ; 3. Default capture endpoint fallback (OBS-primary Mode 1 prefers eConsole=0; Mode 2/3 prefers eCommunications=2)
+            roles := (this._routingMode == 1) ? [0, 2] : [2, 0]
+            for _, role in roles {
+                pDev := 0
+                try ComCall(4, enumObj, "Int", 1, "Int", role, "Ptr*", &pDev)
+                if (pDev) {
+                    dev := ComValue(13, pDev)
+                    idStr := this._GetDeviceId(dev)
+                    nm := this._GetDeviceFriendlyName(dev)
+                    return { dev: dev, id: idStr, name: (nm != "" ? nm : "Default Microphone"), matchedBy: "default" }
+                }
+            }
+        } catch {
+            this._enum := ""
+        }
+        return { dev: "", id: "", name: "", matchedBy: "none" }
     }
 
     static GetDefaultCaptureDeviceId() {
         try {
-            if (!IsObject(this._enum))
-                this._enum := ComObject("{BCDE0395-E52F-467C-8E3D-C4579291692E}", "{A95664D2-9614-4F35-A746-DE8DB63617E6}")
-            pDev := 0
-            try ComCall(4, this._enum, "Int", 1, "Int", 2, "Ptr*", &pDev)
-            if (!pDev)
-                try ComCall(4, this._enum, "Int", 1, "Int", 0, "Ptr*", &pDev)
-            if (!pDev)
-                return ""
-            dev := ComValue(13, pDev)
-            pId := 0
-            try ComCall(5, dev, "Ptr*", &pId) ; IMMDevice::GetId
-            if (pId) {
-                idStr := StrGet(pId, "UTF-16")
-                DllCall("ole32\CoTaskMemFree", "Ptr", pId)
-                return idStr
+            enumObj := this._EnsureEnumerator()
+            roles := (this._routingMode == 1) ? [0, 2] : [2, 0]
+            for _, role in roles {
+                pDev := 0
+                try ComCall(4, enumObj, "Int", 1, "Int", role, "Ptr*", &pDev)
+                if (pDev) {
+                    dev := ComValue(13, pDev)
+                    idStr := this._GetDeviceId(dev)
+                    if (idStr != "")
+                        return idStr
+                }
             }
         }
         return ""
@@ -441,6 +627,38 @@ class AudioMeter {
         if (nowTick - this._lastHotSwapCheckTick < 3000)
             return false
         this._lastHotSwapCheckTick := nowTick
+        if (IsObject(this._mockEnumDevices) && (this._mockEnumDevices is Array)) {
+            res := this._ResolveTargetDevice()
+            if (res.id != "" && this._activeDeviceId != "" && res.id != this._activeDeviceId) {
+                this._activeDeviceId := res.id
+                this._activeDeviceName := res.name
+                this._activeMatchKind := res.matchedBy
+                return true
+            }
+            if (res.id != "" && this._activeDeviceId = "") {
+                this._activeDeviceId := res.id
+                this._activeDeviceName := res.name
+                this._activeMatchKind := res.matchedBy
+            }
+            return false
+        }
+        if (this._activeMatchKind = "obs_device_id" || this._activeMatchKind = "friendly_name") {
+            eps := this.EnumCaptureEndpoints()
+            stillActive := false
+            for _, ep in eps {
+                if (ep.id = this._activeDeviceId) {
+                    stillActive := true
+                    break
+                }
+            }
+            if (!stillActive && this._activeDeviceId != "") {
+                this.Shutdown()
+                if (IsSet(DiagnosticLogger))
+                    try DiagnosticLogger.RecordBreadcrumb("Audio", "CoreAudioTargetUnplugged", "rebind=fallback")
+                return true
+            }
+            return false
+        }
         curId := this.GetDefaultCaptureDeviceId()
         if (curId != "" && this._activeDeviceId != "" && curId != this._activeDeviceId) {
             this.Shutdown()
@@ -462,17 +680,12 @@ class AudioMeter {
         if (A_TickCount < this.%retryProp%)
             return ""
         try {
-            if (!IsObject(this._enum))
-                this._enum := ComObject("{BCDE0395-E52F-467C-8E3D-C4579291692E}", "{A95664D2-9614-4F35-A746-DE8DB63617E6}")
-            pDev := 0
-            try ComCall(4, this._enum, "Int", 1, "Int", 2, "Ptr*", &pDev)
-            if (!pDev)
-                try ComCall(4, this._enum, "Int", 1, "Int", 0, "Ptr*", &pDev)
-            if (!pDev) {
+            resolved := this._ResolveTargetDevice()
+            if (!IsObject(resolved) || !IsObject(resolved.dev)) {
                 this.%retryProp% := A_TickCount + 5000
                 return ""
             }
-            dev := ComValue(13, pDev)
+            dev := resolved.dev
             iidBuf := Buffer(16, 0)
             hrGuid := DllCall("ole32\CLSIDFromString", "WStr", iidStr, "Ptr", iidBuf, "Int")
             if (hrGuid != 0) {
@@ -485,6 +698,9 @@ class AudioMeter {
                 this.%retryProp% := A_TickCount + 5000
                 return ""
             }
+            this._activeDeviceId := resolved.id
+            this._activeDeviceName := resolved.name
+            this._activeMatchKind := resolved.matchedBy
             return ComValue(13, pIface)
         } catch {
             this._enum := ""
@@ -511,6 +727,16 @@ class AudioMeter {
                 return false
             return !!m
         }
+        if (IsObject(this._mockDeviceMuteMap) && (this._mockDeviceMuteMap is Map)) {
+            res := this._ResolveTargetDevice()
+            this._activeDeviceId := res.id
+            this._activeDeviceName := res.name
+            this._activeMatchKind := res.matchedBy
+            if (res.id != "" && this._mockDeviceMuteMap.Has(res.id))
+                return !!this._mockDeviceMuteMap[res.id]
+            return -1
+        }
+        this.CheckHotSwapRebind()
         epVol := this._EnsureEndpointVolume()
         if (!IsObject(epVol))
             return -1
@@ -528,12 +754,33 @@ class AudioMeter {
         }
     }
 
+    static GetOsMicStateInfo() {
+        m := this.GetOsMicMute()
+        devName := (this._mockDeviceName != "") ? this._mockDeviceName : ((this._activeDeviceName != "") ? this._activeDeviceName : "Default Microphone")
+        return {
+            available: (m != -1),
+            muted: (m == true),
+            rawMute: m,
+            deviceId: this._activeDeviceId,
+            deviceName: devName,
+            matchedBy: this._activeMatchKind
+        }
+    }
+
     static SetOsMicMute(muted) {
         target := !!muted
         if (IsObject(this._mockSetOsMuteFn)) {
             try return !!this._mockSetOsMuteFn.Call(target)
             catch
                 return false
+        }
+        if (IsObject(this._mockDeviceMuteMap) && (this._mockDeviceMuteMap is Map)) {
+            res := this._ResolveTargetDevice()
+            if (res.id != "" && this._mockDeviceMuteMap.Has(res.id)) {
+                this._mockDeviceMuteMap[res.id] := target
+                return true
+            }
+            return false
         }
         epVol := this._EnsureEndpointVolume()
         if (!IsObject(epVol))
@@ -2014,6 +2261,7 @@ class Config {
     EnableVoiceWhileMutedAlert := true
     EnableCoreAudioFallback := true
     EnableOsMuteDriftWatchdog := true
+    OsMicAlertMode := "Always"
     EnableForgottenRecordWatchdog := true
     AutoRecordOnStreamDrop := true
     ConfirmBeforeStopRecording := true
@@ -2356,6 +2604,8 @@ class Config {
         this.EnableVoiceWhileMutedAlert := this.ReadBool("Settings", "EnableVoiceWhileMutedAlert", true)
         this.EnableCoreAudioFallback := this.ReadBool("Settings", "EnableCoreAudioFallback", true)
         this.EnableOsMuteDriftWatchdog := this.ReadBool("Settings", "EnableOsMuteDriftWatchdog", true)
+        rawOsMode := StrLower(Trim(this.Read("Settings", "OsMicAlertMode", "Always")))
+        this.OsMicAlertMode := (rawOsMode = "liveonly" || rawOsMode = "live_only" || rawOsMode = "live only") ? "LiveOnly" : "Always"
         this.EnableForgottenRecordWatchdog := this.ReadBool("Settings", "EnableForgottenRecordWatchdog", true)
         this.AutoRecordOnStreamDrop := this.ReadBool("Settings", "AutoRecordOnStreamDrop", true)
         this.ConfirmBeforeStopRecording := this.ReadBool("Settings", "ConfirmBeforeStopRecording", true)
@@ -2689,6 +2939,7 @@ class Config {
             { sec: "Settings", key: "EnableVoiceWhileMutedAlert", prop: "EnableVoiceWhileMutedAlert", kind: "bool" },
             { sec: "Settings", key: "EnableCoreAudioFallback", prop: "EnableCoreAudioFallback", kind: "bool" },
             { sec: "Settings", key: "EnableOsMuteDriftWatchdog", prop: "EnableOsMuteDriftWatchdog", kind: "bool" },
+            { sec: "Settings", key: "OsMicAlertMode", prop: "OsMicAlertMode", kind: "str" },
             { sec: "Settings", key: "EnableForgottenRecordWatchdog", prop: "EnableForgottenRecordWatchdog", kind: "bool" },
             { sec: "Settings", key: "AutoRecordOnStreamDrop", prop: "AutoRecordOnStreamDrop", kind: "bool" },
             { sec: "Settings", key: "ConfirmBeforeStopRecording", prop: "ConfirmBeforeStopRecording", kind: "bool" },
@@ -3047,6 +3298,21 @@ class OverlayState {
     voiceWhileMuted := false
     mutedVoiceAboveSince := 0
     mutedVoiceQuietSince := 0
+    osMicMuted := false
+    osMicDeviceName := ""
+    osMicDeviceId := ""
+    osMicMatchKind := "default"
+    osMicUnmuteFailedHw := false
+    obsTargetMicDeviceId := ""
+    _osMicAlertBannerGui := ""
+    _osMicAlertBannerCtrls := ""
+    _osMicAlertDismissedEpisode := false
+    _osMicAlertDismissedWhileObsMuted := false
+    _osMicAlertLastSeverity := ""
+    _osMicAutoChapterLoggedEpisode := false
+    _osMicVerifyTimerFn := ""
+    micGlowPad := 0
+    secondaryMicGlowPad := 0
     osMicMutedDrift := false
     lastOsDriftWarnTick := 0
     coreAudioWatchdogFn := ""
@@ -3454,6 +3720,7 @@ GetTestAlertCatalog() {
     return [
         { label: "Feed Frozen",         category: "feed_health",     accent: "F59E0B", msg: "[TEST] Feed Frozen — Main Camera static frame detected" },
         { label: "Feed Corrupted",      category: "feed_health",     accent: "EF4444", msg: "[TEST] Feed Corrupted — Capture signal glitch detected" },
+        { label: "System Mic Muted (OS)", category: "os_mic_muted",  accent: "D946EF", msg: "[TEST] System Microphone Muted (Windows/Hardware) — OBS & Zoom cannot hear your mic", primaryOnly: true },
         { label: "Mic Muted (Voice)",   category: "mic_muted_voice", accent: "F59E0B", msg: "[TEST] You're on mute — mic signal detected" },
         { label: "Dead-Air Mic",        category: "dead_air_mic",    accent: "EF4444", msg: "[TEST] No mic audio signal while unmuted" },
         { label: "Audio Clipping",      category: "audio_clipping",  accent: "EF4444", msg: "[TEST] Audio clipping detected — lower mic gain" },
@@ -3848,7 +4115,7 @@ GetPillGesturePrefix(pillKind) {
 GetAllowedPillGestureActions(pillKind) {
     pk := StrLower(Trim(String(pillKind)))
     if (pk = "mic")
-        return ["Off", "ToggleMute", "MuteOnly", "UnmuteOnly", "ResetActiveScene"]
+        return ["Off", "ToggleMute", "MuteOnly", "UnmuteOnly", "UnmuteOsMic", "ResetActiveScene"]
     if (pk = "chat")
         return ["Off", "FocusConfApp", "ClearUnreadChat", "OpenQuickMenu"]
     if (pk = "zoomrec")
@@ -3874,6 +4141,7 @@ GetPillGestureDisplayLabel(actionId) {
         "ToggleMute", "Toggle Mute",
         "MuteOnly", "Mute Mic Only",
         "UnmuteOnly", "Unmute Mic Only",
+        "UnmuteOsMic", "Unmute System Mic (Windows)",
         "FocusConfApp", "Focus Conferencing Window",
         "ClearUnreadChat", "Clear Unread Chat Badge",
         "ToggleConfRec", "Toggle Zoom Recording (Alt+R)",

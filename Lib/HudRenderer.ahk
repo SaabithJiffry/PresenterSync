@@ -16,9 +16,40 @@ HasActiveHudAlert(state) {
         return false
     return (state.HasOwnProp("voiceWhileMuted") && state.voiceWhileMuted)
         || (state.HasOwnProp("deadMicWarn") && state.deadMicWarn)
+        || (state.HasOwnProp("osMicMuted") && state.osMicMuted)
         || (state.HasOwnProp("osMicMutedDrift") && state.osMicMutedDrift)
         || (state.HasOwnProp("streamDropWarn") && state.streamDropWarn)
         || (state.HasOwnProp("lowDiskWarnLevel") && state.lowDiskWarnLevel > 0)
+}
+
+IsPrimaryOsMicGlowActive(cfg, state) {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    if (state.HasOwnProp("activeHost"))
+        return false
+    if (cfg.HasOwnProp("EnableOsMuteDriftWatchdog") && !cfg.EnableOsMuteDriftWatchdog)
+        return false
+    return !!(state.HasOwnProp("osMicMuted") && state.osMicMuted)
+}
+
+GetMicGlowPad(cfg, state) {
+    if (!IsPrimaryOsMicGlowActive(cfg, state))
+        return 0
+    sc := (IsObject(cfg) && cfg.HasOwnProp("IndicatorScale") && IsNumber(cfg.IndicatorScale)) ? Float(cfg.IndicatorScale) : 1.0
+    return Max(4, Round(5 * sc))
+}
+
+_BuildOsMicGlowConfig(cfg, state) {
+    gPad := GetMicGlowPad(cfg, state)
+    if (gPad <= 0)
+        return ""
+    isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
+    return {
+        pad: gPad,
+        outerArgb: isDark ? 0x52A855F7 : 0x669333EA,
+        midArgb:   isDark ? 0xB8D946EF : 0xCCC026D3,
+        innerArgb: isDark ? 0xFFF59E0B : 0xFFD97706
+    }
 }
 
 ShouldHideForMutedOrAlertMode(cfg, state) {
@@ -93,8 +124,10 @@ SnapHudToCorner(cfg, state, corner := "BR", margin := 0) {
     if (state.HasOwnProp("MicGui") && IsGuiValid(state.MicGui)) {
         if (state.HasOwnProp("RecGui"))
             UpdateHudLayout(state, nx, ny)
-        else
-            try state.MicGui.Move(nx, ny, w, h)
+        else {
+            gPad := GetMicGlowPad(cfg, state)
+            try state.MicGui.Move(nx - gPad, ny - gPad, w + 2 * gPad, h + 2 * gPad)
+        }
         ApplyMicAppearance(cfg, state)
     }
     return { x: nx, y: ny, w: w, h: h }
@@ -201,27 +234,84 @@ _RenderMicPillSurface(hwnd, x, y, w, h, cfg, state, alpha, overrideMuted := "", 
     if (tallyDot) {
         dotSz := Max(16, Round(20 * cfg.IndicatorScale))
         dotAlpha := Min(255, Max(alpha, 210))
+        if (state.HasOwnProp("MicGui") && IsObject(state.MicGui) && hwnd == state.MicGui.Hwnd)
+            state.micGlowPad := 0
+        else if (state.HasOwnProp("SecondaryMicGui") && IsObject(state.SecondaryMicGui) && hwnd == state.SecondaryMicGui.Hwnd)
+            state.secondaryMicGlowPad := 0
         return Gdip.RenderPill(hwnd, x, y, dotSz, dotSz, Gdip.HexToArgb(bgRgb), Gdip.BgrToArgb(brdBgr), dotAlpha, dotSz / 2.0, "", "", 0.0, 0, 0.0, 0)
     }
 
+    osGlowActive := (!isRemoteOffline && IsPrimaryOsMicGlowActive(cfg, state))
+    glowCfg := osGlowActive ? _BuildOsMicGlowConfig(cfg, state) : ""
+    gPad := IsObject(glowCfg) ? glowCfg.pad : 0
+    if (state.HasOwnProp("MicGui") && IsObject(state.MicGui) && hwnd == state.MicGui.Hwnd)
+        state.micGlowPad := gPad
+    else if (state.HasOwnProp("SecondaryMicGui") && IsObject(state.SecondaryMicGui) && hwnd == state.SecondaryMicGui.Hwnd)
+        state.secondaryMicGlowPad := gPad
+
+    chipCfg := ""
+    sc := cfg.IndicatorScale
     if (cfg.ShowText) {
         offsetX := Round((w - state.baseWidth) / 2)
-        iconW := Round(UIConstants.MIC_ICON_W * cfg.IndicatorScale)
-        iconX := offsetX + Round(UIConstants.ICON_OFFSET_X * cfg.IndicatorScale)
-        textW := Round(UIConstants.MIC_TEXT_W * cfg.IndicatorScale)
-        textX := offsetX + Round(UIConstants.TEXT_OFFSET_X * cfg.IndicatorScale)
+        iconW := Round(UIConstants.MIC_ICON_W * sc)
+        iconX := offsetX + Round(UIConstants.ICON_OFFSET_X * sc)
+        textW := Round(UIConstants.MIC_TEXT_W * sc)
+        textX := offsetX + Round(UIConstants.TEXT_OFFSET_X * sc)
         iconCfg := {text: glyph, font: state.IconFont, size: state.iconSize, color: contentArgb, x: iconX, w: iconW}
-        labelCfg := {text: lbl, size: state.textSize, bold: true, color: contentArgb, x: textX, w: textW, align: 0}
+        if (osGlowActive) {
+            topH := Max(10, Round(16 * sc))
+            topY := Max(1, Round(3 * sc))
+            lblPt := Max(1, Round(9.5 * sc))
+            labelCfg := {text: lbl, size: lblPt, bold: true, color: contentArgb, x: textX, y: topY, w: textW, h: topH, align: 0}
+            chipW := Min(textW, Max(44, Round(76 * sc)))
+            chipH := Max(11, Round(15 * sc))
+            chipY := Max(topY + topH + 1, Round(20 * sc))
+            chipCfg := {
+                x: textX,
+                y: chipY,
+                w: chipW,
+                h: chipH,
+                radius: chipH / 2.0,
+                text: "OS MUTE",
+                size: Max(1, Round(7.5 * sc)),
+                bgArgb: 0xF21E1B4B,
+                borderArgb: 0xFFFACC15,
+                textArgb: 0xFFFDE047
+            }
+        } else {
+            labelCfg := {text: lbl, size: state.textSize, bold: true, color: contentArgb, x: textX, w: textW, align: 0}
+        }
+    } else if (osGlowActive) {
+        icX := Max(2, Round(6 * sc))
+        icW := Max(18, Round(32 * sc))
+        iconCfg := {text: glyph, font: state.IconFont, size: Max(1, Round(state.iconSize * 0.88)), color: contentArgb, x: icX, w: icW}
+        labelCfg := ""
+        chipW := Max(22, Round(32 * sc))
+        chipH := Max(14, Round(18 * sc))
+        chipX := Min(w - chipW - Max(3, Round(5 * sc)), icX + icW + Max(1, Round(2 * sc)))
+        chipY := Round((h - chipH) / 2.0)
+        chipCfg := {
+            x: chipX,
+            y: chipY,
+            w: chipW,
+            h: chipH,
+            radius: chipH / 2.0,
+            text: "OS",
+            size: Max(1, Round(8.0 * sc)),
+            bgArgb: 0xF21E1B4B,
+            borderArgb: 0xFFFACC15,
+            textArgb: 0xFFFDE047
+        }
     } else {
         iconCfg := {text: glyph, font: state.IconFont, size: state.iconSize, color: contentArgb, x: 0, w: w}
         labelCfg := ""
     }
 
-    meterLevel := (!mutedState && !isRemoteOffline && cfg.HasOwnProp("ShowVoiceMeter") && cfg.ShowVoiceMeter && state.HasOwnProp("voicePeak")) ? state.voicePeak : 0.0
+    meterLevel := (!mutedState && !osGlowActive && !isRemoteOffline && cfg.HasOwnProp("ShowVoiceMeter") && cfg.ShowVoiceMeter && state.HasOwnProp("voicePeak")) ? state.voicePeak : 0.0
     meterArgb := cfg.MonoIcon ? Gdip.HexToArgb(icHex, 216) : 0xD8FFFFFF
     holdStage := (overrideMuted != "") ? (state.HasOwnProp("secondaryMicHoldStage") ? Integer(state.secondaryMicHoldStage) : 0) : (state.HasOwnProp("micHoldStage") ? Integer(state.micHoldStage) : 0)
     holdArgb := (holdStage == 1) ? 0xFFF59E0B : ((holdStage == 2) ? (mutedState ? 0xFF22C55E : 0xFFEF4444) : (mutedState ? 0xFF22C55E : 0xFFEF4444))
-    return Gdip.RenderPill(hwnd, x, y, w, h, Gdip.HexToArgb(bgRgb), Gdip.BgrToArgb(brdBgr), alpha, GetCornerRadius(cfg, h), iconCfg, labelCfg, meterLevel, meterArgb, holdProgress, holdArgb)
+    return Gdip.RenderPill(hwnd, x, y, w, h, Gdip.HexToArgb(bgRgb), Gdip.BgrToArgb(brdBgr), alpha, GetCornerRadius(cfg, h), iconCfg, labelCfg, meterLevel, meterArgb, holdProgress, holdArgb, glowCfg, chipCfg)
 }
 
 ApplySecondaryMicAppearance(cfg, state, customX := "", customY := "", customW := "", customH := "", customAlpha := "", overrideMuted := "") {
@@ -494,13 +584,18 @@ _EmitWatchdogAlert(cfg, state, diagCat, diagEvt, diagDetail, timelineMsg, banner
 ; single-monitor-clamped banner pipeline (3s auto-dismiss) without mutating OBS/HUD/Timeline state.
 TriggerTestAlertSandbox(cfg, state, alertLabel := "Feed Frozen", forwardToRemotes := true) {
     spec := ResolveTestAlertSpec(alertLabel)
+    isPrimOnly := spec.HasOwnProp("primaryOnly") && spec.primaryOnly
     shown := false
-    if (IsSet(ShowStageNudgeBanner) && (!IsObject(state) || !state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners)) {
-        ShowStageNudgeBanner(spec.msg, spec.accent, 3000, "Test Sandbox")
-        shown := true
+    if (!IsObject(state) || !state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners) {
+        if (spec.category = "os_mic_muted" && IsSet(ShowOsMicMutedBanner)) {
+            shown := !!ShowOsMicMutedBanner(cfg, state, true)
+        } else if (IsSet(ShowStageNudgeBanner)) {
+            ShowStageNudgeBanner(spec.msg, spec.accent, 3000, "Test Sandbox")
+            shown := true
+        }
     }
     forwarded := 0
-    if (forwardToRemotes && IsSet(HostBridgeBroadcastTestAlert))
+    if (!isPrimOnly && forwardToRemotes && IsSet(HostBridgeBroadcastTestAlert))
         try forwarded := HostBridgeBroadcastTestAlert(spec.category, spec.msg, spec.accent, 3000)
     return { ok: true, isTest: true, shown: shown, forwarded: forwarded, category: spec.category, message: spec.msg, accent: spec.accent, durationMs: 3000 }
 }
@@ -1909,54 +2004,321 @@ MutedVoiceMonitorTick(cfg, state, readerFn := "") {
     }
 }
 
-EvaluateOsMicDrift(cfg, state, osMuted, nowTick := "") {
+OpenWindowsSoundSettings(*) {
+    if (IsSet(g_IsTestMode) && g_IsTestMode)
+        return true
+    try {
+        Run("ms-settings:sound")
+        return true
+    } catch {
+        try {
+            Run("mmsys.cpl ,1")
+            return true
+        }
+    }
+    return false
+}
+
+DismissOsMicMutedBanner(state := "", *) {
+    if (!IsObject(state))
+        return
+    if (state.HasOwnProp("_osMicTestTimerFn") && IsObject(state._osMicTestTimerFn)) {
+        try SetTimer(state._osMicTestTimerFn, 0)
+        state._osMicTestTimerFn := ""
+    }
+    if (state.HasOwnProp("_osMicAlertBannerGui") && IsObject(state._osMicAlertBannerGui)) {
+        try state._osMicAlertBannerGui.Destroy()
+        state._osMicAlertBannerGui := ""
+    }
+    state._osMicAlertBannerCtrls := ""
+    state._osMicAlertLastSeverity := ""
+}
+
+_VerifyOsMicUnmuteTick(cfg, state) {
+    if (!IsObject(state))
+        return
+    state._osMicVerifyTimerFn := ""
+    curMute := IsSet(AudioMeter) ? AudioMeter.GetOsMicMute() : -1
+    if (curMute == true) {
+        state.osMicUnmuteFailedHw := true
+        state._osMicAlertDismissedEpisode := false
+        state._osMicAlertDismissedWhileObsMuted := false
+        if (IsSet(DiagnosticLogger))
+            try DiagnosticLogger.RecordBreadcrumb("Audio", "OsMicHardwareSwitchLocked", "re-muted after 250ms verify")
+        if (!state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners) {
+            ShowOsMicMutedBanner(cfg, state, false)
+            if (IsSet(ShowCaptureSafeMicroToast) && (!IsSet(g_IsTestMode) || !g_IsTestMode))
+                ShowCaptureSafeMicroToast("Hardware mute switch detected — press your mic's physical mute button", 3500)
+        }
+    }
+}
+
+UnmuteOsMicFromPrimary(cfg, state, verifyDelayMs := 250) {
+    if (!IsObject(state))
+        return { ok: false, hwLocked: false }
+    if (state.HasOwnProp("_osMicVerifyTimerFn") && IsObject(state._osMicVerifyTimerFn)) {
+        try SetTimer(state._osMicVerifyTimerFn, 0)
+        state._osMicVerifyTimerFn := ""
+    }
+    okSet := (IsSet(AudioMeter) && AudioMeter.HasMethod("SetOsMicMute")) ? !!AudioMeter.SetOsMicMute(false) : false
+    afterMute := (IsSet(AudioMeter) && AudioMeter.HasMethod("GetOsMicMute")) ? AudioMeter.GetOsMicMute() : -1
+    if (!okSet || afterMute == true) {
+        state.osMicUnmuteFailedHw := true
+        if (IsSet(DiagnosticLogger))
+            try DiagnosticLogger.RecordBreadcrumb("Audio", "OsMicUnmuteFailed", "okSet=" (okSet ? "1" : "0") " after=" String(afterMute))
+        if (!state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners) {
+            ShowOsMicMutedBanner(cfg, state, false)
+            if (IsSet(ShowCaptureSafeMicroToast) && (!IsSet(g_IsTestMode) || !g_IsTestMode))
+                ShowCaptureSafeMicroToast("Hardware mute switch active — press your mic's physical mute button or open Sound Settings", 3500)
+        }
+        return { ok: false, hwLocked: true }
+    }
+    state.osMicUnmuteFailedHw := false
+    if (IsSet(DiagnosticLogger))
+        try DiagnosticLogger.RecordBreadcrumb("Audio", "OsMicUnmutedByUser", "dev=" (state.HasOwnProp("osMicDeviceName") ? state.osMicDeviceName : ""))
+    EvaluateOsMicDrift(cfg, state, false)
+    if (verifyDelayMs > 0) {
+        fn := _VerifyOsMicUnmuteTick.Bind(cfg, state)
+        state._osMicVerifyTimerFn := fn
+        SetTimer(fn, -Integer(verifyDelayMs))
+    }
+    return { ok: true, hwLocked: false }
+}
+
+ShowOsMicMutedBanner(cfg, state, isTest := false) {
+    if (!IsObject(state))
+        return false
+    isLiveCritical := isTest ? true : !(state.HasOwnProp("isMuted") && state.isMuted)
+    devName := (state.HasOwnProp("osMicDeviceName") && Trim(String(state.osMicDeviceName)) != "") ? Trim(String(state.osMicDeviceName)) : "Default Microphone"
+    if (isTest)
+        devName := "Simulated Capture Microphone (Test Sandbox)"
+    hwLocked := (!isTest && state.HasOwnProp("osMicUnmuteFailedHw") && state.osMicUnmuteFailedHw)
+    sevKey := (isTest ? "TEST" : (isLiveCritical ? "CRITICAL" : "ADVISORY")) ":" (hwLocked ? "HW" : "OK") ":" devName
+
+    titleTxt := isTest
+        ? "[TEST] SYSTEM MICROPHONE MUTED (WINDOWS / HARDWARE)"
+        : (isLiveCritical
+            ? "SYSTEM MICROPHONE MUTED (WINDOWS / HARDWARE)  —  OBS IS LIVE!"
+            : "SYSTEM MICROPHONE MUTED (WINDOWS / HARDWARE)  —  OBS MUTED")
+    bodyTxt := isLiveCritical
+        ? "OBS & Zoom cannot hear your microphone even though you are unmuted in-app."
+        : "Your Windows/hardware microphone is muted. You will be silent when you unmute in OBS/Zoom."
+    devTxt := hwLocked
+        ? "⚠ Hardware mute switch still active on '" devName "' — press the physical mute button or check Sound Settings."
+        : "Affected Mic: " devName " (Windows Core Audio)"
+
+    if (state.HasOwnProp("_osMicAlertBannerGui") && IsObject(state._osMicAlertBannerGui)) {
+        try {
+            if (WinExist("ahk_id " state._osMicAlertBannerGui.Hwnd)) {
+                if (state.HasOwnProp("_osMicAlertLastSeverity") && state._osMicAlertLastSeverity != sevKey && IsObject(state._osMicAlertBannerCtrls)) {
+                    try state._osMicAlertBannerCtrls.title.Text := titleTxt
+                    try state._osMicAlertBannerCtrls.title.Opt(isLiveCritical ? "cEF4444" : "cF59E0B")
+                    try state._osMicAlertBannerCtrls.body.Text := bodyTxt
+                    try state._osMicAlertBannerCtrls.dev.Text := devTxt
+                    try state._osMicAlertBannerCtrls.dev.Opt(hwLocked ? "cF59E0B" : (state._osMicAlertBannerGui._isDark ? "c94A3B8" : "c475569"))
+                    state._osMicAlertLastSeverity := sevKey
+                }
+                if (IsSet(VirtualDesktopHelper))
+                    try VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(state._osMicAlertBannerGui.Hwnd)
+                try DllCall("user32\SetWindowPos", "Ptr", state._osMicAlertBannerGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+                return true
+            }
+        }
+        DismissOsMicMutedBanner(state)
+    }
+
+    bGui := ""
+    try {
+        bGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PresenterSyncOsMicMutedBanner")
+        if (IsSet(ApplyWindowCaptureAffinity))
+            ApplyWindowCaptureAffinity(bGui.Hwnd)
+        isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
+        bGui._isDark := isDark
+        bGui.BackColor := isDark ? "1E293B" : "FFFFFF"
+        fgHex := isDark ? "F8FAFC" : "0F172A"
+        subHex := hwLocked ? "F59E0B" : (isDark ? "94A3B8" : "475569")
+        accentCol := isLiveCritical ? "D946EF" : "F59E0B"
+        bGui.MarginX := 14
+        bGui.MarginY := 10
+        uiFont := IsSet(Theme) ? Theme.UiFont : "Segoe UI"
+
+        ; Left vertical accent bar matching dark/light critical alerts
+        bGui.Add("Progress", "x0 y0 w5 h126 Background" accentCol " c" accentCol, 100)
+
+        bGui.SetFont("s9 w700", uiFont)
+        lblTitle := bGui.Add("Text", "x16 y8 w468 c" (isLiveCritical ? "EF4444" : "F59E0B"), titleTxt)
+        bGui.SetFont("s9.5 w600", uiFont)
+        lblBody := bGui.Add("Text", "x16 y+3 w468 c" fgHex, bodyTxt)
+        bGui.SetFont("s8.5 w400", uiFont)
+        lblDev := bGui.Add("Text", "x16 y+3 w468 c" subHex, devTxt)
+
+        bGui.SetFont("s9 w600", uiFont)
+        btnUnmute := bGui.Add("Button", "x16 y+9 w150 h27", isTest ? "Unmute (Test)" : "Unmute System Mic")
+        btnSound := bGui.Add("Button", "x+8 yp w126 h27", "Sound Settings")
+        btnDismiss := bGui.Add("Button", "x+8 yp w90 h27", "Dismiss")
+
+        if (isTest) {
+            btnUnmute.OnEvent("Click", (*) => DismissOsMicMutedBanner(state))
+            btnSound.OnEvent("Click", (*) => DismissOsMicMutedBanner(state))
+            btnDismiss.OnEvent("Click", (*) => DismissOsMicMutedBanner(state))
+        } else {
+            btnUnmute.OnEvent("Click", (*) => UnmuteOsMicFromPrimary(cfg, state))
+            btnSound.OnEvent("Click", (*) => OpenWindowsSoundSettings())
+            btnDismiss.OnEvent("Click", (*) => (
+                state._osMicAlertDismissedEpisode := true,
+                state._osMicAlertDismissedWhileObsMuted := !!(state.HasOwnProp("isMuted") && state.isMuted),
+                DismissOsMicMutedBanner(state)
+            ))
+        }
+        if (IsSet(Theme)) {
+            Theme.RegisterControl(bGui, btnUnmute, "Button")
+            Theme.RegisterControl(bGui, btnSound, "Button")
+            Theme.RegisterControl(bGui, btnDismiss, "Button")
+        }
+
+        bGui.Show("AutoSize NoActivate Hide")
+        if (IsSet(ClampPopupToMonitorWorkArea)) {
+            ClampPopupToMonitorWorkArea(bGui.Hwnd, state, 72, false)
+            if (IsSet(VirtualDesktopHelper))
+                try VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(bGui.Hwnd)
+            DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
+            DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+        } else {
+            bGui.GetPos(, , &gw, &gh)
+            wa := GetActiveMonitorWorkArea(state)
+            xPos := wa.left + Round(((wa.right - wa.left) - gw) / 2)
+            yPos := wa.top + 72
+            bGui.Show("x" xPos " y" yPos " NoActivate")
+            WinSetAlwaysOnTop(1, "ahk_id " bGui.Hwnd)
+        }
+        state._osMicAlertBannerGui := bGui
+        state._osMicAlertBannerCtrls := { title: lblTitle, body: lblBody, dev: lblDev }
+        state._osMicAlertLastSeverity := sevKey
+        if (isTest) {
+            tFn := DismissOsMicMutedBanner.Bind(state)
+            state._osMicTestTimerFn := tFn
+            SetTimer(tFn, -3000)
+        }
+        return true
+    } catch {
+        if (IsObject(bGui))
+            try bGui.Destroy()
+        return false
+    }
+}
+
+EvaluateOsMicDrift(cfg, state, osMuted, nowTick := "", devName := "") {
     if (!IsObject(cfg) || !IsObject(state))
         return false
     if (nowTick = "")
         nowTick := A_TickCount
+    if (!state.HasOwnProp("osMicMuted"))
+        state.osMicMuted := false
     if (!state.HasOwnProp("osMicMutedDrift"))
         state.osMicMutedDrift := false
     if (!state.HasOwnProp("lastOsDriftWarnTick"))
         state.lastOsDriftWarnTick := 0
+    if (!state.HasOwnProp("_osMicAlertDismissedEpisode"))
+        state._osMicAlertDismissedEpisode := false
+    if (!state.HasOwnProp("_osMicAlertDismissedWhileObsMuted"))
+        state._osMicAlertDismissedWhileObsMuted := false
+    if (!state.HasOwnProp("_osMicAutoChapterLoggedEpisode"))
+        state._osMicAutoChapterLoggedEpisode := false
+    if (devName != "")
+        state.osMicDeviceName := devName
 
     watchdogEnabled := (!cfg.HasOwnProp("EnableOsMuteDriftWatchdog") || cfg.EnableOsMuteDriftWatchdog)
     appMuted := (state.HasOwnProp("isMuted") && state.isMuted)
+    wasOsMuted := !!state.osMicMuted
     wasDrift := !!state.osMicMutedDrift
 
-    if (!watchdogEnabled || appMuted || osMuted != true) {
+    ; Case 1: Watchdog disabled OR OS mic is NOT muted -> clear everything cleanly
+    if (!watchdogEnabled || osMuted != true) {
+        state.osMicMuted := false
         state.osMicMutedDrift := false
-        if (wasDrift) {
-            _NotifyHostTelemetryChanged(cfg, state)
+        state.osMicUnmuteFailedHw := false
+        state._osMicAlertDismissedEpisode := false
+        state._osMicAlertDismissedWhileObsMuted := false
+        state._osMicAutoChapterLoggedEpisode := false
+        DismissOsMicMutedBanner(state)
+        if (wasOsMuted || wasDrift) {
+            if (state.HasOwnProp("MicGui") && IsGuiValid(state.MicGui))
+                try ApplyMicAppearance(cfg, state)
+            if (wasDrift)
+                _NotifyHostTelemetryChanged(cfg, state)
             if (cfg.HasOwnProp("HudVisibilityMode") && (cfg.HudVisibilityMode = "MutedOrAlert" || cfg.HudVisibilityMode = "CornerTallyDot") && IsSet(UpdateHudVisibility))
                 try UpdateHudVisibility(cfg, state)
+            if (state.HasOwnProp("rebuildTrayFn") && IsObject(state.rebuildTrayFn) && (!IsSet(g_IsTestMode) || !g_IsTestMode))
+                try state.rebuildTrayFn.Call()
         }
         return false
     }
 
-    state.osMicMutedDrift := true
+    ; Case 2: OS mic IS muted (whether OBS is LIVE or MUTED)
+    state.osMicMuted := true
+    isLive := !appMuted
+    state.osMicMutedDrift := isLive
+
+    ; Re-arm alert if presenter dismissed advisory while OBS was muted and then unmuted OBS while still OS-muted
+    if (isLive && state._osMicAlertDismissedEpisode && state._osMicAlertDismissedWhileObsMuted) {
+        state._osMicAlertDismissedEpisode := false
+        state._osMicAlertDismissedWhileObsMuted := false
+    }
+
+    alertMode := (cfg.HasOwnProp("OsMicAlertMode") && StrLower(Trim(String(cfg.OsMicAlertMode))) = "liveonly") ? "LiveOnly" : "Always"
+    shouldShowBanner := !state._osMicAlertDismissedEpisode && (alertMode = "Always" || isLive)
+
+    if (!wasOsMuted) {
+        if (IsSet(DiagnosticLogger))
+            try DiagnosticLogger.RecordBreadcrumb("Audio", "OsMicMutedDetected", "obsLive=" (isLive ? "1" : "0") " dev=" (state.HasOwnProp("osMicDeviceName") ? state.osMicDeviceName : ""))
+        if (IsSet(SessionTimeline) && (cfg is Config))
+            try SessionTimeline.Record("Alert", "System Mic Muted (OS/Hardware)", state)
+        if (!state._osMicAutoChapterLoggedEpisode && IsSet(RecordAutoFaultChapterIfEnabled)) {
+            if (RecordAutoFaultChapterIfEnabled(cfg, state, "System Mic Muted", false))
+                state._osMicAutoChapterLoggedEpisode := true
+        }
+    }
+
     nudgeTriggered := false
-    if (state.lastOsDriftWarnTick = 0 || (nowTick - state.lastOsDriftWarnTick) >= 60000) {
+    if (isLive && (state.lastOsDriftWarnTick = 0 || (nowTick - state.lastOsDriftWarnTick) >= 60000)) {
         state.lastOsDriftWarnTick := nowTick
         nudgeTriggered := true
-        _EmitWatchdogAlert(cfg, state, "Audio", "OsMicDriftDetected", "Windows OS capture mic muted while LIVE",
-            "OS Mic Hardware/Privacy Mute Drift",
-            "OS Mic Muted — Windows hardware/privacy switch is muting your mic while LIVE", "F59E0B", 5500, "Mic Guard")
+        if (IsSet(DiagnosticLogger))
+            try DiagnosticLogger.RecordBreadcrumb("Audio", "OsMicDriftDetected", "Windows OS capture mic muted while LIVE")
     }
-    if (!wasDrift || nudgeTriggered) {
-        _NotifyHostTelemetryChanged(cfg, state)
-        if (!wasDrift && cfg.HasOwnProp("HudVisibilityMode") && (cfg.HudVisibilityMode = "MutedOrAlert" || cfg.HudVisibilityMode = "CornerTallyDot") && IsSet(UpdateHudVisibility))
+
+    if (shouldShowBanner && (!state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners))
+        ShowOsMicMutedBanner(cfg, state, false)
+    else if (!shouldShowBanner && state.HasOwnProp("_osMicAlertBannerGui") && IsObject(state._osMicAlertBannerGui))
+        DismissOsMicMutedBanner(state)
+
+    if (!wasOsMuted || (wasDrift != isLive)) {
+        if (state.HasOwnProp("MicGui") && IsGuiValid(state.MicGui))
+            try ApplyMicAppearance(cfg, state)
+        if (cfg.HasOwnProp("HudVisibilityMode") && (cfg.HudVisibilityMode = "MutedOrAlert" || cfg.HudVisibilityMode = "CornerTallyDot") && IsSet(UpdateHudVisibility))
             try UpdateHudVisibility(cfg, state)
+        if (!wasOsMuted && state.HasOwnProp("rebuildTrayFn") && IsObject(state.rebuildTrayFn) && (!IsSet(g_IsTestMode) || !g_IsTestMode))
+            try state.rebuildTrayFn.Call()
     }
-    return true
+    if ((wasDrift != isLive) || nudgeTriggered)
+        _NotifyHostTelemetryChanged(cfg, state)
+    return isLive
 }
 
 CoreAudioWatchdogTick(cfg, state) {
     if (!IsObject(cfg) || !IsObject(state))
         return false
     if (cfg.HasOwnProp("EnableOsMuteDriftWatchdog") && !cfg.EnableOsMuteDriftWatchdog) {
-        if (state.HasOwnProp("osMicMutedDrift") && state.osMicMutedDrift)
+        if ((state.HasOwnProp("osMicMuted") && state.osMicMuted) || (state.HasOwnProp("osMicMutedDrift") && state.osMicMutedDrift))
             EvaluateOsMicDrift(cfg, state, false)
         return false
+    }
+    if (IsSet(AudioMeter) && AudioMeter.HasMethod("GetOsMicStateInfo")) {
+        info := AudioMeter.GetOsMicStateInfo()
+        state.osMicDeviceId := info.deviceId
+        state.osMicDeviceName := info.deviceName
+        state.osMicMatchKind := info.matchedBy
+        return EvaluateOsMicDrift(cfg, state, info.rawMute, "", info.deviceName)
     }
     osMuted := IsSet(AudioMeter) ? AudioMeter.GetOsMicMute() : -1
     return EvaluateOsMicDrift(cfg, state, osMuted)
@@ -1967,11 +2329,16 @@ UpdateCoreAudioWatchdogTimer(cfg, state) {
         return false
     enabled := IsObject(cfg) && (!cfg.HasOwnProp("EnableOsMuteDriftWatchdog") || cfg.EnableOsMuteDriftWatchdog)
     if (enabled) {
-        SetTimer(state.coreAudioWatchdogFn, 1000)
+        SetTimer(state.coreAudioWatchdogFn, 500)
         return true
     }
     SetTimer(state.coreAudioWatchdogFn, 0)
-    if (state.HasOwnProp("osMicMutedDrift") && state.osMicMutedDrift)
+    if (state.HasOwnProp("_osMicVerifyTimerFn") && IsObject(state._osMicVerifyTimerFn)) {
+        try SetTimer(state._osMicVerifyTimerFn, 0)
+        state._osMicVerifyTimerFn := ""
+    }
+    DismissOsMicMutedBanner(state)
+    if ((state.HasOwnProp("osMicMuted") && state.osMicMuted) || (state.HasOwnProp("osMicMutedDrift") && state.osMicMutedDrift))
         EvaluateOsMicDrift(cfg, state, false)
     return false
 }
@@ -2871,6 +3238,8 @@ SyncUIState(cfg, state, obsIsMuted, isOptimistic := false) {
                 state._deadMicSinceTick := 0
                 DismissMicNoSignalBanner(state)
             }
+            if (state.HasOwnProp("osMicMuted") && state.osMicMuted)
+                try EvaluateOsMicDrift(cfg, state, true)
             PlayMuteAnimation(cfg, state)
             UpdateVoiceMeterTimer(cfg, state)
             UpdateMutedVoiceMonitorTimer(cfg, state)
@@ -2907,6 +3276,8 @@ SyncUIState(cfg, state, obsIsMuted, isOptimistic := false) {
             state._deadMicSinceTick := 0
             DismissMicNoSignalBanner(state)
         }
+        if (state.HasOwnProp("osMicMuted") && state.osMicMuted)
+            try EvaluateOsMicDrift(cfg, state, true)
         BroadcastHostRelayMuteState(cfg, state)
         if (stateChanged) {
             PlayMuteAnimation(cfg, state)
@@ -3477,16 +3848,22 @@ ComputeHudLayout(state, anchorX, anchorY, cfg := "") {
 }
 
 UpdateHudLayout(state, anchorX := "", anchorY := "", skipHwnd := 0) {
+    gPad := (IsObject(state) && state.HasOwnProp("micGlowPad")) ? Max(0, Integer(state.micGlowPad)) : 0
     if (anchorX = "" || anchorY = "") {
-        if (IsObject(state.MicGui) && DllCall("IsWindowVisible", "Ptr", state.MicGui.Hwnd))
-            try WinGetPos(&anchorX, &anchorY,,, state.MicGui.Hwnd)
+        if (IsObject(state.MicGui) && DllCall("IsWindowVisible", "Ptr", state.MicGui.Hwnd)) {
+            try {
+                WinGetPos(&anchorX, &anchorY,,, state.MicGui.Hwnd)
+                anchorX += gPad
+                anchorY += gPad
+            }
+        }
         if (anchorX = "" || anchorY = "")
             anchorX := state.savedX, anchorY := state.savedY
     }
     state.savedX := anchorX, state.savedY := anchorY
     pos := ComputeHudLayout(state, anchorX, anchorY)
     if (IsObject(state.MicGui) && state.MicGui.Hwnd != skipHwnd)
-        state.MicGui.Move(pos.micX, pos.micY, pos.micW, pos.micH)
+        state.MicGui.Move(pos.micX - gPad, pos.micY - gPad, pos.micW + (2 * gPad), pos.micH + (2 * gPad))
     if (IsObject(state.ChatGui) && state.ChatGui.Hwnd != skipHwnd && pos.chatW > 0)
         state.ChatGui.Move(pos.chatX, pos.chatY, pos.chatW, pos.chatH)
     if (state.HasOwnProp("ZoomRecGui") && IsObject(state.ZoomRecGui) && state.ZoomRecGui.Hwnd != skipHwnd && pos.zoomRecW > 0)
@@ -3519,7 +3896,8 @@ _SyncSecondaryHudVisibility(cfg, state) {
         : state.baseAlpha
     secPos := ComputeSecondaryMicLayout(cfg, state)
     ApplySecondaryMicAppearance(cfg, state)
-    state.SecondaryMicGui.Show(Format("NoActivate x{} y{} w{} h{}", secPos.x, secPos.y, secPos.w, secPos.h))
+    sPad := state.HasOwnProp("secondaryMicGlowPad") ? Max(0, Integer(state.secondaryMicGlowPad)) : 0
+    state.SecondaryMicGui.Show(Format("NoActivate x{} y{} w{} h{}", secPos.x - sPad, secPos.y - sPad, secPos.w + (2 * sPad), secPos.h + (2 * sPad)))
 }
 
 UpdateHudVisibility(cfg, state) {
@@ -3549,7 +3927,8 @@ UpdateHudVisibility(cfg, state) {
             dotSz := Max(16, Round(20 * cfg.IndicatorScale))
             state.MicGui.Show(Format("NoActivate x{} y{} w{} h{}", pos.micX, pos.micY, dotSz, dotSz))
         } else {
-            state.MicGui.Show(Format("NoActivate x{} y{} w{} h{}", pos.micX, pos.micY, pos.micW, pos.micH))
+            gPad := state.HasOwnProp("micGlowPad") ? Max(0, Integer(state.micGlowPad)) : 0
+            state.MicGui.Show(Format("NoActivate x{} y{} w{} h{}", pos.micX - gPad, pos.micY - gPad, pos.micW + (2 * gPad), pos.micH + (2 * gPad)))
         }
     }
     _SyncSecondaryHudVisibility(cfg, state)
@@ -3825,7 +4204,11 @@ AnchorFromHwnd(state, hwnd, X, Y) {
     r3LowerOff := tiers.row3 ? (state.row3Height + state.hudGap) : 0
     r3UpperOff := tiers.row3 ? (isTwoRow ? (state.row3Height + r3SubGap + state.row3Height + state.hudGap) : (state.row3Height + state.hudGap)) : 0
     r4Off := tiers.row4 ? (state.row4Height + state.hudGap) : 0
-    if (IsObject(state.ChatGui) && hwnd == state.ChatGui.Hwnd) {
+    if (IsObject(state.MicGui) && hwnd == state.MicGui.Hwnd) {
+        gPad := state.HasOwnProp("micGlowPad") ? Max(0, Integer(state.micGlowPad)) : 0
+        X := X + gPad
+        Y := Y + gPad
+    } else if (IsObject(state.ChatGui) && hwnd == state.ChatGui.Hwnd) {
         Y := Y + rzOff
     } else if (state.HasOwnProp("ZoomRecGui") && IsObject(state.ZoomRecGui) && hwnd == state.ZoomRecGui.Hwnd) {
         if (state.HasOwnProp("chatW") && state.chatW > 0)
@@ -4524,6 +4907,9 @@ ExecutePrimaryPillGestureAction(cfg, state, pillKey, actionName, gestureKind := 
             SyncUIState(cfg, state, wantMute)
         return true
     }
+    if (act = "UnmuteOsMic") {
+        return UnmuteOsMicFromPrimary(cfg, state).ok
+    }
     obsReady := (cfg.HasOwnProp("EnableWS") && cfg.EnableWS && state.HasOwnProp("obsConnected") && state.obsConnected)
     isRecActive := obsReady
         ? (state.HasOwnProp("obsRecState") && state.obsRecState != 0)
@@ -4722,14 +5108,15 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
         CoordMode("Mouse", prevMouseMode)
         isShortClick := (Abs(endMX - startMX) <= 3 && Abs(endMY - startMY) <= 3 && (A_TickCount - downTick) < 400)
 
+        sPad := state.HasOwnProp("secondaryMicGlowPad") ? Max(0, Integer(state.secondaryMicGlowPad)) : 0
         if (isShortClick) {
             state.savedSecondaryX := prevSX
             state.savedSecondaryY := prevSY
-            state.SecondaryMicGui.Move(prevSX, prevSY, state.baseWidth, state.baseHeight)
+            state.SecondaryMicGui.Move(prevSX - sPad, prevSY - sPad, state.baseWidth + (2 * sPad), state.baseHeight + (2 * sPad))
         } else {
             WinGetPos(&X, &Y,,, "ahk_id " hwnd)
-            pos := ApplyDraggedSecondaryPosition(cfg, state, X, Y)
-            state.SecondaryMicGui.Move(pos.x, pos.y, pos.w, pos.h)
+            pos := ApplyDraggedSecondaryPosition(cfg, state, X + sPad, Y + sPad)
+            state.SecondaryMicGui.Move(pos.x - sPad, pos.y - sPad, pos.w + (2 * sPad), pos.h + (2 * sPad))
         }
         baseLvl := state.HasOwnProp("_breathStepAlpha") ? state._breathStepAlpha : state.baseAlpha
         state.secondaryCurrentAlpha := (state.HasOwnProp("secondaryIsAutoDodged") && state.secondaryIsAutoDodged) ? Min(baseLvl, UIConstants.DODGE_ALPHA) : baseLvl
@@ -5037,9 +5424,10 @@ WM_DPICHANGED(state, wParam, lParam, msg, hwnd) {
     newLeft := NumGet(lParam, 0, "Int")
     newTop := NumGet(lParam, 4, "Int")
     if (IsObject(state.MicGui) && hwnd == state.MicGui.Hwnd) {
-        state.savedX := newLeft
-        state.savedY := newTop
-        UpdateHudLayout(state, newLeft, newTop)
+        gPad := state.HasOwnProp("micGlowPad") ? Max(0, Integer(state.micGlowPad)) : 0
+        state.savedX := newLeft + gPad
+        state.savedY := newTop + gPad
+        UpdateHudLayout(state, state.savedX, state.savedY)
         if (state.HasOwnProp("hudCfg") && IsObject(state.hudCfg)) {
             RenderAllHudPills(state.hudCfg, state)
             ApplyHudCaptureExclusion(state.hudCfg, state)
@@ -5047,8 +5435,9 @@ WM_DPICHANGED(state, wParam, lParam, msg, hwnd) {
         return
     }
     if (state.HasOwnProp("SecondaryMicGui") && IsGuiValid(state.SecondaryMicGui) && hwnd == state.SecondaryMicGui.Hwnd) {
-        state.savedSecondaryX := newLeft
-        state.savedSecondaryY := newTop
+        sPad := state.HasOwnProp("secondaryMicGlowPad") ? Max(0, Integer(state.secondaryMicGlowPad)) : 0
+        state.savedSecondaryX := newLeft + sPad
+        state.savedSecondaryY := newTop + sPad
         if (state.HasOwnProp("hudCfg") && IsObject(state.hudCfg)) {
             ApplySecondaryMicAppearance(state.hudCfg, state)
             ApplyHudCaptureExclusion(state.hudCfg, state)
