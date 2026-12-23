@@ -8,9 +8,14 @@
 
 ---
 
-## Core Capabilities (v10.5.0)
+## Core Capabilities (v10.6.0)
 
-### 0. What's New in v10.5.0
+### 0. What's New in v10.6.0
+* **Dual-Deck Synchronized Slide Control (Scenarios A–E & Multi-Instance PowerPoint `/x`):** Advance two side-by-side presentations (generic editable labels defaulting to `"Deck A"` / `"Deck B"`, with a 1-click `"English / Sinhala"` preset) simultaneously from a single presenter clicker, Operator Console, Web Remote, or Android Podium. Supports `Off`, `Local Dual`, `Broadcast`, and `Hybrid` modes, independent multi-instance `POWERPNT.EXE /x` COM binding via `AccessibleObjectFromWindow(OBJID_NATIVEOM)`, targeted `PostMessage`/`ControlSend` and opt-in `<40ms` focus-swap fallback for Google Slides (Chrome/Edge) and PDF viewers, a safe 5-second Animation Diagnostic, opt-in `'B'` blackout with `HwMuteHotkey` conflict protection, and practical NDI-over-Gigabit LAN guidance.
+* **Bidirectional Multi-Device Sync, 3-Layer Echo-Loop Shield & Drift Controls:** Protocol v2 `slide_sync` and `dual_deck_control` over Host Bridge (`:4456`) and `PSGCM2` AES-256-GCM WAN Relay let any authorized `Presenter` / `Director` Windows Remote advance its local deck and fan out to peer Remotes (strictly excluding `originDeviceId`, guarded by `cmdId` dedup ring buffer, `ttl` decay, and `120ms` synthetic input suppression; `Tally-Only` strictly blocked). Includes non-suspending Operator Console `Dual-Deck Sync` controls (`Link/Unlink`, Deck A/B `±1` nudges, `Goto All`, `Resync B->A`, `Blackout`) and hidden-by-default conditional Dual-Deck strips on Web Remote and Android Podium.
+* **Control Center First-Open White-Blocks Root Fix (Dark & Light Modes):** Eliminates first-open `#F0F0F0` unpainted blocks on Control Center and protects all themed `WindowFit.Show` dialogs by switching custom Fluent subclasses to atomic `"Fast"` callbacks with non-pumping Win32 messaging (`DllCall("user32\SendMessageW")` / `DefSubclassProc`), full `WM_PRINTCLIENT` support across Button/Hotkey/Tab/GroupBox/Header/Parent dialogs, memory-DC `WindowFromDC == 0` fallback, re-entrancy guards during initial `WindowFit.Show`, and a synchronous initial-show `RDW_UPDATENOW` flush (while keeping tab switches zero-flash).
+
+### Previous Highlights (v10.5.0)
 * **1-Click Pre-Flight Readiness Check (6 Live Gates + Companion Badge):** Instant non-blocking readiness check across OBS WebSocket, Target Mic & OS drift/signal, Recording Disk Space, Active Scene Feed & Freeze Filter state, Connected Companion Roster, and Capture Exclusion with inline 1-click fixes (`Reconnect OBS`, `Unmute Mic`, `Fix OS Mute`, `Reset Source`, `Unfreeze`, `Enable Exclusion`) plus compact readiness summary broadcast to Android and Web Remote.
 * **Drift-Free Synced Stage Countdown Timer & 1-Click Mark Edit Point / Auto-Chapters:** Start `15m` / `30m` / Custom countdowns, `+5m`, Pause/Resume, Reset, and Overtime toggle from Operator Console or companions with color-coded tiers (Normal → Amber `<= 5:00` → Red Pulse `<= 1:00` & `+MM:SS OT`, `Tally-Only` RBAC blocked). Drop 1-click timestamped Edit Point markers (Operator Console, Tray, `MarkChapterHotkey`, REC pill gesture, Android Podium, Web Remote) into `SessionTimeline` and OBS `CreateRecordChapter`, plus opt-in Auto-Mark Fault Chapters that strictly ignore `[TEST]` sandbox alerts.
 * **Sustained Audio Clipping Alert, Recording Safety Reminders & Test Alert Sandbox:** Sustained `0 dBFS` audio clipping detection (`>= 0.98` for `>= 2s`, `30s` cooldown across OBS `InputVolumeMeters` + WASAPI fallback), speech-aware "Recording Still Paused" (1-click Resume) & opt-in "Not Recording" safety reminders, and an isolated 3s `[TEST]` Alert Sandbox across Primary, Windows Remote, Android, and Web Remote with zero live state mutation.
@@ -152,8 +157,8 @@ PresenterSync/
 │       ├── service/                # FloatingHudForegroundService, HapticAlertPlayer, BackgroundMediaClickerController,
 │       │                           # QuickToggleTileService
 │       └── widget/                 # PresenterSyncWidgetProvider (2x1 Home Screen App Widget)
-├── tests/                          # 62 executed AutoHotkey v2 suites (incl. master suite) + 1 helper +
-│                                   # 14 Python live multi-process E2E & cross-language AES-GCM suites
+├── tests/                          # 77 executed AutoHotkey v2 suites (incl. master suite) + 1 helper +
+│                                   # 16 Python live multi-process E2E & cross-language AES-GCM suites
 └── dist/                           # Portable PresenterSync.exe, PresenterSync_Remote.exe, PresenterSync_Remote.apk
 ```
 
@@ -161,8 +166,8 @@ PresenterSync/
 
 ## Automated Verification Coverage
 
-* **Windows (AutoHotkey v2):** `74` executed automated suites (plus `test_live_socket_client.ahk` helper) including `tests\test_master_suite.ahk` (covering HUD rendering, OBS WS v5, UIA, Bridge, Watchdogs, Timeline, and Diagnostics) plus dedicated `v7.0.1`–`v10.5.0` feature, Protocol v2, RBAC, capture safety, operator console, real-dialog layout, freeze/corruption monitor, Freeze Filter HUD, staged scene reset, unified gestures, virtual desktop/alerts, dead-mic, audio clipping/recording reminders, stage timer/chapters, quick search/zero-secret export/pre-flight, Layer 2 Zoom HUD, podium battery roster, relay sync, UI polish/capture/help, & static audit suites.
-* **Cross-Process & Cross-Language E2E (Python):** `15` live multi-process suites (`test_host_bridge.py`, `test_multi_remote_e2e.py`, `test_udp_discovery_e2e.py`, `test_windows_self_updater_e2e.py`, `test_v762_cross_lang_crypto.py`, `test_v901_web_remote_js_e2e.py`, `test_v1020_scene_reset_e2e.py`, `test_v1020_web_remote_responsive_pip.py`, `test_real_handlers_e2e.py`, and `test_e2e_01`..`06`) verifying Web Remote responsive/Float HUD/live browser UI, real HTTP/WS handlers, Source-level Reset, Crash Failover & Re-Promotion, Sleep/Wake & Rapid Transition Stress, Standalone Cutoff, PTT Mutual Exclusion, CLI `WM_COPYDATA`, Watchdogs, and AES-256-GCM parity.
+* **Windows (AutoHotkey v2):** `77` executed automated suites (plus `test_live_socket_client.ahk` helper) including `tests\test_master_suite.ahk` (covering HUD rendering, OBS WS v5, UIA, Bridge, Watchdogs, Timeline, and Diagnostics) plus dedicated `v7.0.1`–`v10.6.0` feature, Protocol v2, RBAC, capture safety, operator console, real-dialog layout, first-open render, dual-deck core & sync, freeze/corruption monitor, Freeze Filter HUD, staged scene reset, unified gestures, virtual desktop/alerts, dead-mic, audio clipping/recording reminders, stage timer/chapters, quick search/zero-secret export/pre-flight, Layer 2 Zoom HUD, podium battery roster, relay sync, UI polish/capture/help, & static audit suites.
+* **Cross-Process & Cross-Language E2E (Python):** `16` live multi-process suites (`test_host_bridge.py`, `test_multi_remote_e2e.py`, `test_udp_discovery_e2e.py`, `test_windows_self_updater_e2e.py`, `test_v762_cross_lang_crypto.py`, `test_v901_web_remote_js_e2e.py`, `test_v1020_scene_reset_e2e.py`, `test_v1020_web_remote_responsive_pip.py`, `test_v1060_dual_deck_e2e.py`, `test_real_handlers_e2e.py`, and `test_e2e_01`..`06`) verifying Web Remote responsive/Float HUD/live browser UI, Dual-Deck bidirectional sync & RBAC, real HTTP/WS handlers, Source-level Reset, Crash Failover & Re-Promotion, Sleep/Wake & Rapid Transition Stress, Standalone Cutoff, PTT Mutual Exclusion, CLI `WM_COPYDATA`, Watchdogs, and AES-256-GCM parity.
 * **Android (JVM & Lint):** Full JVM unit test suite (`testDebugUnitTest`), `lintDebug`, and signed release APK verification (`-PrequireReleaseSigning=true`).
 
 ---
