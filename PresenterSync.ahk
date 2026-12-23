@@ -222,6 +222,13 @@ BuildTrayMenu(cfg, state) {
     PointerMenu.Add("Change Pointer OBS Transition Button...", ChangeHwTransitionHotkeyUI.Bind(cfg, state))
     PointerMenu.Add("Configure Pointer Intercepts...", ConfigurePointerKeysUI.Bind(cfg, state))
     PointerMenu.Add("Launch Clicker Tester...", ShowPointerTester)
+    PointerMenu.Add()
+    _AddCheckedMenuItem(PointerMenu, "Dual-Deck Sync Linked", (*) => (
+        _nl := DualDeckSync.ToggleLinked(cfg, state),
+        ShowCaptureSafeMicroToast("Dual-Deck Sync: " (_nl ? "LINKED" : "UNLINKED"), 1800),
+        BuildTrayMenu(cfg, state)
+    ), IsSet(DualDeckSync) && DualDeckSync.IsEnabled(cfg) && DualDeckSync.IsLinked(cfg))
+    PointerMenu.Add("Configure Dual-Deck Sync...", (*) => ShowDualDeckSetupUI(cfg, state))
     LiveMenu.Add("Pointer && Clicker", PointerMenu)
 
     SyncMenu := Menu()

@@ -84,8 +84,40 @@ class OperatorConsole {
         c["progDrop"].OnEvent("Change", (ctrl, *) => (ctrl.Text != "" && IsSet(ExecuteHostSwitchScene) ? ExecuteHostSwitchScene(this._cfg, this._state, ctrl.Text) : 0, this.Refresh()))
         c["prevDrop"].OnEvent("Change", (ctrl, *) => (ctrl.Text != "" && IsSet(ExecuteHostSetPreviewScene) ? ExecuteHostSetPreviewScene(this._cfg, this._state, ctrl.Text) : 0, this.Refresh()))
 
+        ; 2b. Dual-Deck Synchronized Slide Control Strip (non-suspending)
+        gbDual := g.AddGroupBox("xm y+14 w640 h72", "Dual-Deck Sync: OFF")
+        c["gbDual"] := gbDual
+        c["lblDeckA"] := g.AddText("xm+12 yp+21 w134 h20", "Deck A (--)")
+        c["btnDeckAPrev"] := g.AddButton("x+4 yp-3 w34 h24", "-1")
+        c["btnDeckANext"] := g.AddButton("x+3 yp w34 h24", "+1")
+        c["lblDeckB"] := g.AddText("x+18 yp+3 w134 h20", "Deck B (--)")
+        c["btnDeckBPrev"] := g.AddButton("x+4 yp-3 w34 h24", "-1")
+        c["btnDeckBNext"] := g.AddButton("x+3 yp w34 h24", "+1")
+        c["btnDualLink"] := g.AddButton("x+18 yp w90 h24", "Unlink")
+        c["btnDeckAPrev"].OnEvent("Click", (*) => (IsSet(DualDeckSync) ? DualDeckSync.NudgeDeck(this._cfg, this._state, "A", "prev") : 0, this.Refresh()))
+        c["btnDeckANext"].OnEvent("Click", (*) => (IsSet(DualDeckSync) ? DualDeckSync.NudgeDeck(this._cfg, this._state, "A", "next") : 0, this.Refresh()))
+        c["btnDeckBPrev"].OnEvent("Click", (*) => (IsSet(DualDeckSync) ? DualDeckSync.NudgeDeck(this._cfg, this._state, "B", "prev") : 0, this.Refresh()))
+        c["btnDeckBNext"].OnEvent("Click", (*) => (IsSet(DualDeckSync) ? DualDeckSync.NudgeDeck(this._cfg, this._state, "B", "next") : 0, this.Refresh()))
+        c["btnDualLink"].OnEvent("Click", (*) => (IsSet(DualDeckSync) ? DualDeckSync.ToggleLinked(this._cfg, this._state) : 0, this.Refresh()))
+        lblSlideJump := g.AddText("xm+12 y+8 w54 h20", "Slide #:")
+        c["edDualSlide"] := g.AddEdit("x+4 yp-3 w46 h22 Number", "1")
+        c["btnDualGoto"] := g.AddButton("x+6 yp w78 h23", "Goto All")
+        c["btnDualResync"] := g.AddButton("x+8 yp w106 h23", "Resync B->A")
+        c["btnDualBlackout"] := g.AddButton("x+8 yp w96 h23", "Blackout (B)")
+        c["btnDualGoto"].OnEvent("Click", (*) => (
+            _sn := IsInteger(c["edDualSlide"].Value) ? Integer(c["edDualSlide"].Value) : 0,
+            (IsSet(DualDeckSync) && _sn > 0 ? DualDeckSync.GotoSlideAll(this._cfg, this._state, _sn) : 0),
+            this.Refresh()
+        ))
+        c["btnDualResync"].OnEvent("Click", (*) => (
+            _rr := IsSet(DualDeckSync) ? DualDeckSync.ResyncBToA(this._cfg, this._state) : { ok: false, message: "" },
+            (IsSet(ShowCaptureSafeMicroToast) && _rr.HasOwnProp("message") && _rr.message != "" ? ShowCaptureSafeMicroToast(_rr.message, 2000) : 0),
+            this.Refresh()
+        ))
+        c["btnDualBlackout"].OnEvent("Click", (*) => (IsSet(DualDeckSync) ? DualDeckSync.DispatchLocalOrigin(this._cfg, this._state, "blackout", "all") : 0, this.Refresh()))
+
         ; 3. Audio, Synced Stage Timer, BRB & Panic Row
-        gbLive := g.AddGroupBox("xm y+18 w640 h108", "Live Controls, Stage Timer & Safety")
+        gbLive := g.AddGroupBox("xm y+14 w640 h108", "Live Controls, Stage Timer & Safety")
         c["btnMic"] := g.AddButton("xm+12 yp+22 w100 h28", "Toggle Mic")
         c["btnMic"].OnEvent("Click", (*) => (IsSet(ExecuteHostRemoteToggleMute) ? ExecuteHostRemoteToggleMute(this._cfg, this._state) : 0, this.Refresh()))
         c["btnRec"] := g.AddButton("x+6 yp w88 h28", "Rec / Stop")
@@ -161,12 +193,16 @@ class OperatorConsole {
         c["btnClose"].OnEvent("Click", (*) => this.Close())
 
         if (IsSet(Theme)) {
-            for _, gb in [gbScenes, gbLive, gbNudge, gbRoster]
+            for _, gb in [gbScenes, gbDual, gbLive, gbNudge, gbRoster]
                 Theme.RegisterControl(g, gb, "GroupBox")
             Theme.RegisterControl(g, c["hdrStatus"], "Text")
             Theme.RegisterControl(g, c["obsStats"], "Text", "muted")
             Theme.RegisterControl(g, lblProg, "Text")
             Theme.RegisterControl(g, lblPrev, "Text")
+            Theme.RegisterControl(g, c["lblDeckA"], "Text")
+            Theme.RegisterControl(g, c["lblDeckB"], "Text")
+            Theme.RegisterControl(g, lblSlideJump, "Text")
+            Theme.RegisterControl(g, c["edDualSlide"], "Edit")
             Theme.RegisterControl(g, c["tmrLbl"], "Text")
             Theme.RegisterControl(g, lblTmrMin, "Text")
             Theme.RegisterControl(g, c["edTmrMin"], "Edit")
@@ -176,7 +212,7 @@ class OperatorConsole {
             Theme.RegisterControl(g, c["nudgeIn"], "Edit")
             Theme.RegisterControl(g, c["inbox"], "Edit")
             Theme.RegisterControl(g, c["roster"], "ListView")
-            for _, bk in ["btnTrans", "btnResetScene", "btnMic", "btnRec", "btnBrb", "btnPanic", "btnTmr", "btnTmr15", "btnTmr30", "btnTmrSet", "btnTmrAdd5", "btnTmrReset", "btnNudge", "btnFlash", "btnPauseDev", "btnRole", "btnObsFb", "btnPreFlight", "btnBookmark", "btnFocusConf", "btnTurnover", "btnClose"]
+            for _, bk in ["btnTrans", "btnResetScene", "btnDeckAPrev", "btnDeckANext", "btnDeckBPrev", "btnDeckBNext", "btnDualLink", "btnDualGoto", "btnDualResync", "btnDualBlackout", "btnMic", "btnRec", "btnBrb", "btnPanic", "btnTmr", "btnTmr15", "btnTmr30", "btnTmrSet", "btnTmrAdd5", "btnTmrReset", "btnNudge", "btnFlash", "btnPauseDev", "btnRole", "btnObsFb", "btnPreFlight", "btnBookmark", "btnFocusConf", "btnTurnover", "btnClose"]
                 Theme.RegisterControl(g, c[bk], "Button")
         }
 
@@ -186,6 +222,8 @@ class OperatorConsole {
             WindowFit.RegisterAnchor(g, gbScenes, {W: 1})
             WindowFit.RegisterAnchor(g, c["btnTrans"], {R: 1})
             WindowFit.RegisterAnchor(g, c["btnResetScene"], {R: 1})
+            WindowFit.RegisterAnchor(g, gbDual, {W: 1})
+            WindowFit.RegisterAnchor(g, c["btnDualLink"], {R: 1})
             WindowFit.RegisterAnchor(g, gbLive, {W: 1})
             WindowFit.RegisterAnchor(g, gbNudge, {W: 1})
             WindowFit.RegisterAnchor(g, c["nudgeIn"], {W: 1})
@@ -302,6 +340,22 @@ class OperatorConsole {
                 c["tmrLbl"].Opt("c" ((IsSet(Theme) && Theme.IsDarkMode()) ? UIConstants.DARK_TEXT : UIConstants.LIGHT_TEXT))
         }
         c["btnTmr"].Text := (tSt = "running" || tSt = "overtime") ? "Pause" : (tSt = "paused" ? "Resume" : "Start")
+
+        if (IsSet(DualDeckSync) && c.Has("gbDual") && IsObject(this._cfg)) {
+            ddOn := DualDeckSync.IsEnabled(this._cfg)
+            ddLnk := DualDeckSync.IsLinked(this._cfg)
+            ddMode := DualDeckSync.NormalizeMode(this._cfg.HasOwnProp("DualDeckMode") ? this._cfg.DualDeckMode : "Off")
+            ddTitle := ddOn ? ("Dual-Deck Sync: " (ddLnk ? "LINKED" : "UNLINKED") " (" ddMode ")") : "Dual-Deck Sync: OFF (Configure in Control Center)"
+            if (c["gbDual"].Text != ddTitle)
+                try c["gbDual"].Text := ddTitle
+            sA := st.HasOwnProp("dualDeckSlideA") && Integer(st.dualDeckSlideA) > 0 ? ("S" Integer(st.dualDeckSlideA)) : "--"
+            sB := st.HasOwnProp("dualDeckSlideB") && Integer(st.dualDeckSlideB) > 0 ? ("S" Integer(st.dualDeckSlideB)) : "--"
+            c["lblDeckA"].Text := DualDeckSync.GetLabel(this._cfg, "A") " (" sA ")"
+            c["lblDeckB"].Text := DualDeckSync.GetLabel(this._cfg, "B") " (" sB ")"
+            c["btnDualLink"].Text := ddLnk ? "Unlink" : "Link"
+            for _, dk in ["btnDeckAPrev", "btnDeckANext", "btnDeckBPrev", "btnDeckBNext", "btnDualLink", "btnDualGoto", "btnDualResync", "btnDualBlackout"]
+                try c[dk].Enabled := ddOn
+        }
 
         if (st.HasOwnProp("sceneList") && IsObject(st.sceneList) && st.sceneList.Length > 0) {
             curProg := st.HasOwnProp("currentSceneName") ? st.currentSceneName : ""
