@@ -2208,6 +2208,11 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
                 cfg.WriteBool("Pointer", pKey, cfg.%pKey%)
             }
         }
+        if (vals.HasOwnProp("DualDeckMode")) {
+            ddm := IsSet(DualDeckSync) ? DualDeckSync.NormalizeMode(vals.DualDeckMode) : Trim(String(vals.DualDeckMode))
+            cfg.DualDeckMode := ddm
+            cfg.Write("DualDeck", "DualDeckMode", ddm)
+        }
 
         ; Tab 4: HUD & Appearance
         if vals.HasOwnProp("IndicatorScale") {
@@ -2392,6 +2397,7 @@ GetControlCenterSearchIndex() {
         { tab: 3, key: "edHwMute", label: "Clicker Mute Button Hotkey", keywords: "clicker mute button keystroke" },
         { tab: 3, key: "chkPushToMute", label: "Cough / Push-to-Mute (Hold)", keywords: "cough push to mute hold" },
         { tab: 3, key: "chkPushToTalk", label: "Push-to-Talk Mode", keywords: "push to talk ptt" },
+        { tab: 3, key: "ddlDualDeckMode", label: "Dual-Deck Synchronized Slide Control", keywords: "dual deck presentation sync english sinhala two slides powerpoint hybrid broadcast" },
         ; Tab 4: HUD & Theme
         { tab: 4, key: "ddlScale", label: "HUD Size / Scale", keywords: "hud scale size dpi" },
         { tab: 4, key: "ddlOpacity", label: "HUD Opacity / Transparency", keywords: "opacity transparency frosted ghost" },
@@ -2802,6 +2808,35 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     Theme.RegisterControl(ccGui, btnCapTransition, "Button", "tabButton")
     btnCapTransition.OnEvent("Click", (*) => OpenPointerKeyCaptureDialog(edHwTransition.Value, "Use Key", (newKey) => (edHwTransition.Value := newKey), "Edit Pointer OBS Transition Button", "Presentation Clicker OBS Transition Button"))
 
+    ccGui.SetFont("s9 w600 norm", Theme.UiFont)
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y428 w210", "Dual-Deck Sync:"), "Text", "tabText")
+    ccGui.SetFont("s9 w400 norm", Theme.UiFont)
+    ddModes := ["Off", "LocalDual", "Broadcast", "Hybrid"]
+    ddModeLabels := ["Off (Single Deck)", "Local Dual-Window / COM", "Broadcast to Remote Clients", "Hybrid (Local + Broadcast)"]
+    ddIdx := 1
+    curDdMode := (IsSet(DualDeckSync) ? DualDeckSync.NormalizeMode(cfg.HasOwnProp("DualDeckMode") ? cfg.DualDeckMode : "Off") : "Off")
+    for idx, dm in ddModes {
+        if (dm = curDdMode)
+            ddIdx := idx
+    }
+    ddlDualDeckMode := ccGui.Add("DropDownList", "x250 y424 w290 Choose" ddIdx, ddModeLabels)
+    Theme.RegisterControl(ccGui, ddlDualDeckMode, "DropDownList")
+    btnDualDeckCfg := ccGui.Add("Button", "x548 y422 w132 h28", "Configure...")
+    Theme.RegisterControl(ccGui, btnDualDeckCfg, "Button", "tabButton")
+    FormatDualDeckSummary(cObj) {
+        lblA := IsSet(DualDeckSync) ? DualDeckSync.GetLabel(cObj, "A") : "Deck A"
+        lblB := IsSet(DualDeckSync) ? DualDeckSync.GetLabel(cObj, "B") : "Deck B"
+        lnk := (IsSet(DualDeckSync) && !DualDeckSync.IsLinked(cObj)) ? "Unlinked" : "Linked"
+        blk := (cObj.HasOwnProp("DualDeckCatchBlackout") && cObj.DualDeckCatchBlackout) ? "Std + B" : "Std"
+        return "Status: " lblA " <-> " lblB "  |  " lnk "  |  Keys: " blk
+    }
+    lblDualDeckSummary := ccGui.Add("Text", "x32 y458 w648 h22", FormatDualDeckSummary(cfg))
+    Theme.RegisterControl(ccGui, lblDualDeckSummary, "Text", "tabMuted")
+    btnDualDeckCfg.OnEvent("Click", (*) => ShowDualDeckSetupUI(cfg, state, (*) => (
+        lblDualDeckSummary.Value := FormatDualDeckSummary(cfg),
+        SyncControlsFromConfig()
+    )))
+
     ; ==========================================================================
     ; TAB 4: HUD & APPEARANCE
     ; ==========================================================================
@@ -3148,6 +3183,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         "chkRecPausedRem", chkRecPausedRem, "chkNotRecRem", chkNotRecRem, "ddlFreezeMode", ddlFreezeMode,
         "edFreezeStaticSources", edFreezeStaticSources, "ddlPointerMode", ddlPointerMode,
         "edHwMute", edHwMute, "chkPushToMute", chkPushToMute, "chkPushToTalk", chkPushToTalk,
+        "ddlDualDeckMode", ddlDualDeckMode,
         "ddlScale", ddlScale, "ddlOpacity", ddlOpacity, "ddlPalette", ddlPalette, "ddlTheme", ddlTheme,
         "chkShowInd", chkShowInd, "chkShowExtra", chkShowExtra, "chkShowZoomChat", chkShowZoomChat,
         "chkShowZoomRec", chkShowZoomRec, "chkShowRow2", chkShowRow2, "chkShowRow3", chkShowRow3,
@@ -3263,6 +3299,12 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         edHwTransition.Value := cfg.HwTransitionHotkey
         chkPushToMute.Value := cfg.EnablePushToMute ? 1 : 0
         chkPushToTalk.Value := cfg.EnablePushToTalk ? 1 : 0
+        curDdSync := IsSet(DualDeckSync) ? DualDeckSync.NormalizeMode(cfg.HasOwnProp("DualDeckMode") ? cfg.DualDeckMode : "Off") : "Off"
+        for idx, dm in ddModes {
+            if (dm = curDdSync)
+                ddlDualDeckMode.Choose(idx)
+        }
+        lblDualDeckSummary.Value := FormatDualDeckSummary(cfg)
         chkArrows.Value := cfg.CatchArrows ? 1 : 0
         chkPg.Value := cfg.CatchPg ? 1 : 0
         chkSpace.Value := cfg.CatchSpace ? 1 : 0
@@ -3405,6 +3447,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
             HwTransitionHotkey: edHwTransition.Value,
             EnablePushToMute: chkPushToMute.Value,
             EnablePushToTalk: chkPushToTalk.Value,
+            DualDeckMode: ddModes[Max(1, Min(ddModes.Length, ddlDualDeckMode.Value))],
             CatchArrows: chkArrows.Value,
             CatchPg: chkPg.Value,
             CatchSpace: chkSpace.Value,
@@ -3509,6 +3552,9 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     WindowFit.RegisterAnchor(ccGui, ddlPointerMode, {W: 1})
     WindowFit.RegisterAnchor(ccGui, edHwTransition, {W: 1})
     WindowFit.RegisterAnchor(ccGui, btnCapTransition, {R: 1})
+    WindowFit.RegisterAnchor(ccGui, ddlDualDeckMode, {W: 1})
+    WindowFit.RegisterAnchor(ccGui, btnDualDeckCfg, {R: 1})
+    WindowFit.RegisterAnchor(ccGui, lblDualDeckSummary, {W: 1})
     ; Tab 5 explicit anchors
     WindowFit.RegisterAnchor(ccGui, ddlRemoteNet, {W: 1})
     WindowFit.RegisterAnchor(ccGui, edRelayBaseUrl, {W: 1})
@@ -3532,6 +3578,168 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     WindowFit.RegisterAnchor(ccGui, btnClose, {R: 1, B: 1})
     WindowFit.Show(ccGui, "w720 h600")
     return ccGui
+}
+
+ShowDualDeckSetupUI(cfg, state := "", onSavedFn := "") {
+    existing := Theme.FocusExistingWindow("PresenterSync - Dual-Deck Sync")
+    if IsObject(existing)
+        return existing
+
+    Theme.AcquireSuspend()
+    dlg := Gui("+AlwaysOnTop +MaximizeBox", "PresenterSync - Dual-Deck Sync")
+    dlg.MarginX := 16
+    dlg.MarginY := 14
+    Theme.ApplyToWindow(dlg)
+    Theme.NamedWindows["PresenterSync - Dual-Deck Sync"] := dlg
+
+    ddModes := ["Off", "LocalDual", "Broadcast", "Hybrid"]
+    ddLabels := ["Off (Single Deck)", "Local Dual-Window / COM", "Broadcast to Remote Clients", "Hybrid (Local + Broadcast)"]
+    curMode := IsSet(DualDeckSync) ? DualDeckSync.NormalizeMode(cfg.HasOwnProp("DualDeckMode") ? cfg.DualDeckMode : "Off") : "Off"
+    mIdx := 1
+    for i, mv in ddModes {
+        if (mv = curMode)
+            mIdx := i
+    }
+
+    dlg.SetFont("s9 w600 norm", Theme.UiFont)
+    Theme.RegisterControl(dlg, dlg.Add("Text", "x16 y18 w124 h22", "Sync Mode:"), "Text")
+    dlg.SetFont("s9 w400 norm", Theme.UiFont)
+    ddlMode := dlg.Add("DropDownList", "x146 y14 w398 Choose" mIdx, ddLabels)
+    Theme.RegisterControl(dlg, ddlMode, "DropDownList")
+
+    dlg.SetFont("s9 w600 norm", Theme.UiFont)
+    Theme.RegisterControl(dlg, dlg.Add("Text", "x16 y52 w124 h22", "Label Preset:"), "Text")
+    dlg.SetFont("s9 w400 norm", Theme.UiFont)
+    ddlPreset := dlg.Add("DropDownList", "x146 y48 w398 Choose1", ["Custom (Keep Current Labels)", "Deck A / Deck B", "English / Sinhala"])
+    Theme.RegisterControl(dlg, ddlPreset, "DropDownList")
+
+    gbA := dlg.Add("GroupBox", "x16 y84 w528 h88", "Deck A (Primary)")
+    Theme.RegisterControl(dlg, gbA, "GroupBox")
+    Theme.RegisterControl(dlg, dlg.Add("Text", "x28 y108 w60 h22", "Label:"), "Text")
+    edLblA := dlg.Add("Edit", "x92 y104 w170 h24", cfg.HasOwnProp("DualDeckLabelA") ? cfg.DualDeckLabelA : "Deck A")
+    Theme.RegisterControl(dlg, edLblA, "Edit")
+    Theme.RegisterControl(dlg, dlg.Add("Text", "x274 y108 w62 h22", "Window:"), "Text")
+    btnRefreshWins := dlg.Add("Button", "x454 y103 w78 h26", "Refresh")
+    Theme.RegisterControl(dlg, btnRefreshWins, "Button")
+    cbWinA := dlg.Add("ComboBox", "x92 y136 w440", ["Auto (PowerPoint #1)"])
+    cbWinA.Text := (cfg.HasOwnProp("DualDeckWindowA") && cfg.DualDeckWindowA != "") ? cfg.DualDeckWindowA : "Auto (PowerPoint #1)"
+    Theme.RegisterControl(dlg, cbWinA, "DropDownList")
+    Theme.RegisterControl(dlg, dlg.Add("Text", "x28 y140 w60 h22", "Target:"), "Text")
+
+    gbB := dlg.Add("GroupBox", "x16 y182 w528 h88", "Deck B (Secondary)")
+    Theme.RegisterControl(dlg, gbB, "GroupBox")
+    Theme.RegisterControl(dlg, dlg.Add("Text", "x28 y206 w60 h22", "Label:"), "Text")
+    edLblB := dlg.Add("Edit", "x92 y202 w170 h24", cfg.HasOwnProp("DualDeckLabelB") ? cfg.DualDeckLabelB : "Deck B")
+    Theme.RegisterControl(dlg, edLblB, "Edit")
+    btnTestDiag := dlg.Add("Button", "x414 y201 w118 h26", "Test Sync (5s)")
+    Theme.RegisterControl(dlg, btnTestDiag, "Button")
+    cbWinB := dlg.Add("ComboBox", "x92 y234 w440", ["Auto (PowerPoint #2 / Remote)"])
+    cbWinB.Text := (cfg.HasOwnProp("DualDeckWindowB") && cfg.DualDeckWindowB != "") ? cfg.DualDeckWindowB : "Auto (PowerPoint #2 / Remote)"
+    Theme.RegisterControl(dlg, cbWinB, "DropDownList")
+    Theme.RegisterControl(dlg, dlg.Add("Text", "x28 y238 w60 h22", "Target:"), "Text")
+
+    PopulateCandidateWindows(*) {
+        savedA := cbWinA.Text
+        savedB := cbWinB.Text
+        itemsA := ["Auto (PowerPoint #1)"]
+        itemsB := ["Auto (PowerPoint #2 / Remote)"]
+        if (IsSet(DualDeckSync)) {
+            for _, w in DualDeckSync.EnumerateCandidateWindows() {
+                spec := w.title "|" w.exe
+                itemsA.Push(spec)
+                itemsB.Push(spec)
+            }
+        }
+        cbWinA.Delete(), cbWinA.Add(itemsA), cbWinA.Text := savedA
+        cbWinB.Delete(), cbWinB.Add(itemsB), cbWinB.Text := savedB
+    }
+    PopulateCandidateWindows()
+    btnRefreshWins.OnEvent("Click", PopulateCandidateWindows)
+
+    ddlPreset.OnEvent("Change", (*) => (
+        ddlPreset.Value == 2 ? (edLblA.Value := "Deck A", edLblB.Value := "Deck B")
+        : (ddlPreset.Value == 3 ? (edLblA.Value := "English", edLblB.Value := "Sinhala") : 0)
+    ))
+
+    hasConflict := IsSet(DualDeckSync) && DualDeckSync.HasBlackoutConflict(cfg)
+    chkBlackout := dlg.Add("Checkbox", "x16 y282 w528 h22" ((cfg.HasOwnProp("DualDeckCatchBlackout") && cfg.DualDeckCatchBlackout) ? " Checked" : ""), "Sync 'B' Blackout key (requires Pointer Mute Button NOT set to 'b')")
+    Theme.RegisterControl(dlg, chkBlackout, "Checkbox")
+    if (hasConflict) {
+        lblBlkWarn := dlg.Add("Text", "x34 y304 w510 h18", "Conflict: Clicker Mute Button is 'b'. Move it first or use Operator Console Blackout.")
+        lblBlkWarn.SetFont("s8.5 w600 norm", Theme.UiFont)
+        Theme.RegisterControl(dlg, lblBlkWarn, "Text", "warning")
+    }
+    chkFocusSwap := dlg.Add("Checkbox", "x16 y326 w528 h22" ((cfg.HasOwnProp("DualDeckAllowFocusSwap") && cfg.DualDeckAllowFocusSwap) ? " Checked" : ""), "Allow rapid focus-swap fallback (<40ms) for browser/PDF apps ignoring background keys")
+    Theme.RegisterControl(dlg, chkFocusSwap, "Checkbox")
+
+    dlg.SetFont("s9 w600 norm", Theme.UiFont)
+    Theme.RegisterControl(dlg, dlg.Add("Text", "x16 y358 w186 h22", "Link / Unlink Hotkey (opt):"), "Text")
+    dlg.SetFont("s9 w400 norm", Theme.UiFont)
+    edToggleHk := dlg.Add("Edit", "x206 y354 w220 h24", cfg.HasOwnProp("DualDeckToggleHotkey") ? cfg.DualDeckToggleHotkey : "")
+    Theme.RegisterControl(dlg, edToggleHk, "Edit")
+    btnCapToggleHk := dlg.Add("Button", "x434 y353 w110 h26", "Capture")
+    Theme.RegisterControl(dlg, btnCapToggleHk, "Button")
+    btnCapToggleHk.OnEvent("Click", (*) => OpenShortcutCaptureDialog(edToggleHk.Value, (newHk) => (edToggleHk.Value := newHk), "Dual-Deck Link/Unlink Hotkey", true, true))
+
+    lblDiag := dlg.Add("Text", "x16 y386 w528 h38", "Tip: For 2 PowerPoint decks on one PC, launch Deck B with POWERPNT.EXE /x. For heavy animations, Hybrid (D) or 2-Laptop (C) + NDI avoids background throttling.")
+    lblDiag.SetFont("s8.5 w400 norm", Theme.UiFont)
+    Theme.RegisterControl(dlg, lblDiag, "Text", "muted")
+
+    btnSave := dlg.Add("Button", "x310 y432 w124 h30 Default", "Apply && Save")
+    btnClose := dlg.Add("Button", "x442 y432 w102 h30", "Close")
+    Theme.RegisterControl(dlg, btnSave, "Button", "accent")
+    Theme.RegisterControl(dlg, btnClose, "Button")
+
+    btnTestDiag.OnEvent("Click", (*) => (
+        dRes := DualDeckSync.RunAnimationDiagnostic(cfg, state),
+        lblDiag.Value := dRes.summary
+    ))
+
+    CloseDualDeck(*) {
+        Theme.UnregisterWindow(dlg, "PresenterSync - Dual-Deck Sync")
+        Theme.ReleaseSuspend()
+        dlg.Destroy()
+    }
+    btnSave.OnEvent("Click", (*) => (
+        cfg.DualDeckMode := ddModes[Max(1, Min(ddModes.Length, ddlMode.Value))],
+        cfg.DualDeckLabelA := (Trim(edLblA.Value) != "") ? SubStr(Trim(edLblA.Value), 1, 24) : "Deck A",
+        cfg.DualDeckLabelB := (Trim(edLblB.Value) != "") ? SubStr(Trim(edLblB.Value), 1, 24) : "Deck B",
+        cfg.DualDeckWindowA := RegExMatch(Trim(cbWinA.Text), "i)^auto\b") ? "" : Trim(cbWinA.Text),
+        cfg.DualDeckWindowB := RegExMatch(Trim(cbWinB.Text), "i)^auto\b") ? "" : Trim(cbWinB.Text),
+        cfg.DualDeckCatchBlackout := !!chkBlackout.Value,
+        cfg.DualDeckAllowFocusSwap := !!chkFocusSwap.Value,
+        cfg.DualDeckToggleHotkey := (StrLower(Trim(edToggleHk.Value)) = "none") ? "" : Trim(edToggleHk.Value),
+        cfg.Write("DualDeck", "DualDeckMode", cfg.DualDeckMode),
+        cfg.Write("DualDeck", "DualDeckLabelA", cfg.DualDeckLabelA),
+        cfg.Write("DualDeck", "DualDeckLabelB", cfg.DualDeckLabelB),
+        cfg.Write("DualDeck", "DualDeckWindowA", cfg.DualDeckWindowA),
+        cfg.Write("DualDeck", "DualDeckWindowB", cfg.DualDeckWindowB),
+        cfg.WriteBool("DualDeck", "DualDeckCatchBlackout", cfg.DualDeckCatchBlackout),
+        cfg.WriteBool("DualDeck", "DualDeckAllowFocusSwap", cfg.DualDeckAllowFocusSwap),
+        cfg.Write("DualDeck", "DualDeckToggleHotkey", cfg.DualDeckToggleHotkey),
+        _ApplyLiveHotkeyRebindOrReload(state, dlg),
+        (IsObject(onSavedFn) ? onSavedFn.Call() : 0),
+        CloseDualDeck()
+    ))
+    btnClose.OnEvent("Click", CloseDualDeck)
+    dlg.OnEvent("Close", CloseDualDeck)
+    dlg.OnEvent("Escape", CloseDualDeck)
+
+    WindowFit.RegisterAnchor(dlg, ddlMode, {W: 1})
+    WindowFit.RegisterAnchor(dlg, ddlPreset, {W: 1})
+    WindowFit.RegisterAnchor(dlg, gbA, {W: 1})
+    WindowFit.RegisterAnchor(dlg, cbWinA, {W: 1})
+    WindowFit.RegisterAnchor(dlg, btnRefreshWins, {R: 1})
+    WindowFit.RegisterAnchor(dlg, gbB, {W: 1})
+    WindowFit.RegisterAnchor(dlg, cbWinB, {W: 1})
+    WindowFit.RegisterAnchor(dlg, btnTestDiag, {R: 1})
+    WindowFit.RegisterAnchor(dlg, edToggleHk, {W: 1})
+    WindowFit.RegisterAnchor(dlg, btnCapToggleHk, {R: 1})
+    WindowFit.RegisterAnchor(dlg, lblDiag, {W: 1})
+    WindowFit.RegisterAnchor(dlg, btnSave, {R: 1, B: 1})
+    WindowFit.RegisterAnchor(dlg, btnClose, {R: 1, B: 1})
+    WindowFit.Show(dlg, "w560 h476 Center")
+    return dlg
 }
 
 ExportPortableSettingsBundleUI(cfg, *) {

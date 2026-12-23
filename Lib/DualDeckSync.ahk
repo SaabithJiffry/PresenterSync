@@ -533,13 +533,14 @@ class DualDeckSync {
             doLocalB := (mode = "LocalDual")
             doBroadcast := (mode = "Broadcast" || mode = "Hybrid")
         } else {
-            ; "all" synchronized presenter press
+            ; "all" synchronized presenter press (goto/resync always sync both decks even if unlinked)
+            syncBoth := (linked || a = "goto")
             if (mode = "LocalDual") {
                 doLocalA := true
-                doLocalB := linked
+                doLocalB := syncBoth
             } else if (mode = "Hybrid") {
                 doLocalA := true
-                doBroadcast := linked
+                doBroadcast := syncBoth
             } else if (mode = "Broadcast") {
                 doBroadcast := true
             }
