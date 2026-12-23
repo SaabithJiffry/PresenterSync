@@ -2037,6 +2037,11 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
             mic := Trim(vals.targetMicName) != "" ? Trim(vals.targetMicName) : "Mic/Aux"
             cfg.targetMicName := mic
             cfg.Write("Settings", "TargetMicName", mic)
+            if (IsObject(state) && mic != oldObsMic) {
+                state.obsTargetMicDeviceId := ""
+                if (cfg.EnableWS && state.HasOwnProp("obsConnected") && state.obsConnected && state.HasOwnProp("obsWs") && IsObject(state.obsWs) && IsSet(SendObsRequest))
+                    try SendObsRequest(state.obsWs, "GetInputSettings", "InitTargetMicSettings", '{"inputName":"' EscapeJsonStr(mic) '"}')
+            }
         }
         if vals.HasOwnProp("SecondaryAudioSources") {
             sec := Trim(String(vals.SecondaryAudioSources))
@@ -2088,6 +2093,8 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
             try UpdateCoreAudioWatchdogTimer(cfg, state)
             if (cfg.EnableOsMuteDriftWatchdog && IsSet(CoreAudioWatchdogTick))
                 try CoreAudioWatchdogTick(cfg, state)
+            if (IsSet(ApplyMicAppearance))
+                try ApplyMicAppearance(cfg, state)
         }
         if vals.HasOwnProp("DeadMicThresholdSec") {
             dmSec := IsInteger(vals.DeadMicThresholdSec) ? Integer(vals.DeadMicThresholdSec) : 35

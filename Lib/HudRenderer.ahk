@@ -2027,6 +2027,8 @@ DismissOsMicMutedBanner(state := "", *) {
         state._osMicTestTimerFn := ""
     }
     if (state.HasOwnProp("_osMicAlertBannerGui") && IsObject(state._osMicAlertBannerGui)) {
+        if (IsSet(Theme))
+            try Theme.UnregisterWindow(state._osMicAlertBannerGui)
         try state._osMicAlertBannerGui.Destroy()
         state._osMicAlertBannerGui := ""
     }
@@ -2142,8 +2144,8 @@ ShowOsMicMutedBanner(cfg, state, isTest := false) {
         bGui.MarginY := 10
         uiFont := IsSet(Theme) ? Theme.UiFont : "Segoe UI"
 
-        ; Left vertical accent bar matching dark/light critical alerts
-        bGui.Add("Progress", "x0 y0 w5 h126 Background" accentCol " c" accentCol, 100)
+        ; Left vertical accent bar matching dark/light critical alerts (resized to exact DPI AutoSize height below)
+        accentBar := bGui.Add("Progress", "x0 y0 w5 h126 Background" accentCol " c" accentCol, 100)
 
         bGui.SetFont("s9 w700", uiFont)
         lblTitle := bGui.Add("Text", "x16 y8 w468 c" (isLiveCritical ? "EF4444" : "F59E0B"), titleTxt)
@@ -2177,6 +2179,11 @@ ShowOsMicMutedBanner(cfg, state, isTest := false) {
         }
 
         bGui.Show("AutoSize NoActivate Hide")
+        try {
+            bGui.GetPos(, , , &bannerH)
+            if (bannerH > 0)
+                accentBar.Move(0, 0, 5, bannerH)
+        }
         if (IsSet(ClampPopupToMonitorWorkArea)) {
             ClampPopupToMonitorWorkArea(bGui.Hwnd, state, 72, false)
             if (IsSet(VirtualDesktopHelper))
@@ -2201,8 +2208,11 @@ ShowOsMicMutedBanner(cfg, state, isTest := false) {
         }
         return true
     } catch {
-        if (IsObject(bGui))
+        if (IsObject(bGui)) {
+            if (IsSet(Theme))
+                try Theme.UnregisterWindow(bGui)
             try bGui.Destroy()
+        }
         return false
     }
 }
@@ -2593,8 +2603,11 @@ ShowMicNoSignalBanner(cfg, state) {
         state._deadMicBannerGui := bGui
         return true
     } catch {
-        if (IsObject(bGui))
+        if (IsObject(bGui)) {
+            if (IsSet(Theme))
+                try Theme.UnregisterWindow(bGui)
             try bGui.Destroy()
+        }
         return false
     }
 }
@@ -2855,8 +2868,11 @@ ShowRecReminderBanner(cfg, state, mode := "paused_speaking") {
         state._recReminderBannerMode := mode
         return true
     } catch {
-        if (IsObject(bGui))
+        if (IsObject(bGui)) {
+            if (IsSet(Theme))
+                try Theme.UnregisterWindow(bGui)
             try bGui.Destroy()
+        }
         return false
     }
 }

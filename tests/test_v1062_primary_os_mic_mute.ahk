@@ -375,6 +375,14 @@ for _, qKw in ["os mute", "system mute", "hardware mute", "wasapi", "glow"] {
     AssertTrue(mHits.Length > 0, "ControlCenter Quick Search matches: " qKw)
 }
 
+; 7d. Zero Theme.OpenWindows leak across repeated OS Mic alert banner show/dismiss cycles
+themeWinBefore := Theme.OpenWindows.Count
+Loop 3 {
+    ShowOsMicMutedBanner(cfg, state, true)
+    DismissOsMicMutedBanner(state)
+}
+AssertEq(Theme.OpenWindows.Count, themeWinBefore, "DismissOsMicMutedBanner unregisters banner cleanly from Theme.OpenWindows (0 leaks)")
+
 ; Cleanup
 AudioMeter._mockOsMute := ""
 AudioMeter._mockSetOsMuteFn := ""
