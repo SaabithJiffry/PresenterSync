@@ -5406,7 +5406,7 @@ ShowRemoteAboutUI(cfg := "", state := "", *) {
     Theme.RegisterControl(aboutGui, ddlUpdChan, "DropDownList")
     lblNightlyWarn := aboutGui.Add("Text", "x20 y464 w430 h28" (isNightlyChan ? "" : " Hidden"), "Warning: Nightly builds come from latest main (dist/), are not finalized stable releases, and features may be unstable.")
     lblNightlyWarn.SetFont("s8 w600 norm", Theme.UiFont)
-    lblNightlyWarn.Opt("cF59E0B")
+    Theme.RegisterControl(aboutGui, lblNightlyWarn, "Text", "warning")
     _OnRemoteChannelChanged(*) {
         isN := (ddlUpdChan.Value == 2)
         lblNightlyWarn.Visible := isN

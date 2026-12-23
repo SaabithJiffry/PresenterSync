@@ -3746,6 +3746,7 @@ ShowDualDeckSetupUI(cfg, state := "", onSavedFn := "") {
     WindowFit.RegisterAnchor(dlg, lblDiag, {W: 1})
     WindowFit.RegisterAnchor(dlg, btnSave, {R: 1, B: 1})
     WindowFit.RegisterAnchor(dlg, btnClose, {R: 1, B: 1})
+    Theme.EnforceContainerZOrder(dlg)
     WindowFit.Show(dlg, "w560 h476 Center")
     return dlg
 }

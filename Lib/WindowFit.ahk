@@ -295,12 +295,20 @@ class WindowFit {
         if (wantResp && !WindowFit._autoEnabled.Has(hwnd))
             WindowFit._autoEnabled[hwnd] := opts
         try g.Opt("+Resize +0x02000000") ; +Resize + WS_CLIPCHILDREN (avoid WS_EX_COMPOSITED DWM/DarkMode NCPAINT flash)
-        ; Ensure any Tab/Tab2 controls sit at HWND_BOTTOM behind all siblings BEFORE first Show
+        ; Ensure container controls sit strictly behind leaf siblings BEFORE first Show:
+        ; Top -> Leaf controls -> GroupBox -> Tab/Tab2/Tab3 (Bottom).
         try {
+            tabHwnds := []
             for ctrl in g {
-                if (ctrl.Type = "Tab" || ctrl.Type = "Tab2")
+                if (!ctrl.Hwnd)
+                    continue
+                if (ctrl.Type = "GroupBox")
                     DllCall("user32\SetWindowPos", "Ptr", ctrl.Hwnd, "Ptr", 1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x001B)
+                else if (ctrl.Type = "Tab" || ctrl.Type = "Tab2" || ctrl.Type = "Tab3")
+                    tabHwnds.Push(ctrl.Hwnd)
             }
+            for _, tHwnd in tabHwnds
+                DllCall("user32\SetWindowPos", "Ptr", tHwnd, "Ptr", 1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x001B)
         }
         if (wantCaptureSafe) {
             if (IsSet(ProtectWindowFromCapture)) {

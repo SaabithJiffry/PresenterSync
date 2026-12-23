@@ -898,8 +898,9 @@ class Theme {
                 }
             }
         } else if (ctrlType = "GroupBox") {
-            try ctrl.Opt("+0x04000000") ; WS_CLIPSIBLINGS for clean WS_EX_COMPOSITED layering
+            try ctrl.Opt("+0x04000000") ; WS_CLIPSIBLINGS for clean layering behind sibling controls
             DllCall("uxtheme\SetWindowTheme", "Ptr", ctrl.Hwnd, "Str", "", "Str", "")
+            DllCall("user32\SetWindowPos", "Ptr", ctrl.Hwnd, "Ptr", 1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x001B) ; HWND_BOTTOM | SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOREDRAW
             this._AttachSubclass(ctrl.Hwnd, "gbSubclassPtr", 5, 0)
             DllCall("InvalidateRect", "Ptr", ctrl.Hwnd, "Ptr", 0, "Int", 0)
         } else if (ctrlType = "Progress") {
@@ -915,6 +916,9 @@ class Theme {
                 cbi := Buffer(cbiSize, 0)
                 NumPut("UInt", cbiSize, cbi, 0)
                 if (SendMessage(0x0164, 0, cbi.Ptr, ctrl.Hwnd)) { ; CB_GETCOMBOBOXINFO
+                    hwndItem := NumGet(cbi, 40 + A_PtrSize, "Ptr")
+                    if (hwndItem && hwndItem != ctrl.Hwnd)
+                        DllCall("uxtheme\SetWindowTheme", "Ptr", hwndItem, "Str", isDark ? "DarkMode_CFD" : "Explorer", "Ptr", 0)
                     hwndList := NumGet(cbi, 40 + (2 * A_PtrSize), "Ptr")
                     if (hwndList)
                         DllCall("uxtheme\SetWindowTheme", "Ptr", hwndList, "Str", isDark ? "DarkMode_Explorer" : "Explorer", "Ptr", 0)
@@ -980,6 +984,26 @@ class Theme {
         return true
     }
 
+    static EnforceContainerZOrder(guiObj) {
+        if (!IsObject(guiObj) || !guiObj.Hwnd)
+            return
+        ; Keep container controls strictly behind all leaf sibling controls:
+        ; Top -> Leaf controls -> GroupBox -> Tab/Tab2/Tab3 (Bottom).
+        tabs := []
+        try {
+            for ctrl in guiObj {
+                if (!ctrl.Hwnd)
+                    continue
+                if (ctrl.Type = "GroupBox")
+                    DllCall("user32\SetWindowPos", "Ptr", ctrl.Hwnd, "Ptr", 1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x001B)
+                else if (ctrl.Type = "Tab" || ctrl.Type = "Tab2" || ctrl.Type = "Tab3")
+                    tabs.Push(ctrl.Hwnd)
+            }
+            for _, tHwnd in tabs
+                DllCall("user32\SetWindowPos", "Ptr", tHwnd, "Ptr", 1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x001B)
+        }
+    }
+
     static RefreshWindow(guiObj, isDark := "") {
         if (!IsObject(guiObj) || !WinExist("ahk_id " guiObj.Hwnd))
             return
@@ -991,6 +1015,7 @@ class Theme {
                 try this.ApplyToControl(ctrl, "", isDark)
             }
         }
+        this.EnforceContainerZOrder(guiObj)
         if (guiObj.HasOwnProp("_onThemeRefresh") && guiObj._onThemeRefresh) {
             try guiObj._onThemeRefresh.Call()
         }
@@ -1265,7 +1290,7 @@ ButtonFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
     }
 
     res := DllCall("comctl32\DefSubclassProc", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
-    if (uMsg == 0x0007 || uMsg == 0x0008 || uMsg == 0x000A || uMsg == 0x00F3 || uMsg == 0x00F4) {
+    if (uMsg == 0x0007 || uMsg == 0x0008 || uMsg == 0x000A || uMsg == 0x000C || uMsg == 0x00F3 || uMsg == 0x00F4) {
         if DllCall("IsWindowVisible", "Ptr", hwnd)
             DllCall("InvalidateRect", "Ptr", hwnd, "Ptr", 0, "Int", 0)
     }
@@ -1355,6 +1380,12 @@ HotkeyFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
     }
     if (uMsg == 0x0014) ; WM_ERASEBKGND
         return 1
+    if (uMsg == 0x000C) { ; WM_SETTEXT — update caption without classic ButtonWndProc direct paint
+        res := DllCall("user32\DefWindowProcW", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
+        if (DllCall("user32\IsWindowVisible", "Ptr", hwnd, "Int"))
+            DllCall("user32\InvalidateRect", "Ptr", hwnd, "Ptr", 0, "Int", 0)
+        return res
+    }
     if (uMsg == 0x0318 && wParam) ; WM_PRINTCLIENT
         return _PaintHotkeyToDC(hwnd, wParam)
 
@@ -1523,6 +1554,12 @@ TabFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
     }
     if (uMsg == 0x0014) ; WM_ERASEBKGND
         return 1
+    if (uMsg == 0x000C) { ; WM_SETTEXT — update caption without classic ButtonWndProc direct paint
+        res := DllCall("user32\DefWindowProcW", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
+        if (DllCall("user32\IsWindowVisible", "Ptr", hwnd, "Int"))
+            DllCall("user32\InvalidateRect", "Ptr", hwnd, "Ptr", 0, "Int", 0)
+        return res
+    }
     if (uMsg == 0x0318 && wParam) ; WM_PRINTCLIENT
         return _PaintTabToDC(hwnd, wParam)
 
@@ -1704,8 +1741,12 @@ _PaintGroupBoxToDC(hwnd, hdc) {
         strokeArgb := parentDark ? 0xFF3D3D3D : 0xFFD4D4D4
         txtBgr := parentDark ? UIConstants.DARK_TEXT_MUTED_BGR : UIConstants.LIGHT_TEXT_MUTED_BGR
 
-        ; Do NOT fill the entire interior rect: only draw the 1px rounded frame + header label strip.
+        ; Parent dialogs use WS_CLIPCHILDREN and exclude GroupBox rects from parent background fills.
+        ; Because GroupBox sits below all leaf siblings in Z-order with WS_CLIPSIBLINGS, filling the
+        ; GroupBox client rect paints only the open background around child controls (zero overpaint).
         hBrBg := DllCall("CreateSolidBrush", "UInt", bgBgr, "Ptr")
+        if (hBrBg)
+            DllCall("FillRect", "Ptr", hdc, "Ptr", rc, "Ptr", hBrBg)
 
         txt := IsObject(ctrl) ? StrReplace(ctrl.Text, "&&", "&") : ""
         hFont := Theme.GetFont(hwnd, 600)
@@ -1769,6 +1810,12 @@ GroupBoxFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
     }
     if (uMsg == 0x0014) ; WM_ERASEBKGND
         return 1
+    if (uMsg == 0x000C) { ; WM_SETTEXT — update caption without classic ButtonWndProc direct paint
+        res := DllCall("user32\DefWindowProcW", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
+        if (DllCall("user32\IsWindowVisible", "Ptr", hwnd, "Int"))
+            DllCall("user32\InvalidateRect", "Ptr", hwnd, "Ptr", 0, "Int", 0)
+        return res
+    }
     if (uMsg == 0x0318 && wParam) ; WM_PRINTCLIENT
         return _PaintGroupBoxToDC(hwnd, wParam)
     if (uMsg == 0x000F) { ; WM_PAINT
@@ -1871,6 +1918,12 @@ HeaderFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
     }
     if (uMsg == 0x0014) ; WM_ERASEBKGND
         return 1
+    if (uMsg == 0x000C) { ; WM_SETTEXT — update caption without classic ButtonWndProc direct paint
+        res := DllCall("user32\DefWindowProcW", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
+        if (DllCall("user32\IsWindowVisible", "Ptr", hwnd, "Int"))
+            DllCall("user32\InvalidateRect", "Ptr", hwnd, "Ptr", 0, "Int", 0)
+        return res
+    }
     if (uMsg == 0x0318 && wParam) ; WM_PRINTCLIENT
         return _PaintHeaderToDC(hwnd, wParam, dwRefData)
     if (uMsg == 0x000F) { ; WM_PAINT

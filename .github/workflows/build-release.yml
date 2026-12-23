@@ -140,6 +140,7 @@ jobs:
             "tests\test_v1060_firstopen_render.ahk",
             "tests\test_v1060_dual_deck_core.ahk",
             "tests\test_v1060_dual_deck_sync.ahk",
+            "tests\test_v1061_all_windows_render_audit.ahk",
             "tests\test_master_suite.ahk"
           )
           foreach ($suite in $suites) {
