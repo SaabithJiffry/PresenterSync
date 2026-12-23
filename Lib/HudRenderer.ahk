@@ -33,23 +33,20 @@ IsPrimaryOsMicGlowActive(cfg, state) {
 }
 
 GetMicGlowPad(cfg, state) {
-    if (!IsPrimaryOsMicGlowActive(cfg, state))
-        return 0
-    sc := (IsObject(cfg) && cfg.HasOwnProp("IndicatorScale") && IsNumber(cfg.IndicatorScale)) ? Float(cfg.IndicatorScale) : 1.0
-    return Max(4, Round(5 * sc))
+    return 0 ; Single-layer translucent glass OS MUTE pill keeps exact 168px / 80px flush geometry (0px canvas bloat)
 }
 
-_BuildOsMicGlowConfig(cfg, state) {
-    gPad := GetMicGlowPad(cfg, state)
-    if (gPad <= 0)
-        return ""
-    isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
-    return {
-        pad: gPad,
-        outerArgb: isDark ? 0x52A855F7 : 0x669333EA,
-        midArgb:   isDark ? 0xB8D946EF : 0xCCC026D3,
-        innerArgb: isDark ? 0xFFF59E0B : 0xFFD97706
+_ResolveOsMicGlassStyle(cfg, state, obsMuted := false) {
+    preset := (IsObject(cfg) && cfg.HasOwnProp("HudColorPreset")) ? NormalizeHudColorPreset(cfg.HudColorPreset) : "Standard"
+    mono := (IsObject(cfg) && cfg.HasOwnProp("MonoIcon")) ? !!cfg.MonoIcon : false
+    if (preset = "OLED Stealth") {
+        return obsMuted
+            ? { bgRgb: "38160C", borderArgb: 0xCCFB923C, inkHex: "FED7AA" }
+            : { bgRgb: "3D2208", borderArgb: 0xD9F59E0B, inkHex: "FDE68A" }
     }
+    return obsMuted
+        ? { bgRgb: "7C2D12", borderArgb: 0xCCFB923C, inkHex: (mono ? "FED7AA" : "FFFFFF") }
+        : { bgRgb: "92400E", borderArgb: 0xDCF59E0B, inkHex: (mono ? "FDE68A" : "FEF3C7") }
 }
 
 ShouldHideForMutedOrAlertMode(cfg, state) {
@@ -241,15 +238,23 @@ _RenderMicPillSurface(hwnd, x, y, w, h, cfg, state, alpha, overrideMuted := "", 
         return Gdip.RenderPill(hwnd, x, y, dotSz, dotSz, Gdip.HexToArgb(bgRgb), Gdip.BgrToArgb(brdBgr), dotAlpha, dotSz / 2.0, "", "", 0.0, 0, 0.0, 0)
     }
 
-    osGlowActive := (!isRemoteOffline && IsPrimaryOsMicGlowActive(cfg, state))
-    glowCfg := osGlowActive ? _BuildOsMicGlowConfig(cfg, state) : ""
-    gPad := IsObject(glowCfg) ? glowCfg.pad : 0
+    osMutedActive := (!isRemoteOffline && IsPrimaryOsMicGlowActive(cfg, state))
     if (state.HasOwnProp("MicGui") && IsObject(state.MicGui) && hwnd == state.MicGui.Hwnd)
-        state.micGlowPad := gPad
+        state.micGlowPad := 0
     else if (state.HasOwnProp("SecondaryMicGui") && IsObject(state.SecondaryMicGui) && hwnd == state.SecondaryMicGui.Hwnd)
-        state.secondaryMicGlowPad := gPad
+        state.secondaryMicGlowPad := 0
 
-    chipCfg := ""
+    borderArgb := Gdip.BgrToArgb(brdBgr)
+    if (osMutedActive) {
+        osStyle := _ResolveOsMicGlassStyle(cfg, state, mutedState)
+        bgRgb := osStyle.bgRgb
+        borderArgb := osStyle.borderArgb
+        icHex := osStyle.inkHex
+        contentArgb := Gdip.HexToArgb(icHex)
+        glyph := Chr(0xF781)
+        lbl := "OS MUTE"
+    }
+
     sc := cfg.IndicatorScale
     if (cfg.ShowText) {
         offsetX := Round((w - state.baseWidth) / 2)
@@ -258,60 +263,24 @@ _RenderMicPillSurface(hwnd, x, y, w, h, cfg, state, alpha, overrideMuted := "", 
         textW := Round(UIConstants.MIC_TEXT_W * sc)
         textX := offsetX + Round(UIConstants.TEXT_OFFSET_X * sc)
         iconCfg := {text: glyph, font: state.IconFont, size: state.iconSize, color: contentArgb, x: iconX, w: iconW}
-        if (osGlowActive) {
-            topH := Max(10, Round(16 * sc))
-            topY := Max(1, Round(3 * sc))
-            lblPt := Max(1, Round(9.5 * sc))
-            labelCfg := {text: lbl, size: lblPt, bold: true, color: contentArgb, x: textX, y: topY, w: textW, h: topH, align: 0}
-            chipW := Min(textW, Max(44, Round(76 * sc)))
-            chipH := Max(11, Round(15 * sc))
-            chipY := Max(topY + topH + 1, Round(20 * sc))
-            chipCfg := {
-                x: textX,
-                y: chipY,
-                w: chipW,
-                h: chipH,
-                radius: chipH / 2.0,
-                text: "OS MUTE",
-                size: Max(1, Round(7.5 * sc)),
-                bgArgb: 0xF21E1B4B,
-                borderArgb: 0xFFFACC15,
-                textArgb: 0xFFFDE047
-            }
-        } else {
-            labelCfg := {text: lbl, size: state.textSize, bold: true, color: contentArgb, x: textX, w: textW, align: 0}
-        }
-    } else if (osGlowActive) {
-        icX := Max(2, Round(6 * sc))
-        icW := Max(18, Round(32 * sc))
+        labelCfg := {text: lbl, size: state.textSize, bold: true, color: contentArgb, x: textX, w: textW, align: 0, autoFit: true}
+    } else if (osMutedActive) {
+        icX := Max(4, Round(10 * sc))
+        icW := Max(18, Round(28 * sc))
         iconCfg := {text: glyph, font: state.IconFont, size: Max(1, Round(state.iconSize * 0.88)), color: contentArgb, x: icX, w: icW}
-        labelCfg := ""
-        chipW := Max(22, Round(32 * sc))
-        chipH := Max(14, Round(18 * sc))
-        chipX := Min(w - chipW - Max(3, Round(5 * sc)), icX + icW + Max(1, Round(2 * sc)))
-        chipY := Round((h - chipH) / 2.0)
-        chipCfg := {
-            x: chipX,
-            y: chipY,
-            w: chipW,
-            h: chipH,
-            radius: chipH / 2.0,
-            text: "OS",
-            size: Max(1, Round(8.0 * sc)),
-            bgArgb: 0xF21E1B4B,
-            borderArgb: 0xFFFACC15,
-            textArgb: 0xFFFDE047
-        }
+        lblX := icX + icW + Max(1, Round(2 * sc))
+        lblW := Max(18, w - lblX - Max(4, Round(6 * sc)))
+        labelCfg := {text: "OS", size: Max(1, Round(8.5 * sc)), bold: true, color: contentArgb, x: lblX, w: lblW, align: 0, autoFit: true}
     } else {
         iconCfg := {text: glyph, font: state.IconFont, size: state.iconSize, color: contentArgb, x: 0, w: w}
         labelCfg := ""
     }
 
-    meterLevel := (!mutedState && !osGlowActive && !isRemoteOffline && cfg.HasOwnProp("ShowVoiceMeter") && cfg.ShowVoiceMeter && state.HasOwnProp("voicePeak")) ? state.voicePeak : 0.0
+    meterLevel := (!mutedState && !osMutedActive && !isRemoteOffline && cfg.HasOwnProp("ShowVoiceMeter") && cfg.ShowVoiceMeter && state.HasOwnProp("voicePeak")) ? state.voicePeak : 0.0
     meterArgb := cfg.MonoIcon ? Gdip.HexToArgb(icHex, 216) : 0xD8FFFFFF
     holdStage := (overrideMuted != "") ? (state.HasOwnProp("secondaryMicHoldStage") ? Integer(state.secondaryMicHoldStage) : 0) : (state.HasOwnProp("micHoldStage") ? Integer(state.micHoldStage) : 0)
     holdArgb := (holdStage == 1) ? 0xFFF59E0B : ((holdStage == 2) ? (mutedState ? 0xFF22C55E : 0xFFEF4444) : (mutedState ? 0xFF22C55E : 0xFFEF4444))
-    return Gdip.RenderPill(hwnd, x, y, w, h, Gdip.HexToArgb(bgRgb), Gdip.BgrToArgb(brdBgr), alpha, GetCornerRadius(cfg, h), iconCfg, labelCfg, meterLevel, meterArgb, holdProgress, holdArgb, glowCfg, chipCfg)
+    return Gdip.RenderPill(hwnd, x, y, w, h, Gdip.HexToArgb(bgRgb), borderArgb, alpha, GetCornerRadius(cfg, h), iconCfg, labelCfg, meterLevel, meterArgb, holdProgress, holdArgb)
 }
 
 ApplySecondaryMicAppearance(cfg, state, customX := "", customY := "", customW := "", customH := "", customAlpha := "", overrideMuted := "") {

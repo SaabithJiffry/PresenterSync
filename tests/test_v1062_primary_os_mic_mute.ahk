@@ -249,7 +249,7 @@ AssertTrue(ExecutePrimaryPillGestureAction(cfg, state, "mic", "UnmuteOsMic"), "U
 AssertEq(state.osMicMuted, false, "Gesture UnmuteOsMic cleared osMicMuted")
 
 ; =============================================================================
-; 5. Layer 1 Mic Pill Outer Glow + OS MUTE / OS Chip Geometry & Pixel Verification
+; 5. Layer 1 Mic Pill Translucent Glass OS MUTE Redesign — Geometry & Pixel Verification
 ; =============================================================================
 cfg.ShowIndicator := true
 cfg.EnableWS := true
@@ -266,12 +266,46 @@ state.savedX := 300
 state.savedY := 300
 state.suppressNudgeBanners := true
 
-; Normal state (osMicMuted == false): exact 168x40, glowPad == 0
+; Helper: verify zero neon magenta/purple outer-glow or opaque dark-indigo sticker pixels
+CountGaudyClutterPixels(hwnd) {
+    key := Integer(hwnd)
+    if (!Gdip._surfaces.Has(key))
+        return 0
+    surf := Gdip._surfaces[key]
+    bi := Buffer(40, 0)
+    NumPut("UInt", 40, bi, 0), NumPut("Int", surf.w, bi, 4), NumPut("Int", -surf.h, bi, 8)
+    NumPut("UShort", 1, bi, 12), NumPut("UShort", 32, bi, 14)
+    bits := Buffer(surf.w * surf.h * 4, 0)
+    hdcScr := DllCall("GetDC", "Ptr", 0, "Ptr")
+    DllCall("gdi32\GetDIBits", "Ptr", hdcScr, "Ptr", surf.hbm, "UInt", 0, "UInt", surf.h, "Ptr", bits, "Ptr", bi, "UInt", 0, "Int")
+    DllCall("ReleaseDC", "Ptr", 0, "Ptr", hdcScr)
+    gaudy := 0
+    Loop surf.w * surf.h {
+        px := NumGet(bits, (A_Index - 1) * 4, "UInt")
+        a := (px >> 24) & 0xFF
+        if (a < 20)
+            continue
+        r := (px >> 16) & 0xFF, g := (px >> 8) & 0xFF, b := px & 0xFF
+        ; Reject neon magenta/purple (high R+B, low G) or opaque dark-indigo box (0x1E1B4B: B > R+25 and B > G+25)
+        if ((r >= 160 && b >= 160 && g <= 95) || (b >= 60 && b > r + 25 && b > g + 25))
+            gaudy += 1
+    }
+    return gaudy
+}
+
+; Sample baseline standard LIVE green and standard MUTED red interior pixels for contrast comparison
+state.isMuted := false
 EvaluateOsMicDrift(cfg, state, false)
 ApplyMicAppearance(cfg, state)
+livePx := SampleSurfacePixel(state.MicGui.Hwnd, 12, 20)
 AssertEq(state.micGlowPad, 0, "Normal state has micGlowPad == 0")
 AssertEq(Gdip._surfaces[Integer(state.MicGui.Hwnd)].w, 168, "Normal Text Mode surface width == 168px")
 AssertEq(Gdip._surfaces[Integer(state.MicGui.Hwnd)].h, 40, "Normal Text Mode surface height == 40px")
+
+state.isMuted := true
+ApplyMicAppearance(cfg, state)
+mutedPx := SampleSurfacePixel(state.MicGui.Hwnd, 12, 20)
+AssertTrue(state.currentAlpha < 255, "HUD pills use translucent glass alpha (< 255)")
 
 ; Verify BOTH Text (168px) and Icon-Only (80px), BOTH Dark & Light, BOTH OBS LIVE & OBS MUTED
 for _, isText in [true, false] {
@@ -280,43 +314,56 @@ for _, isText in [true, false] {
     state.ComputeDimensions(cfg)
     for _, mode in ["Dark", "Light"] {
         Theme.SetMode(mode)
+        osLiveFillPx := 0
+        osMutedFillPx := 0
         for _, obsMuted in [false, true] {
             state.isMuted := obsMuted
             state.osMicMuted := true
             state.osMicMutedDrift := !obsMuted
             ApplyMicAppearance(cfg, state)
             surf := Gdip._surfaces[Integer(state.MicGui.Hwnd)]
-            AssertEq(state.micGlowPad, 5, mode "/" (isText ? "168px" : "80px") "/" (obsMuted ? "MUTED" : "LIVE") ": micGlowPad == 5")
-            AssertEq(surf.w, baseW + 10, mode "/" (isText ? "168px" : "80px") ": symmetric surface width == baseW + 10")
-            AssertEq(surf.h, 50, mode "/" (isText ? "168px" : "80px") ": symmetric surface height == 50")
+            tag := mode "/" (isText ? "168px" : "80px") "/" (obsMuted ? "MUTED" : "LIVE")
+            ; Single-layer glass geometry: exact 168x40 / 80x40 (zero outer-glow canvas bloat!)
+            AssertEq(state.micGlowPad, 0, tag ": micGlowPad == 0 (single-layer flush glass geometry)")
+            AssertEq(surf.w, baseW, tag ": exact surface width == " baseW "px (zero outer halo bloat)")
+            AssertEq(surf.h, 40, tag ": exact surface height == 40px (matches neighboring HUD pills)")
 
-            ; Verify outer glow pixels exist OUTSIDE the pill body (left halo band x=0..4, top halo band y=0..4)
-            haloLeft := CountNonZeroAlphaInBand(state.MicGui.Hwnd, 0, 12, 4, 38)
-            haloTop := CountNonZeroAlphaInBand(state.MicGui.Hwnd, 20, 0, baseW - 10, 4)
-            AssertTrue(haloLeft > 20 && haloTop > 20, mode "/" (isText ? "168px" : "80px") "/" (obsMuted ? "MUTED" : "LIVE") ": outer glow halo rendered outside pill border")
+            ; Sample interior glass fill pixel (corner-safe background fill inside pill)
+            fillPx := SampleSurfacePixel(state.MicGui.Hwnd, 6, 8)
+            fR := (fillPx >> 16) & 0xFF, fG := (fillPx >> 8) & 0xFF, fB := fillPx & 0xFF
+            AssertTrue(fillPx != livePx && fillPx != mutedPx, tag ": translucent amber-crimson glass fill distinct from BOTH LIVE green and MUTED red")
+            AssertTrue(fR > fG && fG > fB, tag ": warm amber-crimson glass hue (R > G > B)")
+            if (!obsMuted)
+                osLiveFillPx := fillPx
+            else
+                osMutedFillPx := fillPx
 
-            ; Verify exact flush alignment + AnchorFromHwnd 0px drag drift (hidden window safe via GetWindowRect)
+            ; Zero gaudy magenta/purple outer glow or dark-indigo nested sticker pixels
+            AssertEq(CountGaudyClutterPixels(state.MicGui.Hwnd), 0, tag ": zero neon magenta glow or dark-indigo nested sticker pixels")
+
+            ; Verify exact flush alignment + AnchorFromHwnd 0px drag drift
             rcW := Buffer(16, 0)
             DllCall("user32\GetWindowRect", "Ptr", state.MicGui.Hwnd, "Ptr", rcW)
             wx := NumGet(rcW, 0, "Int"), wy := NumGet(rcW, 4, "Int")
-            AssertEq(wx, state.savedX - 5, "Layered window left shifted symmetrically by -5px")
-            AssertEq(wy, state.savedY - 5, "Layered window top shifted symmetrically by -5px")
+            AssertEq(wx, state.savedX, tag ": MicGui left aligns flush at savedX (0px shift)")
+            AssertEq(wy, state.savedY, tag ": MicGui top aligns flush at savedY (0px shift)")
             anc := AnchorFromHwnd(state, state.MicGui.Hwnd, wx, wy)
-            AssertEq(anc.x, state.savedX, "AnchorFromHwnd recovers exact savedX (0px drift)")
-            AssertEq(anc.y, state.savedY, "AnchorFromHwnd recovers exact savedY (0px drift)")
+            AssertEq(anc.x, state.savedX, tag ": AnchorFromHwnd recovers exact savedX (0px drift)")
+            AssertEq(anc.y, state.savedY, tag ": AnchorFromHwnd recovers exact savedY (0px drift)")
             pos := ComputeHudLayout(state, anc.x, anc.y, cfg)
-            AssertEq(pos.recX, pos.micX, "Layer 3 flush left with Mic pill body")
-            AssertEq(pos.micW, baseW, "ComputeHudLayout micW stays exact " baseW "px")
+            AssertEq(pos.recX, pos.micX, tag ": Layer 3 flush left with Mic pill body")
+            AssertEq(pos.micW, baseW, tag ": ComputeHudLayout micW stays exact " baseW "px")
         }
+        AssertTrue(osLiveFillPx != osMutedFillPx, mode "/" (isText ? "168px" : "80px") ": OBS LIVE+OS Muted tint subtly distinct from OBS MUTED+OS Muted tint")
     }
 }
 
-; Clear OS mute -> surface cleanly shrinks back to 80x40 (glowPad == 0)
+; Clear OS mute -> stays clean 80x40 with micGlowPad == 0
 state.osMicMuted := false
 state.osMicMutedDrift := false
 ApplyMicAppearance(cfg, state)
-AssertEq(state.micGlowPad, 0, "Clearing OS mute resets micGlowPad to 0")
-AssertEq(Gdip._surfaces[Integer(state.MicGui.Hwnd)].w, 80, "Clearing OS mute shrinks surface back to 80px")
+AssertEq(state.micGlowPad, 0, "Clearing OS mute keeps micGlowPad == 0")
+AssertEq(Gdip._surfaces[Integer(state.MicGui.Hwnd)].w, 80, "Clearing OS mute keeps exact 80px surface")
 
 ; =============================================================================
 ; 6. Test Alerts Sandbox (Primary-Only, Zero Mutation)

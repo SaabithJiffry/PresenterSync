@@ -519,21 +519,13 @@ class Gdip {
         }
     }
 
-    static RenderPill(hwnd, x, y, w, h, bgArgb, borderArgb, alpha, radius, iconCfg := "", labelCfg := "", meterLevel := 0.0, meterArgb := 0, holdProgress := 0.0, holdArgb := 0, glowCfg := "", chipCfg := "") {
+    static RenderPill(hwnd, x, y, w, h, bgArgb, borderArgb, alpha, radius, iconCfg := "", labelCfg := "", meterLevel := 0.0, meterArgb := 0, holdProgress := 0.0, holdArgb := 0, _unusedGlow := "", _unusedChip := "") {
         if (!this._token)
             this.Startup()
         if (!hwnd || w <= 0 || h <= 0)
             return false
 
-        gPad := (IsObject(glowCfg) && glowCfg.HasOwnProp("pad") && Integer(glowCfg.pad) > 0) ? Integer(glowCfg.pad) : 0
-        surfW := w + (2 * gPad)
-        surfH := h + (2 * gPad)
-        winX := Integer(x) - gPad
-        winY := Integer(y) - gPad
-        ox := Float(gPad)
-        oy := Float(gPad)
-
-        surf := this._AcquireSurface(hwnd, surfW, surfH)
+        surf := this._AcquireSurface(hwnd, w, h)
         if (!IsObject(surf))
             return false
 
@@ -543,11 +535,6 @@ class Gdip {
         pFill := 0
         pMeterBrush := 0
         pPen := 0
-        pGlowPath := 0
-        pGlowPen := 0
-        pChipPath := 0
-        pChipFill := 0
-        pChipPen := 0
         try {
             DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", pGraphics, "Int", 4)
             DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", pGraphics, "Int", 4)
@@ -555,33 +542,7 @@ class Gdip {
             DllCall("gdiplus\GdipGraphicsClear", "Ptr", pGraphics, "UInt", 0)
 
             pad := 0.75
-            if (gPad > 0) {
-                outerArgb := glowCfg.HasOwnProp("outerArgb") ? glowCfg.outerArgb : 0x52A855F7
-                midArgb := glowCfg.HasOwnProp("midArgb") ? glowCfg.midArgb : 0xB8D946EF
-                innerArgb := glowCfg.HasOwnProp("innerArgb") ? glowCfg.innerArgb : 0xFFF59E0B
-                gpF := Float(gPad)
-                passes := [
-                    { exp: Min(gpF - 1.4, 3.2), sw: Min(gpF, 4.8), col: outerArgb },
-                    { exp: Min(gpF - 2.0, 2.0), sw: Min(gpF * 0.72, 3.4), col: midArgb },
-                    { exp: 0.75,                sw: 2.0,                   col: innerArgb }
-                ]
-                for _, gp in passes {
-                    ex := Max(0.25, Float(gp.exp))
-                    pGlowPath := this.CreateRoundedRectPath(ox + pad - ex, oy + pad - ex, (Float(w) - 1.5) + (2.0 * ex), (Float(h) - 1.5) + (2.0 * ex), Float(radius) + ex)
-                    if (pGlowPath) {
-                        DllCall("gdiplus\GdipCreatePen1", "UInt", gp.col, "Float", Float(gp.sw), "Int", 2, "Ptr*", &pGlowPen)
-                        if (pGlowPen) {
-                            DllCall("gdiplus\GdipDrawPath", "Ptr", pGraphics, "Ptr", pGlowPen, "Ptr", pGlowPath)
-                            DllCall("gdiplus\GdipDeletePen", "Ptr", pGlowPen)
-                            pGlowPen := 0
-                        }
-                        DllCall("gdiplus\GdipDeletePath", "Ptr", pGlowPath)
-                        pGlowPath := 0
-                    }
-                }
-            }
-
-            pPath := this.CreateRoundedRectPath(ox + pad, oy + pad, w - 1.5, h - 1.5, radius)
+            pPath := this.CreateRoundedRectPath(pad, pad, w - 1.5, h - 1.5, radius)
             if (pPath) {
                 DllCall("gdiplus\GdipCreateSolidFill", "UInt", bgArgb, "Ptr*", &pFill)
                 if (pFill) {
@@ -593,12 +554,12 @@ class Gdip {
                 lvl := Min(1.0, Max(0.0, Float(meterLevel)))
                 if (lvl > 0.01) {
                     barH := Max(2.0, Min(4.5, h * 0.095))
-                    barY := oy + Float(h) - pad - barH
+                    barY := Float(h) - pad - barH
                     barW := Max(2.0, (Float(w) - 2.0 * pad) * lvl)
                     DllCall("gdiplus\GdipSetClipPath", "Ptr", pGraphics, "Ptr", pPath, "Int", 0)
                     DllCall("gdiplus\GdipCreateSolidFill", "UInt", (meterArgb ? meterArgb : 0xD8FFFFFF), "Ptr*", &pMeterBrush)
                     if (pMeterBrush) {
-                        DllCall("gdiplus\GdipFillRectangle", "Ptr", pGraphics, "Ptr", pMeterBrush, "Float", ox + Float(pad), "Float", barY, "Float", barW, "Float", barH)
+                        DllCall("gdiplus\GdipFillRectangle", "Ptr", pGraphics, "Ptr", pMeterBrush, "Float", Float(pad), "Float", barY, "Float", barW, "Float", barH)
                         DllCall("gdiplus\GdipDeleteBrush", "Ptr", pMeterBrush)
                         pMeterBrush := 0
                     }
@@ -619,7 +580,7 @@ class Gdip {
             if (Float(holdProgress) > 0.001) {
                 holdCol := holdArgb ? holdArgb : 0xFFF59E0B
                 holdStroke := Max(2.0, Min(4.0, Float(h) * 0.08))
-                this.DrawRoundedRectPerimeterProgress(pGraphics, ox, oy, w, h, radius, holdProgress, holdCol, holdStroke)
+                this.DrawRoundedRectPerimeterProgress(pGraphics, 0.0, 0.0, w, h, radius, holdProgress, holdCol, holdStroke)
             }
 
             if (IsObject(iconCfg)) {
@@ -628,11 +589,11 @@ class Gdip {
                     icW := iconCfg.HasOwnProp("w") ? Float(iconCfg.w) : Float(w)
                     icR := iconCfg.HasOwnProp("radius") ? Float(iconCfg.radius) : (Min(icW, Float(h)) * 0.30)
                     icSw := iconCfg.HasOwnProp("strokeW") ? Float(iconCfg.strokeW) : Max(1.2, Min(3.0, icR * 0.175))
-                    this.DrawSnowflakeIcon(pGraphics, ox + icX + (icW / 2.0), oy + (Float(h) / 2.0), icR, iconCfg.color, icSw)
+                    this.DrawSnowflakeIcon(pGraphics, icX + (icW / 2.0), Float(h) / 2.0, icR, iconCfg.color, icSw)
                 } else if (iconCfg.HasOwnProp("text") && iconCfg.text != "") {
                     icY := iconCfg.HasOwnProp("y") ? Float(iconCfg.y) : 0.0
                     icH := iconCfg.HasOwnProp("h") ? Float(iconCfg.h) : Float(h)
-                    this.DrawText(pGraphics, iconCfg.text, iconCfg.font, iconCfg.size, 0, iconCfg.color, ox + Float(iconCfg.x), oy + icY, iconCfg.w, icH, 1, 1)
+                    this.DrawText(pGraphics, iconCfg.text, iconCfg.font, iconCfg.size, 0, iconCfg.color, Float(iconCfg.x), icY, iconCfg.w, icH, 1, 1)
                 }
             }
             if (IsObject(labelCfg)) {
@@ -647,15 +608,15 @@ class Gdip {
                     hasClip := labelCfg.HasOwnProp("clipW") && labelCfg.clipW > 0
                     if (hasClip) {
                         clipX := labelCfg.HasOwnProp("clipX") ? Float(labelCfg.clipX) : Float(labelCfg.x)
-                        DllCall("gdiplus\GdipSetClipRect", "Ptr", pGraphics, "Float", ox + clipX, "Float", oy, "Float", Float(labelCfg.clipW), "Float", Float(h), "Int", 0)
+                        DllCall("gdiplus\GdipSetClipRect", "Ptr", pGraphics, "Float", clipX, "Float", 0.0, "Float", Float(labelCfg.clipW), "Float", Float(h), "Int", 0)
                     }
                     if (hasDraws) {
                         for _, dItem in labelCfg.draws {
                             if (IsObject(dItem) && dItem.text != "")
-                                this.DrawText(pGraphics, dItem.text, "Segoe UI", labelCfg.size, style, labelCfg.color, ox + Float(dItem.x), oy + lblY, Float(dItem.w), lblH, align, 1, 0, false)
+                                this.DrawText(pGraphics, dItem.text, "Segoe UI", labelCfg.size, style, labelCfg.color, Float(dItem.x), lblY, Float(dItem.w), lblH, align, 1, 0, false)
                         }
                     } else {
-                        this.DrawText(pGraphics, labelCfg.text, "Segoe UI", labelCfg.size, style, labelCfg.color, ox + Float(labelCfg.x), oy + lblY, labelCfg.w, lblH, align, 1, 0, autoFit)
+                        this.DrawText(pGraphics, labelCfg.text, "Segoe UI", labelCfg.size, style, labelCfg.color, Float(labelCfg.x), lblY, labelCfg.w, lblH, align, 1, 0, autoFit)
                     }
                     if (hasClip) {
                         DllCall("gdiplus\GdipResetClip", "Ptr", pGraphics)
@@ -663,42 +624,10 @@ class Gdip {
                 }
             }
 
-            if (IsObject(chipCfg) && chipCfg.HasOwnProp("w") && Float(chipCfg.w) > 2.0 && chipCfg.HasOwnProp("h") && Float(chipCfg.h) > 2.0) {
-                cx := ox + Float(chipCfg.x)
-                cy := oy + Float(chipCfg.y)
-                cw := Float(chipCfg.w)
-                ch := Float(chipCfg.h)
-                cr := chipCfg.HasOwnProp("radius") ? Float(chipCfg.radius) : (ch / 2.0)
-                pChipPath := this.CreateRoundedRectPath(cx, cy, cw, ch, cr)
-                if (pChipPath) {
-                    cBg := chipCfg.HasOwnProp("bgArgb") ? chipCfg.bgArgb : 0xF21E1B4B
-                    cBrd := chipCfg.HasOwnProp("borderArgb") ? chipCfg.borderArgb : 0xFFFACC15
-                    DllCall("gdiplus\GdipCreateSolidFill", "UInt", cBg, "Ptr*", &pChipFill)
-                    if (pChipFill) {
-                        DllCall("gdiplus\GdipFillPath", "Ptr", pGraphics, "Ptr", pChipFill, "Ptr", pChipPath)
-                        DllCall("gdiplus\GdipDeleteBrush", "Ptr", pChipFill)
-                        pChipFill := 0
-                    }
-                    DllCall("gdiplus\GdipCreatePen1", "UInt", cBrd, "Float", 1.2, "Int", 2, "Ptr*", &pChipPen)
-                    if (pChipPen) {
-                        DllCall("gdiplus\GdipDrawPath", "Ptr", pGraphics, "Ptr", pChipPen, "Ptr", pChipPath)
-                        DllCall("gdiplus\GdipDeletePen", "Ptr", pChipPen)
-                        pChipPen := 0
-                    }
-                    DllCall("gdiplus\GdipDeletePath", "Ptr", pChipPath)
-                    pChipPath := 0
-                }
-                if (chipCfg.HasOwnProp("text") && chipCfg.text != "") {
-                    cTxtCol := chipCfg.HasOwnProp("textArgb") ? chipCfg.textArgb : 0xFFFDE047
-                    cPt := chipCfg.HasOwnProp("size") ? Float(chipCfg.size) : 7.5
-                    this.DrawText(pGraphics, chipCfg.text, "Segoe UI", cPt, 1, cTxtCol, cx + 1.0, cy, Max(1.0, cw - 2.0), ch, 1, 1, 0, true)
-                }
-            }
-
             DllCall("gdiplus\GdipFlush", "Ptr", pGraphics, "Int", 1)
 
-            NumPut("Int", winX, "Int", winY, this._ptWin, 0)
-            NumPut("Int", Integer(surfW), "Int", Integer(surfH), this._szWin, 0)
+            NumPut("Int", Integer(x), "Int", Integer(y), this._ptWin, 0)
+            NumPut("Int", Integer(w), "Int", Integer(h), this._szWin, 0)
             NumPut("Int64", 0, this._ptSrc, 0)
 
             a := Max(0, Min(255, Integer(alpha)))
@@ -707,16 +636,6 @@ class Gdip {
             ok := DllCall("UpdateLayeredWindow", "Ptr", hwnd, "Ptr", 0, "Ptr", this._ptWin, "Ptr", this._szWin, "Ptr", hdcMem, "Ptr", this._ptSrc, "UInt", 0, "Ptr", this._blend, "UInt", 2, "Int")
             return ok != 0
         } finally {
-            if (pChipPen)
-                DllCall("gdiplus\GdipDeletePen", "Ptr", pChipPen)
-            if (pChipFill)
-                DllCall("gdiplus\GdipDeleteBrush", "Ptr", pChipFill)
-            if (pChipPath)
-                DllCall("gdiplus\GdipDeletePath", "Ptr", pChipPath)
-            if (pGlowPen)
-                DllCall("gdiplus\GdipDeletePen", "Ptr", pGlowPen)
-            if (pGlowPath)
-                DllCall("gdiplus\GdipDeletePath", "Ptr", pGlowPath)
             if (pPen)
                 DllCall("gdiplus\GdipDeletePen", "Ptr", pPen)
             if (pMeterBrush)

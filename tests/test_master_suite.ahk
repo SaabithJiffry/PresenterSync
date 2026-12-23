@@ -3109,7 +3109,8 @@ Assert("New regression suites exist on disk for CI registration",
     && FileExist(A_ScriptDir "\test_v1060_dual_deck_sync.ahk")
     && FileExist(A_ScriptDir "\test_v1060_dual_deck_e2e.py")
     && FileExist(A_ScriptDir "\test_v1061_all_windows_render_audit.ahk")
-    && FileExist(A_ScriptDir "\test_v1062_primary_os_mic_mute.ahk"))
+    && FileExist(A_ScriptDir "\test_v1062_primary_os_mic_mute.ahk")
+    && FileExist(A_ScriptDir "\test_v1063_hdmi_freeze_and_remote_alerts.ahk"))
 
 ; Cleanup test ini & timeline autosave
 if FileExist(testIni)
