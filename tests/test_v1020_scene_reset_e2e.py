@@ -54,6 +54,8 @@ class SceneResetMockObsServer(ec.MockObsWsServer):
                 ]
             }
         if rtype == "GetInputSettings":
+            if rdata.get("inputName") != "SonyCam":
+                return {"inputSettings": {"device_id": "default"}}
             self.dshow_get_count += 1
             # 1st call: pre-check (active=True); 2nd call: +1500ms verify (simulate stuck False to trigger self-heal)
             return {"inputSettings": {"active": self.dshow_get_count == 1}}
