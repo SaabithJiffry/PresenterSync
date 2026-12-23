@@ -244,10 +244,13 @@ EnsureFreezeState(state) {
             lastRemoteHash: "",
             remoteDeviceHashes: Map(),
             localChangeStreak: 0,
+            flatPollsSinceStimulus: 0,
             pollInFlight: false,
             pollSeq: 0,
             crawlCtx: "",
             dismissedKey: "",
+            dismissedSource: "",
+            dismissCooldownUntil: 0,
             activeGui: ""
         }
     }
@@ -640,9 +643,43 @@ RecordRemotePresentationPulse(state, cfg, deviceId, screenHash := "", slideAdvan
         changed := true ; #11: single decisive slide-advance pulse triggers correlation immediately
     }
     if (changed) {
+        if (!slideAdvance && fst.HasOwnProp("dismissCooldownUntil") && fst.dismissCooldownUntil > t)
+            return true
         fst.lastStimulusTick := t
         fst.lastStimulusType := slideAdvance ? "remote_slide_pulse" : "remote_hash_pulse"
+        fst.flatPollsSinceStimulus := 0
     }
+    return true
+}
+
+DismissSceneFreezeAlert(cfg, state, cooldownMs := 30000, nowTick := "") {
+    fst := EnsureFreezeState(state)
+    if (!IsObject(fst))
+        return false
+    t := (nowTick != "") ? Integer(nowTick) : A_TickCount
+    curSrc := state.HasOwnProp("sceneFreezeSource") ? Trim(String(state.sceneFreezeSource)) : ""
+    curSt := state.HasOwnProp("sceneFreezeState") ? String(state.sceneFreezeState) : "ok"
+    curReason := state.HasOwnProp("sceneFreezeReason") ? String(state.sceneFreezeReason) : ""
+    fst.dismissedKey := curSt "|" curSrc "|" curReason
+    fst.dismissedSource := curSrc
+    fst.dismissCooldownUntil := (curSrc != "" && cooldownMs > 0) ? (t + Integer(cooldownMs)) : 0
+    fst.lastStimulusTick := 0
+    fst.lastStimulusType := ""
+    fst.remoteSlideTicks := []
+    fst.slideAdvanceTicks := []
+    fst.slidesFreezeSince := 0
+    fst.secSlidesFreezeSince := 0
+    fst.camFreezeSince := 0
+    fst.flatPollsSinceStimulus := 0
+    fst.localChangeStreak := 0
+    wasBad := (curSt != "ok")
+    state.sceneFreezeState := "ok"
+    state.sceneFreezeSource := ""
+    state.sceneFreezeReason := ""
+    state.sceneFreezeSinceMs := 0
+    HideSceneFreezeBanner(state)
+    if (wasBad)
+        _BroadcastSceneFreezeChange(cfg, state)
     return true
 }
 
@@ -660,6 +697,7 @@ _ClearFreezeStateToOk(cfg, state, fst, notify := true) {
     fst.lastStimulusTick := 0
     fst.lastStimulusType := ""
     fst.localChangeStreak := 0
+    fst.flatPollsSinceStimulus := 0
     fst.dismissedKey := ""
     HideSceneFreezeBanner(state)
     if (wasBad && notify)
@@ -732,7 +770,10 @@ EvaluateSceneFreezeSample(cfg, state, sample, nowTick := "") {
         fst.lastStimulusTick := 0
         fst.lastStimulusType := ""
         fst.localChangeStreak := 0
+        fst.flatPollsSinceStimulus := 0
         fst.dismissedKey := ""
+        fst.dismissedSource := ""
+        fst.dismissCooldownUntil := 0
     }
 
     obsOk := (IsObject(sample) && sample.HasOwnProp("obsOk")) ? !!sample.obsOk : true
@@ -833,6 +874,26 @@ EvaluateSceneFreezeSample(cfg, state, sample, nowTick := "") {
     }
     fst.motionStreak := 0
 
+    ; #1 Static-OK Enforcement: sources explicitly marked "Mark as Slides (Static OK)"
+    ; suppress Tier 2/3 frozen false alarms while keeping Tier 1 (disconnected) and Tier 1.5 (corrupted) 100% active.
+    if (IsFreezeSourceStaticAllowed(cfg, srcName)) {
+        fst.camFreezeSince := 0
+        fst.slidesFreezeSince := 0
+        fst.flatPollsSinceStimulus := 0
+        if (state.sceneFreezeState = "frozen")
+            _ClearFreezeStateToOk(cfg, state, fst, true)
+        return state.sceneFreezeState
+    }
+
+    ; #1 Post-Dismiss Cooldown: prevent immediate re-trigger on unchanged slide after operator clicks Dismiss
+    if (fst.HasOwnProp("dismissCooldownUntil") && fst.dismissCooldownUntil > t
+        && fst.HasOwnProp("dismissedSource") && fst.dismissedSource != "" && StrLower(fst.dismissedSource) = StrLower(srcName)) {
+        fst.camFreezeSince := 0
+        fst.slidesFreezeSince := 0
+        fst.flatPollsSinceStimulus := 0
+        return state.sceneFreezeState
+    }
+
     ; Media playback sources (ffmpeg_source / vlc_source) are Tier 1 health-only
     ; (error / collapsed / flat signal) and must never trip Camera MAD==0 freeze alarms.
     if (srcKind = "media") {
@@ -884,13 +945,18 @@ EvaluateSceneFreezeSample(cfg, state, sample, nowTick := "") {
     }
 
     if (stimActive) {
+        if (!fst.HasOwnProp("flatPollsSinceStimulus"))
+            fst.flatPollsSinceStimulus := 0
+        fst.flatPollsSinceStimulus += 1
         if (fst.slidesFreezeSince == 0)
             fst.slidesFreezeSince := t
-        if ((t - fst.slidesFreezeSince) >= GetFreezeSlidesThresholdMs(cfg))
+        minFlatPolls := (stimReason = "remote_hash_pulse") ? 2 : 1
+        if (fst.flatPollsSinceStimulus >= minFlatPolls && (t - fst.slidesFreezeSince) >= GetFreezeSlidesThresholdMs(cfg))
             _SetSceneFreezeAlertState(cfg, state, fst, "frozen", srcName, stimReason, t)
     } else {
         ; Static slide with no presenter changes -> zero false alarms
         fst.slidesFreezeSince := 0
+        fst.flatPollsSinceStimulus := 0
     }
     return state.sceneFreezeState
 }
@@ -938,6 +1004,8 @@ ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
         btnReset := fGui.Add("Button", "xm y+8 w124 h26", "Reset Source")
         btnReset.OnEvent("Click", (*) => (
             fst.dismissedKey := "",
+            fst.dismissedSource := "",
+            fst.dismissCooldownUntil := 0,
             IsSet(ExecuteHostResetActiveScene) ? ExecuteHostResetActiveScene(cfg, state) : false,
             HideSceneFreezeBanner(state)
         ))
@@ -951,10 +1019,7 @@ ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
             ))
         }
         btnDismiss := fGui.Add("Button", "x+8 yp w86 h26", "Dismiss")
-        btnDismiss.OnEvent("Click", (*) => (
-            fst.dismissedKey := fGui._freezeKey,
-            HideSceneFreezeBanner(state)
-        ))
+        btnDismiss.OnEvent("Click", (*) => DismissSceneFreezeAlert(cfg, state, 30000))
         if (IsSet(Theme)) {
             Theme.RegisterControl(fGui, btnReset, "Button")
             if (IsObject(btnStaticOk))
@@ -1285,6 +1350,17 @@ EvaluateSecondarySlidesFreezeSample(cfg, state, secSourceName, secLuma, localCha
         fst.secSlidesFreezeSince := 0
         if (state.sceneFreezeState = "frozen" && state.sceneFreezeSource = secSourceName)
             _ClearFreezeStateToOk(cfg, state, fst, true)
+        return state.sceneFreezeState
+    }
+    if (IsFreezeSourceStaticAllowed(cfg, secSourceName)) {
+        fst.secSlidesFreezeSince := 0
+        if (state.sceneFreezeState = "frozen" && state.sceneFreezeSource = secSourceName)
+            _ClearFreezeStateToOk(cfg, state, fst, true)
+        return state.sceneFreezeState
+    }
+    if (fst.HasOwnProp("dismissCooldownUntil") && fst.dismissCooldownUntil > t
+        && fst.HasOwnProp("dismissedSource") && fst.dismissedSource != "" && StrLower(fst.dismissedSource) = StrLower(secSourceName)) {
+        fst.secSlidesFreezeSince := 0
         return state.sceneFreezeState
     }
     secMad := IsObject(fst.secPrevObsLuma) ? ComputeLumaMad(fst.secPrevObsLuma, secLuma.samples) : -1.0

@@ -2160,3 +2160,158 @@ ResolvePositionFromRatio(xRatio, yRatio, w, h, monLeft, monTop, monRight, monBot
     return ClampRemotePositionToBounds(rawX, rawY, w, h, monLeft, monTop, monRight, monBottom)
 }
 
+_DetectRemoteSlideshowWindowRect(monitors := "") {
+    try {
+        ; Prefer active PowerPoint Slide Show window ("screenClass")
+        hwnd := WinExist("ahk_class screenClass")
+        if (hwnd) {
+            rc := Buffer(16, 0)
+            if (DllCall("user32\GetWindowRect", "Ptr", hwnd, "Ptr", rc, "Int")) {
+                l := NumGet(rc, 0, "Int"), t := NumGet(rc, 4, "Int")
+                r := NumGet(rc, 8, "Int"), b := NumGet(rc, 12, "Int")
+                if ((r - l) >= 320 && (b - t) >= 200)
+                    return { left: l, top: t, right: r, bottom: b, isFullscreen: true }
+            }
+        }
+        fg := DllCall("user32\GetForegroundWindow", "Ptr")
+        if (fg) {
+            cls := WinGetClass("ahk_id " fg)
+            if (cls != "Progman" && cls != "WorkerW" && cls != "Shell_TrayWnd") {
+                rc := Buffer(16, 0)
+                if (DllCall("user32\GetWindowRect", "Ptr", fg, "Ptr", rc, "Int")) {
+                    l := NumGet(rc, 0, "Int"), t := NumGet(rc, 4, "Int")
+                    r := NumGet(rc, 8, "Int"), b := NumGet(rc, 12, "Int")
+                    if (IsObject(monitors)) {
+                        cx := l + ((r - l) // 2), cy := t + ((b - t) // 2)
+                        for _, mon in monitors {
+                            if (!mon.isPrimary && cx >= mon.left && cx < mon.right && cy >= mon.top && cy < mon.bottom
+                                && (r - l) >= Round((mon.right - mon.left) * 0.95)
+                                && (b - t) >= Round((mon.bottom - mon.top) * 0.95)) {
+                                return { left: l, top: t, right: r, bottom: b, isFullscreen: true }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return ""
+}
+
+_GetRemoteMonitorsList() {
+    out := []
+    cnt := 1
+    try cnt := MonitorGetCount()
+    prim := 1
+    try prim := MonitorGetPrimary()
+    Loop cnt {
+        mL := 0, mT := 0, mR := A_ScreenWidth, mB := A_ScreenHeight
+        try MonitorGet(A_Index, &mL, &mT, &mR, &mB)
+        out.Push({ index: A_Index, isPrimary: (A_Index == prim), left: mL, top: mT, right: mR, bottom: mB })
+    }
+    if (out.Length == 0)
+        out.Push({ index: 1, isPrimary: true, left: 0, top: 0, right: A_ScreenWidth, bottom: A_ScreenHeight })
+    return out
+}
+
+; Pure testable presentation display selector (#1):
+; - On extended-display presenting laptops, NEVER sample Monitor 1 (operator/Presenter View/multitasking).
+; - Priority: (1) monitor hosting fullscreen slideshow window, (2) first extended/non-primary monitor, (3) primary (taskbar cropped).
+SelectRemotePresentationCaptureRect(monitors := "", slideShowRect := "") {
+    mons := (IsObject(monitors) && monitors.Length > 0) ? monitors : _GetRemoteMonitorsList()
+    ssRect := IsObject(slideShowRect) ? slideShowRect : (IsObject(monitors) ? "" : _DetectRemoteSlideshowWindowRect(mons))
+    chosen := ""
+    if (IsObject(ssRect) && ssRect.HasOwnProp("left") && ssRect.HasOwnProp("right") && ssRect.right > ssRect.left && ssRect.bottom > ssRect.top) {
+        cx := Integer(ssRect.left) + ((Integer(ssRect.right) - Integer(ssRect.left)) // 2)
+        cy := Integer(ssRect.top) + ((Integer(ssRect.bottom) - Integer(ssRect.top)) // 2)
+        for _, m in mons {
+            if (cx >= m.left && cx < m.right && cy >= m.top && cy < m.bottom) {
+                chosen := m
+                break
+            }
+        }
+    }
+    if (!IsObject(chosen) && mons.Length > 1) {
+        for _, m in mons {
+            if (!m.isPrimary) {
+                chosen := m
+                break
+            }
+        }
+    }
+    if (!IsObject(chosen))
+        chosen := mons[1]
+    rawW := Max(1, Integer(chosen.right) - Integer(chosen.left))
+    rawH := Max(1, Integer(chosen.bottom) - Integer(chosen.top))
+    cropTaskbar := (chosen.isPrimary && !(IsObject(ssRect) && ssRect.HasOwnProp("isFullscreen") && ssRect.isFullscreen))
+    cropH := (cropTaskbar && rawH > 96) ? (rawH - 48) : rawH
+    return {
+        x: Integer(chosen.left),
+        y: Integer(chosen.top),
+        w: rawW,
+        h: cropH,
+        monitorIndex: chosen.index,
+        isExtended: !chosen.isPrimary
+    }
+}
+
+_ComputeRemoteLumaSampleMad(bufA, bufB) {
+    if !(bufA is Buffer) || !(bufB is Buffer)
+        return -1.0
+    len := Min(bufA.Size, bufB.Size)
+    if (len <= 0)
+        return -1.0
+    diffSum := 0
+    ptrA := bufA.Ptr, ptrB := bufB.Ptr
+    Loop len {
+        off := A_Index - 1
+        diffSum += Abs(NumGet(ptrA + off, 0, "UChar") - NumGet(ptrB + off, 0, "UChar"))
+    }
+    return Float(diffSum) / Float(len)
+}
+
+_HashRemoteLumaSamples(buf) {
+    if !(buf is Buffer) || buf.Size <= 0
+        return ""
+    h := 2166136261
+    ptr := buf.Ptr
+    Loop buf.Size {
+        q := NumGet(ptr + (A_Index - 1), 0, "UChar") >> 4
+        h := ((h ^ q) * 16777619) & 0xFFFFFFFF
+    }
+    return Format("{:08X}", h)
+}
+
+; Pure MAD-gated presentation delta evaluator (#1): filters cursor/clock/HUD jitter (MAD < 6.0)
+; while cleanly catching genuine slide transitions on the presentation monitor.
+EvaluateRemotePresentationSampleDelta(state, curLumaBuf, rectKey := "", madThreshold := 6.0) {
+    if (!IsObject(state) || !(curLumaBuf is Buffer) || curLumaBuf.Size <= 0)
+        return { changed: false, isBaseline: false, mad: 0.0, hash: "" }
+    rk := String(rectKey)
+    prevBuf := state.HasOwnProp("_lastRemoteLumaSamples") ? state._lastRemoteLumaSamples : ""
+    prevKey := state.HasOwnProp("_lastRemoteSampleRectKey") ? String(state._lastRemoteSampleRectKey) : ""
+    if !(prevBuf is Buffer) || prevBuf.Size != curLumaBuf.Size || prevKey != rk {
+        h0 := _HashRemoteLumaSamples(curLumaBuf)
+        state._lastRemoteLumaSamples := curLumaBuf
+        state._lastRemoteSampleRectKey := rk
+        state._lastStableRemoteHash := h0
+        return { changed: false, isBaseline: true, mad: 0.0, hash: h0 }
+    }
+    mad := _ComputeRemoteLumaSampleMad(prevBuf, curLumaBuf)
+    if (mad < Float(madThreshold)) {
+        stableH := state.HasOwnProp("_lastStableRemoteHash") ? String(state._lastStableRemoteHash) : _HashRemoteLumaSamples(prevBuf)
+        return { changed: false, isBaseline: false, mad: mad, hash: stableH }
+    }
+    hNew := _HashRemoteLumaSamples(curLumaBuf)
+    prevH := state.HasOwnProp("_lastStableRemoteHash") ? String(state._lastStableRemoteHash) : ""
+    if (hNew = prevH) {
+        seq := (state.HasOwnProp("_remoteHashSalt") ? Integer(state._remoteHashSalt) : 0) + 1
+        state._remoteHashSalt := seq
+        hNew := Format("{:08X}", (Integer("0x" hNew) ^ (seq * 2654435761)) & 0xFFFFFFFF)
+    }
+    state._lastRemoteLumaSamples := curLumaBuf
+    state._lastRemoteSampleRectKey := rk
+    state._lastStableRemoteHash := hNew
+    return { changed: true, isBaseline: false, mad: mad, hash: hNew }
+}
+

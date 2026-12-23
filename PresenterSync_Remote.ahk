@@ -2486,7 +2486,8 @@ _SendRemoteRelayAction(cfg, state, cmd, data := "1") {
     return PublishInternetRelayPacket(topic, BuildOutboundRelayPacket(cfg, state, "remote", cmd, data), GetEffectiveRelayBaseUrl(cfg), mockWs)
 }
 
-_CaptureRemoteScreenHash(targetW := 32, targetH := 18) {
+_CaptureRemoteScreenLuma(targetW := 32, targetH := 18, rectOverride := "") {
+    rc := IsObject(rectOverride) ? rectOverride : SelectRemotePresentationCaptureRect()
     hdcScreen := 0, hdcMem := 0, hbm := 0, obm := 0, pBits := 0
     try {
         hdcScreen := DllCall("GetDC", "Ptr", 0, "Ptr")
@@ -2503,19 +2504,18 @@ _CaptureRemoteScreenHash(targetW := 32, targetH := 18) {
             return ""
         obm := DllCall("SelectObject", "Ptr", hdcMem, "Ptr", hbm, "Ptr")
         DllCall("SetStretchBltMode", "Ptr", hdcMem, "Int", 3)
-        cropH := (A_ScreenHeight > 96) ? (A_ScreenHeight - 48) : A_ScreenHeight ; #11: crop taskbar clock to prevent false slide stimuli
         if (!DllCall("StretchBlt", "Ptr", hdcMem, "Int", 0, "Int", 0, "Int", targetW, "Int", targetH,
-            "Ptr", hdcScreen, "Int", 0, "Int", 0, "Int", A_ScreenWidth, "Int", cropH, "UInt", 0x00CC0020))
+            "Ptr", hdcScreen, "Int", rc.x, "Int", rc.y, "Int", rc.w, "Int", rc.h, "UInt", 0x00CC0020))
             return ""
-        h := 2166136261
         count := targetW * targetH
+        outBuf := Buffer(count, 0)
         Loop count {
-            px := NumGet(pBits + ((A_Index - 1) * 4), 0, "UInt")
-            ; Coarse 4-bit quantized luma (>> 12) resists minor cursor/compression jitter while catching slide transitions
-            luma := ((77 * ((px >> 16) & 0xFF) + 150 * ((px >> 8) & 0xFF) + 29 * (px & 0xFF)) >> 12)
-            h := ((h ^ luma) * 16777619) & 0xFFFFFFFF
+            off := A_Index - 1
+            px := NumGet(pBits + (off * 4), 0, "UInt")
+            luma := (77 * ((px >> 16) & 0xFF) + 150 * ((px >> 8) & 0xFF) + 29 * (px & 0xFF)) >> 8
+            NumPut("UChar", luma, outBuf, off)
         }
-        return Format("{:08X}", h)
+        return { samples: outBuf, rectKey: rc.x "," rc.y "," rc.w "," rc.h, isExtended: rc.HasOwnProp("isExtended") ? !!rc.isExtended : false }
     } finally {
         if (hdcMem && obm)
             try DllCall("SelectObject", "Ptr", hdcMem, "Ptr", obm)
@@ -2528,8 +2528,15 @@ _CaptureRemoteScreenHash(targetW := 32, targetH := 18) {
     }
 }
 
+_CaptureRemoteScreenHash(targetW := 32, targetH := 18) {
+    samp := _CaptureRemoteScreenLuma(targetW, targetH)
+    return (IsObject(samp) && samp.HasOwnProp("samples")) ? _HashRemoteLumaSamples(samp.samples) : ""
+}
+
 _IsRemotePresentingFullscreen() {
     try {
+        if (WinExist("ahk_class screenClass"))
+            return true
         fg := DllCall("user32\GetForegroundWindow", "Ptr")
         if (!fg)
             return false
@@ -2559,9 +2566,20 @@ EmitRemotePresentationPulse(cfg, state, slideAdvance := false) {
     ; Avoid hashing unrelated producer desktop apps when SlideTargetMode == "Host" unless fullscreen presentation/Smartboard is active
     if (!slideAdvance && !isLocalSlide && !_IsRemotePresentingFullscreen())
         return false
-    sh := _CaptureRemoteScreenHash()
-    if (!slideAdvance && sh != "" && state.HasOwnProp("_lastSentScreenHash") && state._lastSentScreenHash = sh)
-        return false ; Zero idle traffic when screen hash is unchanged
+    samp := _CaptureRemoteScreenLuma()
+    sh := ""
+    if (IsObject(samp) && samp.HasOwnProp("samples")) {
+        delta := EvaluateRemotePresentationSampleDelta(state, samp.samples, samp.rectKey, 6.0)
+        sh := delta.hash
+        if (!slideAdvance) {
+            if (!delta.changed && !delta.isBaseline)
+                return false ; Zero false stimuli on minor jitter/multitasking
+            if (sh != "" && state.HasOwnProp("_lastSentScreenHash") && state._lastSentScreenHash = sh)
+                return false
+        }
+    } else if (!slideAdvance) {
+        return false
+    }
     if (sh != "")
         state._lastSentScreenHash := sh
     return TrySendWsText(state.obsWs, BuildRemotePresentationPulseJson(cfg, sh, slideAdvance, A_TickCount))
