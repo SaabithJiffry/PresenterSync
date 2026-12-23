@@ -827,7 +827,7 @@ SendToPPT(cfg, Key) {
 
     if WinExist("ahk_class screenClass ahk_exe POWERPNT.EXE") {
         if (IsSet(SessionTimeline))
-            SessionTimeline.Record("Slide", "Slide Control", "", Key)
+            SessionTimeline.Record("Slide", "Slide Control", "", Key, -1, "", true)
         comHandled := false
         if (Key = "{Down}" || Key = "{Right}" || Key = "{PgDn}" || Key = "{Space}") {
             try {

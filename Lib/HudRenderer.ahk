@@ -707,10 +707,15 @@ SyncStreamState(cfg, state, newState, congestion := 0.0, skippedFrames := -1, re
     kbpsChanged := (Round(prevKbps) != Round(state.streamBitrateKbps))
     state.streamState := effectiveState
     if (state.HasOwnProp("streamTimerFn") && state.streamTimerFn) {
-        if (effectiveState != 0 && cfg.EnableWS && state.obsConnected)
-            SetTimer(state.streamTimerFn, UIConstants.STREAM_POLL_INTERVAL_MS)
-        else
+        if (effectiveState != 0 && cfg.EnableWS && state.obsConnected) {
+            if (!state.HasOwnProp("_streamTimerRunning") || !state._streamTimerRunning) {
+                state._streamTimerRunning := true
+                SetTimer(state.streamTimerFn, UIConstants.STREAM_POLL_INTERVAL_MS)
+            }
+        } else {
+            state._streamTimerRunning := false
             SetTimer(state.streamTimerFn, 0)
+        }
     }
     if (effectiveState == 0 && state.HasOwnProp("obsConnected") && !state.obsConnected)
         CloseStreamDetailsPopover(state)
@@ -1022,8 +1027,11 @@ FormatElapsedShort(sec) {
 
 RecTimerTick(cfg, state) {
     if (!IsObject(state) || state.recState != 1) {
-        if (IsObject(state) && state.HasOwnProp("recTimerFn") && state.recTimerFn)
-            SetTimer(state.recTimerFn, 0)
+        if (IsObject(state)) {
+            state._recTimerRunning := false
+            if (state.HasOwnProp("recTimerFn") && state.recTimerFn)
+                SetTimer(state.recTimerFn, 0)
+        }
         return
     }
     if (state.HasOwnProp("obsRecState") && state.obsRecState == 1) {
@@ -1166,17 +1174,23 @@ SyncRecState(cfg, state, newState, initialDurationMs := -1, source := "obs") {
     newState := unified
     state.recState := newState
     if (state.HasOwnProp("recTimerFn") && state.recTimerFn) {
-        if (newState == 1)
-            SetTimer(state.recTimerFn, 1000)
-        else
+        if (newState == 1) {
+            ; #6: Guard against re-arming an already-running 1000ms timer (500ms Zoom polls previously reset the countdown forever!)
+            if (!state.HasOwnProp("_recTimerRunning") || !state._recTimerRunning) {
+                state._recTimerRunning := true
+                SetTimer(state.recTimerFn, 1000)
+            }
+        } else {
+            state._recTimerRunning := false
             SetTimer(state.recTimerFn, 0)
+        }
     }
 
     if (stateChanged || durProvided || tagChanged) {
         if (stateChanged && IsSet(SessionTimeline) && (cfg is Config)) {
             recEvt := (newState == 1) ? ((prevState == 2) ? "Recording Resumed" : "Recording Started")
                 : ((newState == 2) ? "Recording Paused" : "Recording Stopped")
-            SessionTimeline.Record("Recording", recEvt, state)
+            SessionTimeline.Record("Recording", recEvt, state, "", -1, "", true)
         }
         _NotifyHostTelemetryChanged(cfg, state, true)
         oldW := state.HasOwnProp("recW") ? state.recW : 0
@@ -1885,7 +1899,7 @@ EvaluateMutedVoiceAlert(cfg, state, rawPeak, nowTick := "") {
         if (!state.voiceWhileMuted && (nowTick - state.mutedVoiceAboveSince) >= UIConstants.MUTED_VOICE_TRIGGER_MS) {
             state.voiceWhileMuted := true
             if (IsSet(SessionTimeline) && (cfg is Config))
-                SessionTimeline.Record("Alert", "Speaking-While-Muted Alert", state)
+                SessionTimeline.Record("Alert", "Speaking-While-Muted Alert", state, "", -1, "", true)
             return true
         }
     } else {
@@ -2251,7 +2265,7 @@ EvaluateOsMicDrift(cfg, state, osMuted, nowTick := "", devName := "") {
         if (IsSet(DiagnosticLogger))
             try DiagnosticLogger.RecordBreadcrumb("Audio", "OsMicMutedDetected", "obsLive=" (isLive ? "1" : "0") " dev=" (state.HasOwnProp("osMicDeviceName") ? state.osMicDeviceName : ""))
         if (IsSet(SessionTimeline) && (cfg is Config))
-            try SessionTimeline.Record("Alert", "System Mic Muted (OS/Hardware)", state)
+            try SessionTimeline.Record("Alert", "System Mic Muted (OS/Hardware)", state, "", -1, "", true)
         if (!state._osMicAutoChapterLoggedEpisode && IsSet(RecordAutoFaultChapterIfEnabled)) {
             if (RecordAutoFaultChapterIfEnabled(cfg, state, "System Mic Muted", false))
                 state._osMicAutoChapterLoggedEpisode := true
@@ -2634,7 +2648,7 @@ EvaluateDeadMicWatchdog(cfg, state, peak, isArmed, nowTick := "") {
         if (IsSet(DiagnosticLogger))
             try DiagnosticLogger.RecordBreadcrumb("Audio", "DeadMicWatchdog", "LIVE mic below floor for >=" (GetDeadMicThresholdMs(cfg) // 1000) "s")
         if (IsSet(SessionTimeline) && (cfg is Config))
-            try SessionTimeline.Record("Alert", "No mic audio signal while unmuted", state)
+            try SessionTimeline.Record("Alert", "No mic audio signal while unmuted", state, "", -1, "", true)
         if (IsSet(RecordAutoFaultChapterIfEnabled))
             try RecordAutoFaultChapterIfEnabled(cfg, state, "Mic Dead-Air", false)
         if ((!IsSet(g_IsTestMode) || !g_IsTestMode) && !state._deadMicDismissedEpisode)

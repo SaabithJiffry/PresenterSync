@@ -3241,8 +3241,11 @@ ParseObsSceneList(rawMsg) {
 
 PollStreamStatus(cfg, state) {
     if (!cfg.EnableWS || !state.obsConnected || !IsObject(state.obsWs) || state.streamState == 0) {
-        if (state.HasOwnProp("streamTimerFn") && state.streamTimerFn)
-            SetTimer(state.streamTimerFn, 0)
+        if (IsObject(state)) {
+            state._streamTimerRunning := false
+            if (state.HasOwnProp("streamTimerFn") && state.streamTimerFn)
+                SetTimer(state.streamTimerFn, 0)
+        }
         return
     }
     SendObsRequest(state.obsWs, "GetStreamStatus", "PollStreamStatus")
@@ -3551,6 +3554,8 @@ HandleObsMessage(cfg, state, ws, rawMsg) {
         else if (InStr(msg, '"eventType":"SceneItemEnableStateChanged"') || InStr(msg, '"eventType": "SceneItemEnableStateChanged"')
             || InStr(msg, '"eventType":"SourceFilterCreated"') || InStr(msg, '"eventType": "SourceFilterCreated"')
             || InStr(msg, '"eventType":"SourceFilterRemoved"') || InStr(msg, '"eventType": "SourceFilterRemoved"')) {
+            if (InStr(msg, '"SceneItemEnableStateChanged"') && IsSet(InvalidateFreezeMonitorTargetCache))
+                try InvalidateFreezeMonitorTargetCache(state)
             RefreshObsFreezeFilterState(cfg, state)
         }
         else if (InStr(msg, '"eventType":"SourceFilterEnableStateChanged"') || InStr(msg, '"eventType": "SourceFilterEnableStateChanged"')) {
@@ -4938,11 +4943,22 @@ ZoomStateMonitor(cfg, state) {
     if (!cfg.EnableZoom && !cfg.EnableWS)
         return
 
+    ; #5: Throttle idle no-window conferencing scans to 1000ms (every 2nd 500ms tick) while keeping 500ms when active
+    if (!state.HasOwnProp("_zoomHadWindow") || !state._zoomHadWindow) {
+        idleSkip := state.HasOwnProp("_zoomIdleToggle") ? !state._zoomIdleToggle : false
+        state._zoomIdleToggle := idleSkip
+        if (idleSkip)
+            return
+    } else {
+        state._zoomIdleToggle := false
+    }
+
     resolvedApp := ResolveAutoConfAppTarget(cfg, state)
     appType := (resolvedApp != "") ? resolvedApp : (cfg.HasOwnProp("ConferencingApp") ? cfg.ConferencingApp : "Zoom")
     CheckMeetBackgroundTabWarning(cfg, state)
     confSpec := GetConferencingWindowSpec(appType)
     zoomInfo := DetectZoomStates(confSpec, appType, "", cfg)
+    state._zoomHadWindow := !!zoomInfo.foundWindow
 
     if (!zoomInfo.hasMic) {
         if (zoomInfo.HasOwnProp("uipiMismatch") && zoomInfo.uipiMismatch && (!state.HasOwnProp("_uipiPollWarned") || !state._uipiPollWarned)) {
@@ -4968,7 +4984,8 @@ ZoomStateMonitor(cfg, state) {
         state.zoomLastMuted := -1
         state.zoomRecGraceUntil := 0
         state.zoomSawRecControl := false
-        if (cfg.EnableZoom)
+        ; #6/#5: Only sync conf recording off if conferencing recording was actually active (avoids redundant 500ms SyncRecState calls)
+        if (cfg.EnableZoom && state.HasOwnProp("confRecState") && state.confRecState != 0)
             SyncRecState(cfg, state, 0, -1, "conf")
         if (wasConn && state.HasOwnProp("refreshHelpFn") && state.refreshHelpFn)
             try state.refreshHelpFn.Call()

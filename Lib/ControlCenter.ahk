@@ -1947,8 +1947,10 @@ SyncTelemetryBackendsFromConfig(cfg, state) {
                 try state.obsWs.shutdown()
             state.obsWs := ""
         }
-        if (state.HasOwnProp("streamTimerFn") && state.streamTimerFn)
+        if (state.HasOwnProp("streamTimerFn") && state.streamTimerFn) {
+            state._streamTimerRunning := false
             SetTimer(state.streamTimerFn, 0)
+        }
         if (state.HasOwnProp("sceneMarqueeTimerFn") && state.sceneMarqueeTimerFn)
             SetTimer(state.sceneMarqueeTimerFn, 0)
         if (state.HasOwnProp("streamState"))

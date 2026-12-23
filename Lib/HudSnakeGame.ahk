@@ -635,6 +635,8 @@ class HudSnake {
             if (state.HasOwnProp(propName) && state.%propName%)
                 SetTimer(state.%propName%, 0)
         }
+        state._recTimerRunning := false
+        state._streamTimerRunning := false
 
         if (IsSet(GetHudGuiList) && state.HasOwnProp("RecGui")) {
             for g in GetHudGuiList(state)
@@ -667,10 +669,14 @@ class HudSnake {
         if (isPrimary) {
             if (cfg.EnableWS && !state.obsConnected && state.HasOwnProp("obsTimerFn") && state.obsTimerFn)
                 SetTimer(state.obsTimerFn, -150)
-            if (cfg.EnableWS && state.obsConnected && state.streamState != 0 && state.HasOwnProp("streamTimerFn") && state.streamTimerFn)
+            if (cfg.EnableWS && state.obsConnected && state.streamState != 0 && state.HasOwnProp("streamTimerFn") && state.streamTimerFn) {
+                state._streamTimerRunning := true
                 SetTimer(state.streamTimerFn, UIConstants.STREAM_POLL_INTERVAL_MS)
-            if (state.recState == 1 && state.HasOwnProp("recTimerFn") && state.recTimerFn)
+            }
+            if (state.recState == 1 && state.HasOwnProp("recTimerFn") && state.recTimerFn) {
+                state._recTimerRunning := true
                 SetTimer(state.recTimerFn, 1000)
+            }
             if (IsSet(UpdateZoomMonitorTimer))
                 try UpdateZoomMonitorTimer(cfg, state)
             if (IsSet(UpdateHostInternetRelay))

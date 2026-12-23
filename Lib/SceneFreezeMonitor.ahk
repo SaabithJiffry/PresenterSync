@@ -248,6 +248,10 @@ EnsureFreezeState(state) {
             pollInFlight: false,
             pollSeq: 0,
             crawlCtx: "",
+            cachedScene: "",
+            cachedBestTarget: "",
+            cachedSecondaryTarget: "",
+            cachedCrawlCount: 0,
             dismissedKey: "",
             dismissedSource: "",
             dismissCooldownUntil: 0,
@@ -297,8 +301,8 @@ AnalyzeBgraFrameCorruption(scan0, stride, w, h) {
     ; 1) SMPTE / EBU Vertical Color Bars ("Rainbow Screen") in main upper stripe region
     yStart := Floor(h * 0.10)
     yEnd := Max(yStart + 4, Floor(h * 0.60))
-    yStep := Max(1, (yEnd - yStart) // 24)
-    xStep := Max(1, w // 80)
+    yStep := Max(1, (yEnd - yStart) // 16)
+    xStep := Max(1, w // 48)
 
     colsData := []
     totalCols := 0
@@ -715,7 +719,7 @@ _SetSceneFreezeAlertState(cfg, state, fst, alertState, sourceName, reason, nowTi
             try DiagnosticLogger.RecordBreadcrumb("FreezeMonitor", alertState, sourceName " reason=" reason)
         if (IsSet(SessionTimeline) && (cfg is Config)) {
             tlPrefix := (alertState = "disconnected") ? "Signal lost: " : ((alertState = "corrupted") ? "Feed corrupted: " : "Feed frozen: ")
-            try SessionTimeline.Record("Alert", tlPrefix sourceName " (" reason ")", state)
+            try SessionTimeline.Record("Alert", tlPrefix sourceName " (" reason ")", state, "", -1, "", true)
         }
         if (IsSet(RecordAutoFaultChapterIfEnabled) && (alertState = "frozen" || alertState = "corrupted"))
             try RecordAutoFaultChapterIfEnabled(cfg, state, (alertState = "corrupted" ? "Feed Corrupted" : "Feed Frozen"), false)
@@ -1140,7 +1144,29 @@ NotifyFreezeMonitorSceneChanged(state, cfg := "") {
     fst.secPrevObsLuma := ""
     fst.crawlCtx := ""
     fst.pollInFlight := false
+    fst.cachedScene := ""
+    fst.cachedBestTarget := ""
+    fst.cachedSecondaryTarget := ""
+    fst.cachedCrawlCount := 0
     _ClearFreezeStateToOk(cfg, state, fst, IsObject(cfg))
+}
+
+InvalidateFreezeMonitorTargetCache(state) {
+    if (!IsObject(state) || !state.HasOwnProp("_freezeState") || !IsObject(state._freezeState))
+        return false
+    fst := state._freezeState
+    fst.cachedScene := ""
+    fst.cachedBestTarget := ""
+    fst.cachedSecondaryTarget := ""
+    fst.cachedCrawlCount := 0
+    return true
+}
+
+GetSceneFreezePollIntervalMs(cfg, state) {
+    ; #5: Relax GetSourceScreenshot cadence during active OBS local recording so GPU readback & PNG encode
+    ; never compete with OBS's encoder thread while still catching freezes well within 6s camera / 2.5s slides bounds.
+    isObsRec := (IsObject(state) && state.HasOwnProp("obsRecState") && Integer(state.obsRecState) == 1)
+    return isObsRec ? 3500 : 1750
 }
 
 ; #4 Freeze Filter Interlock hook: immediately clears active "frozen" banner on enable, resets baseline cleanly on disable
@@ -1175,13 +1201,43 @@ _PollSceneFreezeTick(cfg, state, *) {
     if (sc = "")
         return
     fst := EnsureFreezeState(state)
-    if (fst.pollInFlight && fst.HasOwnProp("_lastPollStart") && (A_TickCount - fst._lastPollStart) < 5000)
+    nowTick := A_TickCount
+    ; #5: Strict in-flight guard (never issue overlapping GetSourceScreenshot requests while one is pending)
+    if (fst.pollInFlight && fst.HasOwnProp("_lastPollStart") && (nowTick - fst._lastPollStart) < 12000)
+        return
+    ; #5: Recording-aware adaptive cadence (3500ms while OBS recording is active, 1750ms otherwise)
+    minInterval := GetSceneFreezePollIntervalMs(cfg, state)
+    if (fst.HasOwnProp("_lastPollStart") && fst._lastPollStart > 0 && (nowTick - fst._lastPollStart) < minInterval)
         return
 
     fst.pollSeq += 1
     tok := String(fst.pollSeq)
     fst.pollInFlight := true
-    fst._lastPollStart := A_TickCount
+    fst._lastPollStart := nowTick
+
+    ; #5: Fast-path reuse cached target for unchanged scene (re-crawl every 6th poll or on scene/item invalidation)
+    useCache := fst.HasOwnProp("cachedScene") && fst.cachedScene = sc
+        && fst.HasOwnProp("cachedBestTarget") && IsObject(fst.cachedBestTarget)
+        && fst.HasOwnProp("cachedCrawlCount") && fst.cachedCrawlCount < 6
+    if (useCache) {
+        fst.cachedCrawlCount += 1
+        fst.crawlCtx := {
+            token: tok,
+            scene: sc,
+            pending: 0,
+            visited: Map(),
+            bestTarget: fst.cachedBestTarget,
+            secondaryTarget: fst.HasOwnProp("cachedSecondaryTarget") ? fst.cachedSecondaryTarget : "",
+            deviceActive: true,
+            mediaStoppedUnexpected: false
+        }
+        if (!_DispatchFreezeTargetRequests(cfg, state, fst, fst.crawlCtx)) {
+            fst.pollInFlight := false
+            fst.crawlCtx := ""
+        }
+        return
+    }
+
     fst.crawlCtx := {
         token: tok,
         scene: sc,
@@ -1196,6 +1252,42 @@ _PollSceneFreezeTick(cfg, state, *) {
         fst.pollInFlight := false
         fst.crawlCtx := ""
     }
+}
+
+_DispatchFreezeTargetRequests(cfg, state, fst, ctx) {
+    tgt := ctx.bestTarget
+    if (!IsObject(tgt))
+        return false
+    if (tgt.collapsed) {
+        fst.pollInFlight := false
+        EvaluateSceneFreezeSample(cfg, state, {
+            sourceName: tgt.name,
+            sourceKind: tgt.kind,
+            obsOk: true,
+            transformCollapsed: true,
+            deviceActive: true,
+            mediaStoppedUnexpected: false
+        })
+        return true
+    }
+    sentAny := false
+    if (tgt.inputKind = "dshow_input") {
+        ctx.pending += 1
+        sentAny := SendObsRequest(state.obsWs, "GetInputSettings", "FreezeCheckDshow:" ctx.token, '{"inputName":"' EscapeJsonStr(tgt.name) '"}') || sentAny
+    } else if (tgt.kind = "media") {
+        ctx.pending += 1
+        sentAny := SendObsRequest(state.obsWs, "GetMediaInputStatus", "FreezeCheckMedia:" ctx.token, '{"inputName":"' EscapeJsonStr(tgt.name) '"}') || sentAny
+    }
+    ctx.pending += 1
+    sentAny := SendObsRequest(state.obsWs, "GetSourceScreenshot", "FreezeShot:" ctx.token,
+        '{"sourceName":"' EscapeJsonStr(tgt.name) '","imageFormat":"png","imageWidth":160,"imageHeight":90}') || sentAny
+    ; #11 PiP dual-slot monitoring: also sample slides/Smartboard capture source alongside live camera
+    if (IsObject(ctx.secondaryTarget) && ctx.secondaryTarget.name != tgt.name) {
+        ctx.pending += 1
+        sentAny := SendObsRequest(state.obsWs, "GetSourceScreenshot", "FreezeShotSec:" ctx.token,
+            '{"sourceName":"' EscapeJsonStr(ctx.secondaryTarget.name) '","imageFormat":"png","imageWidth":160,"imageHeight":90}') || sentAny
+    }
+    return sentAny
 }
 
 _HandleSceneFreezeObsMessage(cfg, state, reqId, rawMsg) {
@@ -1246,39 +1338,20 @@ _HandleSceneFreezeObsMessage(cfg, state, reqId, rawMsg) {
         }
         if (ctx.pending <= 0) {
             if (!IsObject(ctx.bestTarget)) {
+                fst.cachedScene := ""
+                fst.cachedBestTarget := ""
+                fst.cachedSecondaryTarget := ""
+                fst.cachedCrawlCount := 0
                 _ClearFreezeStateToOk(cfg, state, fst, true)
                 fst.pollInFlight := false
                 return true
             }
-            tgt := ctx.bestTarget
-            if (tgt.collapsed) {
+            fst.cachedScene := ctx.scene
+            fst.cachedBestTarget := ctx.bestTarget
+            fst.cachedSecondaryTarget := ctx.secondaryTarget
+            fst.cachedCrawlCount := 0
+            if (!_DispatchFreezeTargetRequests(cfg, state, fst, ctx))
                 fst.pollInFlight := false
-                EvaluateSceneFreezeSample(cfg, state, {
-                    sourceName: tgt.name,
-                    sourceKind: tgt.kind,
-                    obsOk: true,
-                    transformCollapsed: true,
-                    deviceActive: true,
-                    mediaStoppedUnexpected: false
-                })
-                return true
-            }
-            if (tgt.inputKind = "dshow_input") {
-                ctx.pending += 1
-                SendObsRequest(state.obsWs, "GetInputSettings", "FreezeCheckDshow:" ctx.token, '{"inputName":"' EscapeJsonStr(tgt.name) '"}')
-            } else if (tgt.kind = "media") {
-                ctx.pending += 1
-                SendObsRequest(state.obsWs, "GetMediaInputStatus", "FreezeCheckMedia:" ctx.token, '{"inputName":"' EscapeJsonStr(tgt.name) '"}')
-            }
-            ctx.pending += 1
-            SendObsRequest(state.obsWs, "GetSourceScreenshot", "FreezeShot:" ctx.token,
-                '{"sourceName":"' EscapeJsonStr(tgt.name) '","imageFormat":"png","imageWidth":160,"imageHeight":90}')
-            ; #11 PiP dual-slot monitoring: also sample slides/Smartboard capture source alongside live camera
-            if (IsObject(ctx.secondaryTarget) && ctx.secondaryTarget.name != tgt.name) {
-                ctx.pending += 1
-                SendObsRequest(state.obsWs, "GetSourceScreenshot", "FreezeShotSec:" ctx.token,
-                    '{"sourceName":"' EscapeJsonStr(ctx.secondaryTarget.name) '","imageFormat":"png","imageWidth":160,"imageHeight":90}')
-            }
         }
         return true
     }

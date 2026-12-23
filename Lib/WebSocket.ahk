@@ -23,6 +23,52 @@ class WebSocket {
 	onMessage(msg) => 0
 	reconnect() => 0
 
+	; #5: Coalesce high-frequency 20Hz OBS InputVolumeMeters frames in-place so stale meter
+	; packets never backlog mute/scene control events or trigger unbounded drain loops.
+	static EnqueueRxTextFrame(rxQueue, text, maxLen := 256) {
+		isMeter := !!InStr(text, '"InputVolumeMeters"')
+		if (isMeter) {
+			idx := rxQueue.Length
+			while (idx >= 1) {
+				it := rxQueue[idx]
+				if (IsObject(it) && it.HasOwnProp("isMeter") && it.isMeter) {
+					it.text := text
+					return false
+				}
+				idx -= 1
+			}
+		}
+		while (rxQueue.Length >= maxLen) {
+			droppedMeter := false
+			for i, it in rxQueue {
+				if (IsObject(it) && it.HasOwnProp("isMeter") && it.isMeter) {
+					rxQueue.RemoveAt(i)
+					droppedMeter := true
+					break
+				}
+			}
+			if (!droppedMeter)
+				rxQueue.RemoveAt(1)
+		}
+		rxQueue.Push({ kind: 2, text: text, isMeter: isMeter })
+		return true
+	}
+
+	; Pure bounded drain helper for deterministic perf/unit testing and latency verification.
+	static DrainRxQueueBounded(rxQueue, onTextFn, maxPerTick := 12, maxBudgetMs := 14) {
+		startTick := A_TickCount
+		processed := 0
+		while (rxQueue.Length > 0) {
+			if (processed > 0 && (processed >= maxPerTick || (A_TickCount - startTick) >= maxBudgetMs))
+				break
+			item := rxQueue.RemoveAt(1)
+			processed += 1
+			if (IsObject(item) && item.kind == 2 && IsObject(onTextFn))
+				onTextFn.Call(item.text)
+		}
+		return { processed: processed, remaining: rxQueue.Length, elapsedMs: A_TickCount - startTick }
+	}
+
 	/**
 	 * @param {String} Url the url of websocket
 	 * @param {Object} Events an object of `{open:(this)=>void,data:(this, data, size)=>bool,message:(this, msg)=>bool,close:(this, status, reason)=>void}`
@@ -149,11 +195,11 @@ class WebSocket {
 				default:	; WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE
 					data := NumGet(wp, A_PtrSize, 'ptr')
 					size := NumGet(wp, 2 * A_PtrSize, 'uptr')
-					while (ws.__rx_queue.Length >= 256)
-						ws.__rx_queue.RemoveAt(1)
-					if lp == 2
-						ws.__rx_queue.Push({ kind: 2, text: StrGet(data, size, 'utf-8') })
-					else {
+					if lp == 2 {
+						WebSocket.EnqueueRxTextFrame(ws.__rx_queue, StrGet(data, size, 'utf-8'), 256)
+					} else {
+						while (ws.__rx_queue.Length >= 256)
+							ws.__rx_queue.RemoveAt(1)
 						copyBuf := Buffer(size)
 						if (size > 0)
 							DllCall('msvcrt\memcpy', 'ptr', copyBuf.Ptr, 'ptr', data, 'uptr', size, 'cdecl')
@@ -171,8 +217,18 @@ class WebSocket {
 				return
 			ws := ObjFromPtrAddRef(pws)
 			ws.__rx_drain_armed := false
+			startTick := A_TickCount
+			processed := 0
+			maxPerTick := 12
+			maxBudgetMs := 14
 			while (map_has(contexts, pws) && ws.__rx_queue.Length > 0) {
+				if (processed > 0 && (processed >= maxPerTick || (A_TickCount - startTick) >= maxBudgetMs)) {
+					ws.__rx_drain_armed := true
+					SetTimer(ws.__rx_drain_fn, -1)
+					return
+				}
 				item := ws.__rx_queue.RemoveAt(1)
+				processed += 1
 				switch item.kind {
 					case 2:
 						if (ws.readyState == 1)

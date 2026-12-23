@@ -338,6 +338,123 @@ class ConfigStore {
         return false
     }
 
+    ; Atomically batches updates across one or more INI sections in a single file write
+    ; (eliminates ~80 sequential IniWrite Defender real-time scan stalls during ApplyProfile / SaveProfile).
+    static AtomicBatchWriteIni(iniPath, sectionWritesMap) {
+        if (iniPath = "" || !IsObject(sectionWritesMap) || !(sectionWritesMap is Map))
+            return false
+        this.EnsureParentDir(iniPath)
+        ; Normalize requested writes: secLower -> { origSec, keys: Map(keyLower -> { origKey, val }) }
+        normSec := Map()
+        for secName, kvMap in sectionWritesMap {
+            sClean := Trim(String(secName))
+            if (sClean = "" || !IsObject(kvMap) || !(kvMap is Map))
+                continue
+            sLow := StrLower(sClean)
+            if (!normSec.Has(sLow))
+                normSec[sLow] := { origSec: sClean, keys: Map() }
+            for kName, vVal in kvMap {
+                kClean := Trim(String(kName))
+                if (kClean = "")
+                    continue
+                normSec[sLow].keys[StrLower(kClean)] := { origKey: kClean, val: String(vVal), written: false }
+            }
+        }
+        if (normSec.Count == 0)
+            return true
+
+        rawText := ""
+        if (FileExist(iniPath)) {
+            try rawText := FileRead(iniPath)
+            catch
+                rawText := ""
+        }
+        rawText := StrReplace(rawText, "`r`n", "`n")
+        rawText := StrReplace(rawText, "`r", "`n")
+        lines := (rawText != "") ? StrSplit(rawText, "`n") : []
+
+        outLines := []
+        curSecLow := ""
+        _FlushPendingForSection(sLow) {
+            if (sLow != "" && normSec.Has(sLow)) {
+                for _, entry in normSec[sLow].keys {
+                    if (!entry.written) {
+                        outLines.Push(entry.origKey "=" entry.val)
+                        entry.written := true
+                    }
+                }
+            }
+        }
+
+        for _, ln in lines {
+            trimmed := Trim(ln, " `t")
+            if (RegExMatch(trimmed, "^\[([^\r\n\]]+)\]$", &mSec)) {
+                _FlushPendingForSection(curSecLow)
+                curSecLow := StrLower(Trim(mSec[1]))
+                outLines.Push(ln)
+                continue
+            }
+            if (curSecLow != "" && normSec.Has(curSecLow) && trimmed != "" && SubStr(trimmed, 1, 1) != ";" && SubStr(trimmed, 1, 1) != "#") {
+                eqPos := InStr(ln, "=")
+                if (eqPos > 1) {
+                    kPart := StrLower(Trim(SubStr(ln, 1, eqPos - 1)))
+                    if (normSec[curSecLow].keys.Has(kPart)) {
+                        ent := normSec[curSecLow].keys[kPart]
+                        outLines.Push(ent.origKey "=" ent.val)
+                        ent.written := true
+                        continue
+                    }
+                }
+            }
+            outLines.Push(ln)
+        }
+        _FlushPendingForSection(curSecLow)
+
+        ; Append any brand-new sections that did not exist yet
+        for sLow, secObj in normSec {
+            hasUnwritten := false
+            for _, ent in secObj.keys {
+                if (!ent.written) {
+                    hasUnwritten := true
+                    break
+                }
+            }
+            if (hasUnwritten) {
+                if (outLines.Length > 0 && outLines[outLines.Length] != "")
+                    outLines.Push("")
+                outLines.Push("[" secObj.origSec "]")
+                for _, ent in secObj.keys {
+                    if (!ent.written) {
+                        outLines.Push(ent.origKey "=" ent.val)
+                        ent.written := true
+                    }
+                }
+            }
+        }
+
+        joined := ""
+        for idx, ol in outLines
+            joined .= (idx > 1 ? "`r`n" : "") ol
+        if (joined != "" && SubStr(joined, -1) != "`n")
+            joined .= "`r`n"
+
+        tmpPath := iniPath ".batch.tmp"
+        try {
+            f := FileOpen(tmpPath, "w", "UTF-16")
+            if (!IsObject(f))
+                return false
+            f.Write(joined)
+            f.Close()
+            FileMove(tmpPath, iniPath, 1)
+            return true
+        } catch as err {
+            this._RecordDiag("AtomicBatchWriteErr", err.Message)
+            try if FileExist(tmpPath)
+                FileDelete(tmpPath)
+            return false
+        }
+    }
+
     ; Atomically replaces an entire INI section without risking partial IniDelete + crash loss.
     static AtomicReplaceIniSection(iniPath, section, entriesMap) {
         if (iniPath = "" || section = "")

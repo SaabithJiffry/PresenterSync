@@ -195,6 +195,8 @@ class HudArcadeBase {
                 saved[prop] := true
             }
         }
+        state._recTimerRunning := false
+        state._streamTimerRunning := false
         return saved
     }
 
@@ -206,12 +208,16 @@ class HudArcadeBase {
                 try SetTimer(state.obsTimerFn, -150)
         }
         if (saved.Has("streamTimerFn") && state.HasOwnProp("streamTimerFn") && IsObject(state.streamTimerFn)) {
-            if (state.HasOwnProp("streamState") && state.streamState != 0)
+            if (state.HasOwnProp("streamState") && state.streamState != 0) {
+                state._streamTimerRunning := true
                 try SetTimer(state.streamTimerFn, UIConstants.STREAM_POLL_INTERVAL_MS)
+            }
         }
         if (saved.Has("recTimerFn") && state.HasOwnProp("recTimerFn") && IsObject(state.recTimerFn)) {
-            if (state.HasOwnProp("recState") && state.recState == 1)
+            if (state.HasOwnProp("recState") && state.recState == 1) {
+                state._recTimerRunning := true
                 try SetTimer(state.recTimerFn, 1000)
+            }
         }
         if (saved.Has("zoomTimerFn") && IsSet(UpdateZoomMonitorTimer))
             try UpdateZoomMonitorTimer(cfg, state)

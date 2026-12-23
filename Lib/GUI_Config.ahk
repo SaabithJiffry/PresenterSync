@@ -621,10 +621,33 @@ class AudioMeter {
         return ""
     }
 
+    static _IsCaptureDeviceActiveById(devId) {
+        if (devId = "")
+            return false
+        enum := this._EnsureEnumerator()
+        if (!IsObject(enum))
+            return false
+        try {
+            pDev := 0
+            ; IMMDeviceEnumerator::GetDevice (vtable index 5)
+            hr := ComCall(5, enum, "WStr", devId, "Ptr*", &pDev)
+            if (hr != 0 || !pDev)
+                return false
+            dev := ComValue(13, pDev)
+            st := 0
+            ; IMMDevice::GetState (vtable index 6): DEVICE_STATE_ACTIVE == 1
+            hrSt := ComCall(6, dev, "UInt*", &st)
+            return (hrSt == 0 && st == 1)
+        } catch {
+            return false
+        }
+    }
+
     static CheckHotSwapRebind(nowTick := "") {
         if (nowTick = "")
             nowTick := A_TickCount
-        if (nowTick - this._lastHotSwapCheckTick < 3000)
+        ; #5: Relax healthy hot-swap poll from 3s to 10s (COM errors still trigger immediate rebind)
+        if (nowTick - this._lastHotSwapCheckTick < 10000)
             return false
         this._lastHotSwapCheckTick := nowTick
         if (IsObject(this._mockEnumDevices) && (this._mockEnumDevices is Array)) {
@@ -643,6 +666,8 @@ class AudioMeter {
             return false
         }
         if (this._activeMatchKind = "obs_device_id" || this._activeMatchKind = "friendly_name") {
+            if (this._activeDeviceId != "" && this._IsCaptureDeviceActiveById(this._activeDeviceId))
+                return false
             eps := this.EnumCaptureEndpoints()
             stillActive := false
             for _, ep in eps {
@@ -2417,7 +2442,7 @@ class Config {
         if (this.ConfigFile = "")
             return false
         now := A_TickCount
-        if (!force && this._lastBackupTick != 0 && (now - this._lastBackupTick) < 5000)
+        if (!force && this._lastBackupTick != 0 && (now - this._lastBackupTick) < 30000)
             return false
         if (ConfigStore.BackupIniFile(this.ConfigFile, "Settings")) {
             this._lastBackupTick := now
@@ -3076,6 +3101,19 @@ class Config {
     }
 
     WriteSnapshotToSection(sectionName) {
+        this.FlushDeferredWrites()
+        secEntries := Map("__Exists", "1")
+        for spec in this.GetProfileFieldSpecs() {
+            val := this.%spec.prop%
+            if (spec.kind = "bool")
+                val := val ? "1" : "0"
+            kName := spec.sec "_" spec.key
+            secEntries[kName] := ConfigStore.IsSecretKey(sectionName, kName) ? ConfigStore.ProtectSecret(val) : String(val)
+        }
+        if (ConfigStore.AtomicBatchWriteIni(this.ConfigFile, Map(sectionName, secEntries))) {
+            this.BackupToFile(false)
+            return
+        }
         this.Write(sectionName, "__Exists", "1")
         for spec in this.GetProfileFieldSpecs() {
             val := this.%spec.prop%
@@ -3133,14 +3171,33 @@ class Config {
             return false
 
         if (hasSnapshot) {
+            this.FlushDeferredWrites()
+            batchMap := Map()
             for spec in this.GetProfileFieldSpecs() {
                 v := this.Read(secName, spec.sec "_" spec.key, "__MISSING__")
-                if (v != "__MISSING__")
-                    this.Write(spec.sec, spec.key, v)
+                if (v != "__MISSING__") {
+                    if (!batchMap.Has(spec.sec))
+                        batchMap[spec.sec] := Map()
+                    batchMap[spec.sec][spec.key] := ConfigStore.IsSecretKey(spec.sec, spec.key) ? ConfigStore.ProtectSecret(v) : String(v)
+                }
             }
+            if (!batchMap.Has("Settings"))
+                batchMap["Settings"] := Map()
+            batchMap["Settings"]["ActiveProfile"] := canonical
+            if (!ConfigStore.AtomicBatchWriteIni(this.ConfigFile, batchMap)) {
+                for spec in this.GetProfileFieldSpecs() {
+                    v := this.Read(secName, spec.sec "_" spec.key, "__MISSING__")
+                    if (v != "__MISSING__")
+                        this.Write(spec.sec, spec.key, v)
+                }
+                this.Write("Settings", "ActiveProfile", canonical)
+            } else {
+                this.BackupToFile(false)
+            }
+        } else {
+            this.Write("Settings", "ActiveProfile", canonical)
         }
 
-        this.Write("Settings", "ActiveProfile", canonical)
         this.Load()
 
         SyncTelemetryBackendsFromConfig(this, state)
@@ -3225,6 +3282,8 @@ class OverlayState {
     obsRecElapsedSec := 0
     obsRecAnchorMs := 0
     obsRecAnchorTick := 0
+    _recTimerRunning := false
+    _streamTimerRunning := false
     confRecState := 0
     confRecElapsedSec := 0
     recSourceTag := ""
@@ -3521,6 +3580,8 @@ class OverlayState {
                 stopped += 1
             }
         }
+        this._recTimerRunning := false
+        this._streamTimerRunning := false
         if (IsSet(ShutdownSceneFreezeMonitor))
             try ShutdownSceneFreezeMonitor(this)
         if (IsSet(DismissMicNoSignalBanner))
