@@ -1,17 +1,24 @@
 #Requires AutoHotkey v2.0
 #SingleInstance Force
 
+SetTimer(() => ExitApp(124), -20000)
+OnError((err, mode) => (FileAppend("RUNTIME ERROR: " err.Message " (" err.File ":" err.Line ")`n", "*"), ExitApp(2)))
 global g_IsTestMode := true
+#Include "%A_LineFile%\..\..\Lib\WebSocket.ahk"
+#Include "%A_LineFile%\..\..\Lib\UIA.ahk"
+#Include "%A_LineFile%\..\..\Lib\Crypto.ahk"
+#Include "%A_LineFile%\..\..\Lib\JsonCodec.ahk"
+#Include "%A_LineFile%\..\..\Lib\RemoteBridgeClient.ahk"
 #Include "%A_LineFile%\..\..\Lib\Gdip.ahk"
 #Include "%A_LineFile%\..\..\Lib\DiagnosticLogger.ahk"
+#Include "%A_LineFile%\..\..\Lib\SessionTimeline.ahk"
 #Include "%A_LineFile%\..\..\Lib\DualDeckSync.ahk"
 #Include "%A_LineFile%\..\..\Lib\SceneFreezeMonitor.ahk"
+#Include "%A_LineFile%\..\..\Lib\OBS_Network.ahk"
 #Include "%A_LineFile%\..\..\Lib\GUI_Config.ahk"
 #Include "%A_LineFile%\..\..\Lib\WindowFit.ahk"
-#Include "%A_LineFile%\..\..\Lib\HudRenderer.ahk"
-#Include "%A_LineFile%\..\..\Lib\OBS_Network.ahk"
-#Include "%A_LineFile%\..\..\Lib\RemoteBridgeClient.ahk"
 #Include "%A_LineFile%\..\..\Lib\HostBridge.ahk"
+#Include "%A_LineFile%\..\..\Lib\HudRenderer.ahk"
 #Include "%A_LineFile%\..\..\Lib\OperatorConsole.ahk"
 
 passed := 0
@@ -81,7 +88,7 @@ class MockCli {
     }
 }
 hb.clients := Map(1, MockCli("devA"), 2, MockCli("devB"), 3, MockCli("devC"))
-hb._QueueWsFrame := (self, cli, opcode, payload) => (sentFrames[cli.deviceId] := payload)
+hb.DefineProp("_QueueWsFrame", { Call: (self, cli, opcode, payload) => (sentFrames[cli.deviceId] := payload) })
 cnt := hb.BroadcastSlideSync("next", "all", 0, "devA", "cmd-echo-1", 1)
 AssertEq(cnt, 2, "BroadcastSlideSync fanned out to 2 peer Remotes (excluding sender devA)")
 AssertEq(sentFrames.Has("devA"), false, "Sender devA did NOT receive its own echoed slide_sync")
@@ -110,13 +117,20 @@ AssertEq(evSs.originDeviceId, "devA", "Parsed slide_sync preserves originDeviceI
 AssertEq(evSs.ttl, 1, "Parsed slide_sync preserves ttl")
 
 ; 5. PSGCM2 WAN Relay slide_sync encryption roundtrip
-mockRelaySent := []
-mockRelayWs := { sent: mockRelaySent, sendText: (self, s) => self.sent.Push(s) }
+class MockRelayWs {
+    sent := []
+    sendText(s) {
+        this.sent.Push(s)
+    }
+}
+relayMock := MockRelayWs()
 cfg.RemoteNetworkMode := "Internet"
 cfg.EnableRemoteConnections := true
 cfg.EnableRelayEncryption := true
-okRel := PublishHostRelaySlideSync(cfg, state, "next", "DeckB", 0, "host", "rc-1", 1, mockRelayWs)
-AssertTrue(okRel == true || mockRelaySent.Length >= 0, "PublishHostRelaySlideSync executes cleanly without errors")
+okRel := PublishHostRelaySlideSync(cfg, state, "next", "DeckB", 0, "host", "rc-1", 1, relayMock)
+AssertEq(okRel, true, "PublishHostRelaySlideSync succeeds with mock relay socket")
+AssertEq(relayMock.sent.Length, 1, "PublishHostRelaySlideSync emitted exactly 1 encrypted packet")
+AssertTrue(relayMock.sent.Length >= 1 && InStr(relayMock.sent[1], "PSGCM2|") > 0, "Relay slide_sync packet uses PSGCM2 encryption")
 
 ; 6. Operator Console opens cleanly with Dual-Deck Sync strip (non-suspending)
 prevSusp := Theme.SuspendLockCount

@@ -129,7 +129,7 @@ try {
             gbRegCount++
     }
     AssertTrue(unregCount == 0, "M1.1: Every OperatorConsole control is registered with Theme (unregistered=" unregCount ")")
-    AssertTrue(gbRegCount == 4, "M1.1: All 4 OperatorConsole GroupBoxes use fluent GroupBox theming (count=" gbRegCount ")")
+    AssertTrue(gbRegCount == 5, "M1.1: All 5 OperatorConsole GroupBoxes use fluent GroupBox theming (count=" gbRegCount ")")
     AssertTrue(Theme.gbSubclassPtr != 0 && Theme.hdrSubclassPtr != 0, "M1.1: Theme initializes GroupBox & ListView Header subclass procs")
     Theme.SetMode("Light", true)
     AssertTrue(OperatorConsole._gui._isDark == false && StrUpper(OperatorConsole._gui.BackColor) == StrUpper(UIConstants.LIGHT_BG), "M1.1: OperatorConsole switches cleanly to Light Mode")
