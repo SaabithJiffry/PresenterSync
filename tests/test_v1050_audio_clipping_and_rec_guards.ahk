@@ -154,7 +154,7 @@ AssertTrue(InStr(webHtml, 'id="recRemBanner"') && InStr(webHtml, "m.recReminderS
 
 ; --- #6 Test Alerts & Preview HUD Sandbox ---
 cat := GetTestAlertCatalog()
-AssertTrue(cat.Length == 8, "#6: Test alert catalog has all 8 required alert types")
+AssertTrue(cat.Length == 9, "#6: Test alert catalog has all 9 required alert types (incl. System Mic Muted (OS))")
 st.isMuted := false
 st.obsRecState := 0
 st.deadMicWarn := false
