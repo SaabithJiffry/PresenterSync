@@ -92,9 +92,9 @@ private val REMOTE_HUD_CALLOUTS = listOf(
     HudCalloutItem(
         id = 1,
         tag = "[1] LIVE / MUTED",
-        title = "1-Tier Mic Pill (LIVE / MUTED / OFFLINE)",
-        subtitle = "Displays real-time mute status from Primary PC over LAN Bridge (:4456), OBS (:4455), or WAN Relay.",
-        details = "• Green LIVE: Microphone open.\n• Red MUTED (Pulses): Muted on host; gently or aggressively breathes so you never talk into a muted mic.\n• Slate OFFLINE / AUTH ERR: Reconnecting or wrong OBS password."
+        title = "Harmonized Floating HUD (Mic + Optional Freeze & Scene)",
+        subtitle = "Displays real-time mute status plus independent optional [FRZ] Snowflake and [Scene] pills over LAN Bridge (:4456), OBS (:4455), or WAN Relay.",
+        details = "• Green LIVE: Microphone open.\n• Red MUTED (Pulses): Muted on host; gently or aggressively breathes so you never talk into a muted mic.\n• Independent Pills: Opt into [FRZ] Freeze Filter and/or [Scene] pills in HUD Style (all 4 combinations render flush with unified styling) or toggle live via the Android Quick Settings Tile.\n• Slate OFFLINE / AUTH ERR: Reconnecting or wrong OBS password."
     ),
     HudCalloutItem(
         id = 2,
@@ -203,7 +203,7 @@ private val HELP_TOPICS = listOf(
         "Floating HUD",
         "Universal Screen-Capture Exclusion Toggle (FLAG_SECURE)",
         "Hide or reveal BOTH floating HUDs and all app screens/dialogs live for OBS, Zoom, or screen sharing.",
-        "Enabled (ON) by default for broadcast safety. Open HUD Style -> 'Exclude HUDs & App Screens from Screen Capture' to toggle FLAG_SECURE live across all floating HUD overlays, quick menus, toast banners, and app screens/dialogs with zero restart required.",
+        "Enabled (ON) by default for broadcast safety. Open HUD Style -> 'Exclude HUDs & App Screens from Screen Capture' to toggle FLAG_SECURE live across all floating HUD overlays, quick menus, toast banners, and app screens/dialogs with zero restart required. Note: FLAG_SECURE protects software screen recording/casting, while physical HDMI/USB-C display cables mirror raw panel output directly.",
         jumpAction = "hud_style",
         jumpLabel = "Open Capture Exclusion"
     ),
@@ -271,9 +271,11 @@ private val HELP_TOPICS = listOf(
     ),
     HelpTopic(
         "Director Deck",
-        "Dual-Deck Synchronized Slide Control (Deck A / Deck B & NDI)",
-        "Conditional Podium strip shown when Dual-Deck Sync is enabled on the Primary Host.",
-        "When Dual-Deck Sync is active on Primary (e.g., English & Sinhala decks), Podium Deck displays a compact strip with Link/Unlink, ±1 Deck A/B nudges, and Resync. Use POWERPNT.EXE /x for two local PowerPoint instances on Windows, or pair NDI Screen Capture over Gigabit LAN into OBS Studio."
+        "Dual-Deck Synchronized Slide Control & Multi-Scenario Guide (Scenarios A–F)",
+        "Control Deck A / Deck B from Podium Deck and pick the best multi-device setup (Scenarios A–F).",
+        "When Dual-Deck Sync is enabled on Primary (e.g., English & Sinhala), Podium Deck displays a compact strip with Link/Unlink, ±1 Deck A/B drift nudges, and Resync (PowerPoint COM).\n\nWHICH SETUP SHOULD I CHOOSE? (SCENARIOS A–F)\n• A (1 PC, 2 Decks): Primary runs both decks locally (POWERPNT.EXE /x). Zero extra PCs; unfocused display may throttle animations.\n• B (1 Secondary Laptop, 2 Decks): Primary=Broadcast, Remote=Local Dual + 2 HDMI/NDI feeds into OBS.\n• C (2 Dedicated Laptops + Primary — Gold Standard): Primary=Broadcast, Laptop 1=Deck A, Laptop 2=Deck B + 2 HDMI/NDI. Smooth 60fps animations on both!\n• D (Hybrid 2-Device — Recommended Sweet Spot): Primary=Hybrid (Deck A locally), Laptop 2=Deck B. Only 1 HDMI card or NDI feed needed, smooth 60fps on both.\n• E (Mixed Apps — Google Slides/Canva/Impress/PDF + Gigabit NDI): Non-COM apps use ±1 nudges (GotoSlide/Resync is PowerPoint COM-only); enable <40ms Focus-Swap on Windows if browser ignores background keys.\n• F (Defense / Committee Single Host): Presenter View + Audience Output, 6-gate Pre-Flight badge, OLED Stage Countdown Timer (<=5m Amber / <=1m Red & Overtime), 1-tap Mark Edit Point chapters, Freeze Filter, and passive Android Battery/Network Roster telemetry.",
+        jumpAction = "status",
+        jumpLabel = "Open Status & Podium"
     ),
     HelpTopic(
         "Pointer & Keys",
@@ -596,7 +598,7 @@ private fun HelpSearchTab(
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
-        label = { Text("Search Help Topics (e.g. QR, 4456, Gestures, Freeze, No Signal)") },
+        label = { Text("Search Help Topics (e.g. Dual-Deck, Scenarios, NDI, Timer, QR, Freeze)") },
         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
         singleLine = true,
         modifier = Modifier.fillMaxWidth()

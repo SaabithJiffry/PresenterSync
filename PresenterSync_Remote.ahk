@@ -4903,7 +4903,7 @@ ShowRemoteHelpUI(cfg, state, *) {
     AddThemedCtrl(helpGui, "Text", "x14 y15 w84 h22", "Search Help:")
     helpGui.SetFont("s9 w400 norm", Theme.UiFont)
     edRemSearch := AddThemedCtrl(helpGui, "Edit", "x102 y12 w416 h26")
-    DllCall("SendMessage", "Ptr", edRemSearch.Hwnd, "UInt", 0x1501, "Ptr", 1, "WStr", "Search Remote HUD, Gestures, QR Bridge, Pairing Code, Tray menus...")
+    DllCall("SendMessage", "Ptr", edRemSearch.Hwnd, "UInt", 0x1501, "Ptr", 1, "WStr", "Search Dual-Deck, Scenarios B-E, NDI, QR Bridge, Gestures, Alerts, Capture...")
     btnRemClear := AddThemedCtrl(helpGui, "Button", "x526 y12 w68 h26", "Clear")
     AddThemedCtrl(helpGui, "Text", "x602 y15 w124 h22 Right", "Type to search", "Text", "muted")
 
@@ -5011,7 +5011,7 @@ ShowRemoteHelpUI(cfg, state, *) {
             act := (cur.HasOwnProp("jumpAction") && cur.jumpAction != "") ? cur.jumpAction : "rem:conn"
             btnRemTryTopic.Text := IsSet(GetHelpJumpActionLabel) ? GetHelpJumpActionLabel(act, true) : "Open Connection & Pairing..."
         } else {
-            edRemTopicDetail.Value := "No Remote help topics matched '" edRemSearch.Value "'. Clear the filter or try 'qr', 'gestures', 'remote', 'pairing', 'cough', 'snap', or 'tray'."
+            edRemTopicDetail.Value := "No Remote help topics matched '" edRemSearch.Value "'. Clear the filter or try 'dual deck', 'scenario', 'ndi', 'qr', 'gestures', 'alerts', 'capture', 'cough', or 'tray'."
         }
     }
     btnRemTryTopic.OnEvent("Click", (*) => (

@@ -251,28 +251,35 @@ andHelpSrc := FileRead(andRoot "\ui\screens\HelpCenterScreen.kt", "UTF-8")
 andAboutSrc := FileRead(andRoot "\ui\screens\AboutUpdateScreen.kt", "UTF-8")
 webHtml := BuildWebRemoteHtml("10.4.0", 4456)
 
-; Primary & Remote Help Center coverage (all 9 required capability groups)
-for _, kw in ["Snowflake", "FreezeFilterHotkey", "Staged Preview Scene Reset", "Indicator Selector", "Stream Details Popover", "Virtual Desktop", "Bring HUD to Front", "FEED CORRUPTED", "SMPTE", "Pre-Fader", "Always Opens Interactively", "Exclude HUDs & Windows from Screen Capture"] {
+; Primary & Remote Help Center coverage (all required capability groups + v10.6.1 Scenarios A-F)
+for _, kw in ["Snowflake", "FreezeFilterHotkey", "Staged Preview Scene Reset", "Indicator Selector", "Stream Details Popover", "Virtual Desktop", "Bring HUD to Front", "FEED CORRUPTED", "SMPTE", "Pre-Fader", "Always Opens Interactively", "Exclude HUDs & Windows from Screen Capture", "WHICH SETUP SHOULD I CHOOSE?", "SCENARIO A", "SCENARIO B", "SCENARIO C", "SCENARIO D", "SCENARIO E", "SCENARIO F", "POWERPNT.EXE /x", "Physical HDMI", "MarkChapterHotkey", "DualDeckToggleHotkey", "rfeat-dual-deck-scenarios"] {
     AssertTrue(InStr(helpCenterSrc, kw) > 0, "HelpCenter.ahk documents: " kw)
 }
-AssertTrue(InStr(ccSrc, "Toggle OBS Freeze Filter:") > 0, "ControlCenter Help Shortcuts tab shows Toggle OBS Freeze Filter hotkey")
-AssertTrue(InStr(ccSrc, "Universal Screen-Capture Exclusion Toggle") > 0, "Primary About documents Universal Screen-Capture Exclusion Toggle")
-AssertTrue(InStr(remoteSrc, "Bring HUD to Front / Restart Pill") > 0 && InStr(remoteSrc, "Exclude HUDs & Windows from Screen Capture") > 0, "Windows Remote About documents Bring HUD to Front and Universal Capture Exclusion")
+; Verify key v10.6.1 search queries return matches in SearchHelpEntries
+for _, q in ["dual deck", "bilingual", "english", "sinhala", "scenario", "ndi", "powerpoint /x", "defense", "drift", "nudge", "resync", "blackout", "stage timer", "preflight", "clipping", "control center search", "export", "hdmi"] {
+    hits := SearchHelpEntries(q, "All", false)
+    AssertTrue(hits.Length > 0, "HelpCenter search matches keyword: " q)
+}
+remDdHits := SearchHelpEntries("dual deck", "All", true)
+AssertTrue(remDdHits.Length > 0, "Windows Remote Help search matches 'dual deck'")
+AssertTrue(InStr(ccSrc, "Toggle OBS Freeze Filter:") > 0 && InStr(ccSrc, "Mark Edit Point Chapter:") > 0 && InStr(ccSrc, "Dual-Deck Link / Unlink:") > 0, "ControlCenter Help Shortcuts tab shows Freeze Filter, Mark Edit Point, and Dual-Deck hotkeys")
+AssertTrue(InStr(ccSrc, "Universal Screen-Capture Exclusion Toggle") > 0 && InStr(ccSrc, "Scenarios A") > 0, "Primary About documents Universal Capture Exclusion and Scenarios A-F")
+AssertTrue(InStr(remoteSrc, "Bring HUD to Front / Restart Pill") > 0 && InStr(remoteSrc, "Exclude HUDs & Windows from Screen Capture") > 0 && InStr(remoteSrc, "Dual-Deck Sync Role Routing") > 0, "Windows Remote About documents Bring HUD to Front, Capture Exclusion, and Dual-Deck Role Routing")
 
 ; Android Help & About coverage
-for _, kw in ["OBS Freeze Filter", "Staged Scene Reset", "FLAG_SECURE", "FEED CORRUPTED", "Always-Interactive", "Indicator Selector"] {
+for _, kw in ["OBS Freeze Filter", "Staged Scene Reset", "FLAG_SECURE", "FEED CORRUPTED", "Always-Interactive", "Indicator Selector", "WHICH SETUP SHOULD I CHOOSE?", "Quick Settings Tile", "HDMI"] {
     AssertTrue(InStr(andHelpSrc, kw) > 0, "Android HelpCenterScreen.kt documents: " kw)
 }
-for _, kw in ["OBS Freeze Filter", "Staged Scene Reset", "FLAG_SECURE", "Always-Interactive"] {
+for _, kw in ["OBS Freeze Filter", "Staged Scene Reset", "FLAG_SECURE", "Always-Interactive", "Quick Settings Tile", "Scenarios A"] {
     AssertTrue(InStr(andAboutSrc, kw) > 0, "Android AboutUpdateScreen.kt documents: " kw)
 }
 
 ; Browser Web Remote About / Quick Guide coverage
 AssertTrue(InStr(webHtml, "Help / About") > 0, "Web Remote header button labeled Help / About")
-AssertTrue(InStr(webHtml, "OBS Freeze Filter") > 0 && InStr(webHtml, "FEED CORRUPTED") > 0 && InStr(webHtml, "Studio Podium") > 0, "Web Remote About/Quick Guide documents Freeze Filter, Feed Corrupted, and Studio Podium")
+AssertTrue(InStr(webHtml, "OBS Freeze Filter") > 0 && InStr(webHtml, "FEED CORRUPTED") > 0 && InStr(webHtml, "Studio Podium") > 0 && InStr(webHtml, "Scenarios A&ndash;F") > 0 && InStr(webHtml, "POWERPNT.EXE /x") > 0, "Web Remote About/Quick Guide documents Freeze Filter, Feed Corrupted, Studio Podium, and Dual-Deck Scenarios A-F")
 
 ; Strict C5 Zero-Leak Scan on Help & About user-facing surfaces across all 4 programs
-c5Pattern := "i)(d:\\Programs|C:\\Users|presentersync-standards|\.agents/|implementation_plan|tasks_v10)"
+c5Pattern := "i)(d:\\Programs|C:\\Users|presentersync-standards|\.agents/|implementation_plan|tasks_v10|gemini|claude|anthropic|openai)"
 AssertTrue(!RegExMatch(helpCenterSrc, c5Pattern), "C5 clean: HelpCenter.ahk has zero forbidden disclosures")
 AssertTrue(!RegExMatch(andHelpSrc, c5Pattern), "C5 clean: Android HelpCenterScreen.kt has zero forbidden disclosures")
 ; Check About copy in ControlCenter, PresenterSync_Remote, Android AboutUpdateScreen overview, and WebRemoteUI About prose

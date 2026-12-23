@@ -17,23 +17,25 @@ GetRoutingModeLabel(mode) {
 }
 
 GetRemoteSetupGuideText() {
-    return "1. ENABLE OBS WEBSOCKET v5 ON HOST PC`r`n"
-        . "- Open OBS Studio -> Tools -> WebSocket Server Settings.`r`n"
-        . "- Check 'Enable WebSocket server' and keep Server Port at 4455.`r`n"
-        . "- Check 'Enable Authentication', set or copy your password, and click Apply.`r`n"
-        . "- If Windows Firewall prompts, allow Private networks (TCP port 4455 inbound).`r`n`r`n"
-        . "2. CHOOSE SAME ROUTER (LAN) OR DIFFERENT NETWORKS (INTERNET)`r`n"
-        . "- Right-click the PresenterSync tray icon (or any HUD pill) and open Settings -> Remote Companion Info....`r`n"
-        . "- Same Router (LAN - Default): Click 'Copy Universal String to Clipboard' (includes .local mDNS + active Ethernet / Wi-Fi IPs, works across 2.4 GHz & 5 GHz SSIDs on the same router).`r`n"
-        . "- Different Networks (Internet): Switch Network Mode to 'Different Networks (Internet)' and copy the Internet Pairing Code (e.g., PS-XXXX-XXXX) to bridge over HTTPS/WSS when devices are on separate routers or hotspots.`r`n`r`n"
-        . "3. CONNECT PRESENTER SYNC REMOTE (SMART BOARD / 2ND PC)`r`n"
-        . "- Copy PresenterSync_Remote.exe to the Smart Board (or run PresenterSync_Remote.ahk).`r`n"
-        . "- Select matching Network Mode (Same Router LAN or Different Networks Internet), paste the Universal String or Internet Pairing Code, enter your OBS WebSocket Password, and match Exact Audio Source Name (default: Mic/Aux).`r`n"
-        . "- Click 'Test Connection' to verify reachability, then click Connect & Start.`r`n`r`n"
-        . "4. CLICKER CONTROL, REMOTE SHORTCUTS & SAFE MANUAL CLOSE`r`n"
-        . "- Clicker Mute: Press your presenter mute key (default: b) to toggle OBS mic. Toggle Pointer Mute Control ON/OFF anytime on the Remote PC with Ctrl+F12 (when OFF, the HUD still displays live mic status without muting on click).`r`n"
-        . "- Remote Exit & Safe Manual Close: Press Alt+Shift+F12 on the Remote PC to exit, or use 'Close Remote Companion...' in the Primary tray menu to send a confirmed shutdown signal.`r`n"
-        . "- Troubleshooting: If Auth Failed (OBS Code 4009), check your password in Change OBS Connection...; if Mic Not Found, match exact Audio Source Name casing in OBS Audio Mixer."
+    return "1. PAIR IN SECONDS (HOST BRIDGE :4456, QR, ANDROID BRIDGE OR UDP :4457)`r`n"
+        . "- On Primary PC: Open Tray -> Settings -> Remote Companion Info... to view your live QR Code, 6-char LAN Session Code (XXX-XXX), Classroom UDP (:4457) beacon, and WAN Relay Code (PS-XXXX-XXXX).`r`n"
+        . "- On Windows Remote: Single-click the Tray icon for Connection & Pairing Settings, or choose 'Pair via Android Phone (QR)...', 'Import Pairing QR Image...', or 'Scan Classroom' (UDP :4457).`r`n"
+        . "- On Browser Web Remote: Open http://<host-ip>:4456/ on any iOS/iPadOS/macOS/Linux/Chromebook browser.`r`n`r`n"
+        . "2. OPTIONAL DIRECT OBS :4455 FAILOVER & SAME ROUTER vs. INTERNET RELAY`r`n"
+        . "- In OBS Studio -> Tools -> WebSocket Server Settings: Enable WebSocket server (Port 4455 + Password) and allow Private Firewall TCP 4455 & 4456.`r`n"
+        . "- Same Router (LAN - Default): Lowest latency (<2ms) with multi-IP/.local mDNS failover and automatic Direct OBS :4455 fallback + :4456 auto-repromotion (when permitted per device in Operator Console Roster).`r`n"
+        . "- Different Networks (Internet): Select 'Different Networks (Internet)' on both sides and enter PS-XXXX-XXXX (AES-256-GCM E2EE with authoritative snapshot & automatic obsPassword sync).`r`n"
+        . "- Click 'Test Connection' inside Connection & Pairing Settings to verify reachability, then Save & Reconnect.`r`n`r`n"
+        . "3. DUAL-DECK SYNC ROLES (SCENARIOS B, C, D & E)`r`n"
+        . "- Set 'Dual-Deck Role' inside Windows Remote Connection & Pairing Settings:`r`n"
+        . "  * Scenario B (Secondary PC running 2 decks): Primary = Broadcast, Remote = Local Dual (launch 2nd PowerPoint with POWERPNT.EXE /x).`r`n"
+        . "  * Scenario C (2 Dedicated Laptops + Primary): Primary = Broadcast, Laptop 1 = Deck A, Laptop 2 = Deck B (full 60fps animations on both!).`r`n"
+        . "  * Scenario D (Hybrid Sweet Spot): Primary = Hybrid (Deck A locally), Secondary Remote = Deck B (only 1 HDMI card or NDI feed needed).`r`n"
+        . "  * Scenario E (Mixed Browser/PDF + NDI): Use NDI Screen Capture over wired Gigabit LAN into OBS; bind RemoteNextSlideKey / RemotePrevSlideKey in Remote Edit App Shortcuts if driving slides from the Remote keyboard.`r`n`r`n"
+        . "4. ALERTS, CAPTURE PRIVACY, SHORTCUTS & TROUBLESHOOTING`r`n"
+        . "- Privacy & Alerts: Toggle 'Exclude HUDs & Windows from Screen Capture' live (hides overlays from software capture/NDI/OBS; keep HUDs off physical HDMI audience displays). Configure Master + 7 per-category Alert toggles and 1-click 'Bring HUD to Front / Restart Pill' for fullscreen slides.`r`n"
+        . "- Shortcuts: Ctrl+F12 toggles Remote Pointer Mute Control ON/OFF; Alt+Shift+F12 exits Remote; Primary Tray -> 'Close Remote Companion...' sends a confirmed remote shutdown.`r`n"
+        . "- Troubleshooting: Auth Failed (Code 4009) = verify OBS password or re-pair Session Code; Mic Not Found = match exact OBS Audio Mixer source capitalization (e.g., 'Mic/Aux')."
 }
 
 BuildLiveStatusInfo(cfg, state := "") {
@@ -117,7 +119,7 @@ ShowHelpWindow(cfg, state := "", *) {
     helpGui.SetFont("s9 w400 norm", Theme.UiFont)
     edGlobalSearch := helpGui.Add("Edit", "x100 y12 w418 h26")
     Theme.RegisterControl(helpGui, edGlobalSearch, "Edit")
-    DllCall("SendMessage", "Ptr", edGlobalSearch.Hwnd, "UInt", 0x1501, "Ptr", 1, "WStr", "Search HUD pills, Tray menus, OBS, Zoom, clicker, profiles...")
+    DllCall("SendMessage", "Ptr", edGlobalSearch.Hwnd, "UInt", 0x1501, "Ptr", 1, "WStr", "Search dual deck, scenario A-F, NDI, stage timer, pre-flight, clipping, HUD, OBS...")
 
     btnClearSearch := helpGui.Add("Button", "x526 y12 w68 h26", "Clear")
     Theme.RegisterControl(helpGui, btnClearSearch, "Button")
@@ -251,7 +253,7 @@ ShowHelpWindow(cfg, state := "", *) {
     Theme.RegisterControl(helpGui, helpGui.Add("Text", "x30 y94 w780 h22", "Feature Encyclopedia - Complete Plain-English Guide to Every Capability:"), "Text", "tabText")
     helpGui.SetFont("s9 w400 norm", Theme.UiFont)
 
-    featGroups := ["All Features", "Getting Started & Overview", "Audio Routing & OBS Telemetry", "Conferencing (Zoom / Teams / Meet)", "PowerPoint & Hardware Clicker", "HUD Customization & Visuals", "Safety Watchdogs & CLI", "Diagnostics & Privacy", "Profiles, Updates & Startup"]
+    featGroups := ["All Features", "Dual-Deck Sync & Multi-Scenario Playbooks", "Broadcast Readiness & Stage Operations", "Getting Started & Overview", "Audio Routing & OBS Telemetry", "Conferencing (Zoom / Teams / Meet)", "PowerPoint & Hardware Clicker", "HUD Customization & Visuals", "Safety Watchdogs & CLI", "Diagnostics & Privacy", "Profiles, Updates & Startup"]
     ddlFeatCat := helpGui.Add("DropDownList", "x30 y122 w360 Choose1", featGroups)
     Theme.RegisterControl(helpGui, ddlFeatCat, "DropDownList")
     lblFeatCount := helpGui.Add("Text", "x402 y125 w408 h22 Right", "")
@@ -341,7 +343,7 @@ ShowHelpWindow(cfg, state := "", *) {
             cur := searchResults[idx]
             edSearchDetail.Value := BuildHelpEntryDetailText(cur)
         } else {
-            edSearchDetail.Value := "No topics matched '" edGlobalSearch.Value "'.`r`n`r`nTry broader keywords such as: mute, obs, zoom, teams, meet, tray, stream, bitrate, vcam, rec, chat, pulse, scale, theme, freeze, dead mic, clicker, qr, or remote."
+            edSearchDetail.Value := "No topics matched '" edGlobalSearch.Value "'.`r`n`r`nTry broader keywords such as: dual deck, scenario, bilingual, ndi, powerpoint /x, defense, drift, nudge, resync, blackout, stage timer, pre-flight, clipping, quick search, export, freeze, mute, obs, zoom, or remote."
         }
     }
 
@@ -397,11 +399,15 @@ ShowHelpWindow(cfg, state := "", *) {
         . "OBS Transition Fallback:`n"
         . "Reset Active OBS Source:`n"
         . "Toggle OBS Freeze Filter:`n"
+        . "Mark Edit Point Chapter:`n"
+        . "Dual-Deck Link / Unlink:`n"
         . "Conf Mute / Rec / Pause:"
     normApp := NormalizeConferencingApp(cfg.ConferencingApp)
     activeConfKey := (normApp = "Microsoft Teams" || normApp = "Teams") ? cfg.TeamsMuteHotkey : ((normApp = "Google Meet" || normApp = "Meet") ? cfg.MeetMuteHotkey : cfg.ZoomMuteHotkey)
     resetHkDisp := (cfg.HasOwnProp("ResetSceneHotkey") && Trim(cfg.ResetSceneHotkey) != "" && StrLower(Trim(cfg.ResetSceneHotkey)) != "none") ? FormatHK(cfg.ResetSceneHotkey) : "Unassigned"
     freezeHkDisp := (cfg.HasOwnProp("FreezeFilterHotkey") && Trim(cfg.FreezeFilterHotkey) != "" && StrLower(Trim(cfg.FreezeFilterHotkey)) != "none") ? FormatHK(cfg.FreezeFilterHotkey) : "Unassigned"
+    markHkDisp := (cfg.HasOwnProp("MarkChapterHotkey") && Trim(cfg.MarkChapterHotkey) != "" && StrLower(Trim(cfg.MarkChapterHotkey)) != "none") ? FormatHK(cfg.MarkChapterHotkey) : "Unassigned"
+    ddHkDisp := (cfg.HasOwnProp("DualDeckToggleHotkey") && Trim(cfg.DualDeckToggleHotkey) != "" && StrLower(Trim(cfg.DualDeckToggleHotkey)) != "none") ? FormatHK(cfg.DualDeckToggleHotkey) : "Unassigned"
     scCol2 := FormatHK(cfg.PptHotkey) "`n"
         . FormatHK(cfg.WsHotkey) "`n"
         . FormatHK(cfg.ZoomHotkey) "`n"
@@ -414,16 +420,17 @@ ShowHelpWindow(cfg, state := "", *) {
         . FormatHK(cfg.ObsTransitionHotkey) "`n"
         . resetHkDisp "`n"
         . freezeHkDisp "`n"
+        . markHkDisp "`n"
+        . ddHkDisp "`n"
         . FormatHK(activeConfKey) "  /  " FormatHK(cfg.ZoomRecHotkey) "  /  " FormatHK(cfg.ZoomPauseHotkey) "  (" normApp ")"
-    Theme.RegisterControl(helpGui, helpGui.Add("Text", "x30 y122 w200 h212", scCol1), "Text", "tabMuted")
-    Theme.RegisterControl(helpGui, helpGui.Add("Text", "x238 y122 w572 h212", scCol2), "Text", "tabText")
+    Theme.RegisterControl(helpGui, helpGui.Add("Text", "x30 y120 w200 h242", scCol1), "Text", "tabMuted")
+    Theme.RegisterControl(helpGui, helpGui.Add("Text", "x238 y120 w572 h242", scCol2), "Text", "tabText")
 
     shortcutNotes := "HOW SHORTCUTS WORK`r`n"
         . "• Hardware Clicker Mute Button: Works in Full PPT + Mute and Pointer Mute Only modes, protected by a 150ms hardware debounce and automatic pause while any PresenterSync settings window is active.`r`n"
-        . "• Mutual Exclusion Shield: Binding PgDn, Esc, Tab, or F5 as your Clicker Mute Button automatically excludes it from PowerPoint slide forwarding so one button press never changes a slide AND mutes at once.`r`n"
-        . "• Fallback Shortcuts (OBS / Zoom / Teams / Meet): Fired automatically when OBS WebSocket Sync is disabled (Mode 1 / 3) or when syncing Conferencing mute in Mode 2 / Mode 3.`r`n"
-        . "• Disable Any Key: Clear a shortcut box or enter 'None' to leave it unbound."
-    AddHelpGuideEdit(helpGui, 30, 338, 780, 150, shortcutNotes)
+        . "• Mutual Exclusion Shield: Binding PgDn, Esc, Tab, or F5 as your Clicker Mute Button excludes it from PowerPoint forwarding; Dual-Deck 'B' Blackout auto-disables if Clicker Mute is set to 'b'.`r`n"
+        . "• Fallback Shortcuts (OBS / Zoom / Teams / Meet): Fired when OBS WebSocket Sync is OFF (Mode 1 / 3) or when syncing Conferencing mute in Mode 2 / 3. Enter 'None' or clear any box to leave unbound."
+    AddHelpGuideEdit(helpGui, 30, 366, 780, 122, shortcutNotes)
 
     btnAppHk := helpGui.Add("Button", "x30 y498 w186 h34", "Edit App Shortcuts")
     btnObsHk := helpGui.Add("Button", "x228 y498 w186 h34", "Edit OBS Settings")
@@ -642,12 +649,12 @@ ShowAboutWindow(cfg := "", state := "", *) {
     aboutGui.SetFont("s9 w400 norm", Theme.UiFont)
     primCapsText := "Full presenter host suite engineered for live lecturing, streaming & hybrid classrooms.`r`n`r`n"
         . "CORE PRIMARY HOST CAPABILITIES:`r`n"
-        . Chr(0x2022) " 5-Layer Live HUD Stack & OBS Freeze Filter: Flush 168px Text / 2-row 80px Icon-Only Layer 4 ([STD] + [FRZ Snowflake] + [Scene]) with Long-Press safety & FreezeFilterHotkey, Live Stream + Bitrate Health Popover, decoupled OBS/Zoom Rec, Virtual Desktop visibility, and all-pill 4-Gesture Indicator Selector.`r`n"
-        . Chr(0x2022) " Smart Feed & Dual-Metric Mic Monitoring: Freeze detection with 1-click Mark as Slides + Freeze Filter interlock, Feed Corrupted (SMPTE color-bar) alerts, and pre-fader Voice-While-Muted + post-fader Dead-Air alerts.`r`n"
-        . Chr(0x2022) " Recursive & Staged Scene Reset, Director Deck & Timeline: Active source reset + Studio-Mode Staged Preview Scene Reset (protects live Program sources), BRB curtain, synchronized timer, Stage Nudge, and Chapter exports.`r`n"
-        . Chr(0x2022) " Dual-Deck Synchronized Slide Control: Advance two decks side-by-side (e.g., English & Sinhala) from one clicker via multi-instance POWERPNT.EXE /x COM, targeted browser/PDF control, LAN/WAN bidirectional slide_sync, Link/Unlink, ±1 nudges, Resync, and NDI-over-Gigabit guidance.`r`n"
-        . Chr(0x2022) " Remote Companion Host (Bridge :4456, UDP :4457, QR & WAN Relay): LAN/mDNS/QR/Android-as-Bridge pairing for Windows, Android & Zero-Install Web Remote (Studio Podium, Freeze control, 3-tier Float PiP, Direct OBS :4455 fallback, RBAC).`r`n"
-        . Chr(0x2022) " Universal Screen-Capture Exclusion Toggle (live across HUDs & all app windows), Always-Interactive Dual-Channel Stable/Nightly Updater, Control Center, Guided Setup Wizard, Secret Redaction & Multi-Monitor WindowFit."
+        . Chr(0x2022) " 5-Layer Live HUD Stack & OBS Freeze Filter: Minimal fresh-install default (Core Mic pill ON; extra layers opt-in + 1-click Disable All Extra HUDs), flush 168px Text / 2-row 80px Icon-Only Layer 4 ([STD] + [FRZ Snowflake] + [Scene]) with Long-Press safety & FreezeFilterHotkey, Layer 2 Zoom Chat/Rec, Live Stream + Bitrate Popover, Virtual Desktop visibility, and all-pill 4-Gesture Selector.`r`n"
+        . Chr(0x2022) " Smart Broadcast Alerts & Pre-Flight Readiness: 6-Gate 1-Click Pre-Flight Check w/ inline Fix buttons, Voice-While-Muted (pre-fader), Dead-Air (post-fader), Sustained Audio Clipping (0 dBFS), Recording Paused/Not-Recording Reminders, Feed Freeze (Mark as Slides + Freeze interlock) & Feed Corrupted (SMPTE), plus 3s [TEST] Alert Sandbox.`r`n"
+        . Chr(0x2022) " Live Operator Console, Stage Timer & Auto-Chapters: Non-suspending Operator Console with Synced Stage Countdown Timer (Amber <=5m / Red Pulse <=1m & Overtime), Stage Intercom & Quick Nudges, Podium Battery/Network Roster, 1-Click Mark Edit Point + OBS/CSV/YouTube Chapters, and Recursive / Staged Preview Scene Reset.`r`n"
+        . Chr(0x2022) " Dual-Deck Synchronized Slide Control (Scenarios A–F): Single-keystroke bilingual/dual-deck advance via multi-instance POWERPNT.EXE /x COM, targeted browser/PDF control (<40ms opt-in Focus-Swap), LAN/WAN bidirectional slide_sync, Link/Unlink, ±1 nudges, Goto/Resync, and Gigabit NDI playbooks.`r`n"
+        . Chr(0x2022) " Remote Companion Host (Bridge :4456, UDP :4457, QR & E2EE WAN Relay): LAN/mDNS/QR/Android-as-Bridge pairing for Windows, Android & Zero-Install Web Remote (Studio Podium, 3-tier Float PiP, Direct OBS :4455 fallback, RBAC).`r`n"
+        . Chr(0x2022) " Universal Screen-Capture Exclusion Toggle, Control Center Quick Search, Zero-Secret Portable JSON Export/Import, Always-Interactive Dual-Channel Stable/Nightly SHA-256 Updater & Multi-Monitor WindowFit."
     edAboutCaps := AddHelpGuideEdit(aboutGui, 20, 214, 430, 224, primCapsText)
 
     aboutGui.SetFont("s9 w400 norm", Theme.UiFont)
