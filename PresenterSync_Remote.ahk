@@ -849,9 +849,10 @@ class RemoteState {
 }
 
 AppConfig := RemoteConfig()
-if (IsSet(CaptureSafety))
+if (IsSet(CaptureSafety)) {
     CaptureSafety.SetGlobalExclude(AppConfig.ExcludeFromCapture)
-CaptureSafety.ForcePrimaryMonitorPopups := true ; #3: Pin ALL Windows Remote alerts strictly to OS Main / Primary Display
+    CaptureSafety.ForcePrimaryMonitorPopups := true ; #3: Pin ALL Windows Remote alerts strictly to OS Main / Primary Display
+}
 Theme.Init(AppConfig.ThemeMode)
 AppState := RemoteState(AppConfig)
 DiagnosticLogger.BindContext(AppConfig, AppState)
@@ -1970,7 +1971,7 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
                 ApplyMicAppearance(cfg, state)
                 state.NotifyTrayStatus()
                 if (!cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications)
-                TrayTip("Audio source '" cfg.TargetMicName "' was not found in OBS Studio.", "PresenterSync Remote", 2)
+                    TrayTip("Audio source '" cfg.TargetMicName "' was not found in OBS Studio.", "PresenterSync Remote", 2)
             } else if (RegExMatch(msg, '"inputMuted"\s*:\s*(true|false)', &matchMuted)) {
                 CancelRemoteOptimisticReconcile(state)
                 state.connStatus := "connected"
@@ -1997,7 +1998,7 @@ HandleRemoteObsMessage(cfg, state, candidate, ws, rawMsg) {
                     state.NotifyTrayStatus()
                 }
                 if (IsObject(cfg) && (!cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications))
-            ShowCaptureSafeMicroToast("PresenterSync Remote: Audio source '" cfg.TargetMicName "' not found in OBS", 2500)
+                    ShowCaptureSafeMicroToast("PresenterSync Remote: Audio source '" cfg.TargetMicName "' not found in OBS", 2500)
             } else if (state.connStatus = "mic_error" && RegExMatch(msg, '"result"\s*:\s*true')) {
                 state.connStatus := "connected"
                 state.NotifyTrayStatus()
