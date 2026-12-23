@@ -23,8 +23,71 @@ CompareSemVer(vA, vB) {
     return 0
 }
 
+_BuildReleaseDetailsFromMap(relObj, targetAssetName := "") {
+    if (!IsObject(relObj) || !(relObj is Map))
+        return { ok: false, tag: "", version: "", url: "", releaseNotes: "", assetName: "", assetUrl: "", assetSize: -1, sha256Url: "", isDraft: false, isPrerelease: false }
+    tag := relObj.Has("tag_name") ? Trim(String(relObj["tag_name"])) : ""
+    if (tag = "" && relObj.Has("name") && RegExMatch(String(relObj["name"]), "^v?\d+\.\d+\.\d+"))
+        tag := Trim(String(relObj["name"]))
+    if (tag = "")
+        return { ok: false, tag: "", version: "", url: "", releaseNotes: "", assetName: "", assetUrl: "", assetSize: -1, sha256Url: "", isDraft: false, isPrerelease: false }
+    ver := RegExReplace(tag, "^[vV]")
+    releaseTitle := relObj.Has("name") ? Trim(String(relObj["name"])) : ""
+    if (releaseTitle = "")
+        releaseTitle := tag
+    url := relObj.Has("html_url") ? Trim(String(relObj["html_url"])) : ""
+    notes := relObj.Has("body") ? Trim(StrReplace(String(relObj["body"]), "`r`n", "`n"), " `t`r`n") : ""
+    isDraft := relObj.Has("draft") ? !!relObj["draft"] : false
+    isPre := relObj.Has("prerelease") ? !!relObj["prerelease"] : false
+
+    wantedAsset := (targetAssetName != "") ? targetAssetName : GetDefaultWindowsAssetName()
+    assetName := ""
+    assetUrl := ""
+    assetSize := -1
+    shaUrl := ""
+    if (relObj.Has("assets") && (relObj["assets"] is Array)) {
+        for _, a in relObj["assets"] {
+            if !(a is Map)
+                continue
+            aName := a.Has("name") ? Trim(String(a["name"])) : ""
+            aUrl := a.Has("browser_download_url") ? Trim(String(a["browser_download_url"])) : ""
+            aSize := (a.Has("size") && IsNumber(a["size"])) ? Integer(a["size"]) : -1
+            if (aName = "" || aUrl = "")
+                continue
+            if (StrLower(aName) = "sha256sums.txt") {
+                shaUrl := aUrl
+            } else if (StrLower(aName) = StrLower(wantedAsset)) {
+                assetName := aName
+                assetUrl := aUrl
+                assetSize := aSize
+            }
+        }
+    }
+    return {
+        ok: (ver != ""),
+        tag: tag,
+        version: ver,
+        releaseTitle: releaseTitle,
+        url: url,
+        releaseNotes: notes,
+        assetName: assetName,
+        assetUrl: assetUrl,
+        assetSize: assetSize,
+        sha256Url: shaUrl,
+        isDraft: isDraft,
+        isPrerelease: isPre
+    }
+}
+
 ParseGitHubReleaseDetails(jsonStr, targetAssetName := "") {
     s := String(jsonStr)
+    if (IsSet(JsonCodec)) {
+        try {
+            parsedObj := JsonCodec.Parse(s)
+            if (IsObject(parsedObj) && (parsedObj is Map))
+                return _BuildReleaseDetailsFromMap(parsedObj, targetAssetName)
+        }
+    }
     if (RegExMatch(s, '"tag_name"\s*:\s*"([^"]+)"', &mTag)) {
         tag := UnescapeJsonStr(mTag[1])
     } else if (RegExMatch(s, '"name"\s*:\s*"(v?\d+\.\d+\.\d+[^"]*)"', &mName)) {
@@ -95,19 +158,62 @@ ParseGitHubReleaseTag(jsonStr) {
     return { ok: d.ok, tag: d.tag, version: d.version, url: d.url }
 }
 
+_SortAndLabelStableReleases(list) {
+    if (!IsObject(list) || !(list is Array) || list.Length == 0)
+        return list
+    ; #9: Sort strictly by SemVer descending so latest Stable is always #1 and rollback order is deterministic
+    Loop list.Length - 1 {
+        i := A_Index
+        Loop list.Length - i {
+            j := i + A_Index
+            if (CompareSemVer(list[j].version, list[i].version) > 0) {
+                tmp := list[i]
+                list[i] := list[j]
+                list[j] := tmp
+            }
+        }
+    }
+    for idx, d in list {
+        d.isLatestStable := (idx == 1)
+        d.label := (idx == 1) ? ("v" d.version " (Latest Stable)") : ("v" d.version)
+    }
+    return list
+}
+
 ParseGitHubReleaseListJson(jsonStr, targetAssetName := "") {
     out := []
     str := Trim(String(jsonStr))
     if (str = "")
         return out
+
+    ; #9: Prefer real JSON parser so top-level draft/prerelease flags are NEVER spoofed by text inside release body
+    if (IsSet(JsonCodec)) {
+        try {
+            parsed := JsonCodec.Parse(str)
+            if (IsObject(parsed) && (parsed is Map)) {
+                d := _BuildReleaseDetailsFromMap(parsed, targetAssetName)
+                if (d.ok && !d.isDraft && !d.isPrerelease && RegExMatch(d.version, "^\d+\.\d+\.\d+$"))
+                    out.Push(d)
+                return _SortAndLabelStableReleases(out)
+            }
+            if (IsObject(parsed) && (parsed is Array)) {
+                for _, item in parsed {
+                    if !(item is Map)
+                        continue
+                    d := _BuildReleaseDetailsFromMap(item, targetAssetName)
+                    if (d.ok && !d.isDraft && !d.isPrerelease && RegExMatch(d.version, "^\d+\.\d+\.\d+$"))
+                        out.Push(d)
+                }
+                return _SortAndLabelStableReleases(out)
+            }
+        }
+    }
+
     if (SubStr(str, 1, 1) = "{") {
         d := ParseGitHubReleaseDetails(str, targetAssetName)
-        if (d.ok) {
-            d.isLatestStable := true
-            d.label := "v" d.version " (Latest Stable)"
+        if (d.ok && RegExMatch(d.version, "^\d+\.\d+\.\d+$"))
             out.Push(d)
-        }
-        return out
+        return _SortAndLabelStableReleases(out)
     }
     if (SubStr(str, 1, 1) != "[")
         return out
@@ -146,15 +252,14 @@ ParseGitHubReleaseListJson(jsonStr, targetAssetName := "") {
                 braceDepth -= 1
                 if (braceDepth == 0 && objStart > 0) {
                     objStr := SubStr(str, objStart, pos - objStart + 1)
-                    isDraft := !!RegExMatch(objStr, '"draft"\s*:\s*true')
-                    isPre := !!RegExMatch(objStr, '"prerelease"\s*:\s*true')
+                    ; Strip "body" string before fallback regex check so release notes cannot spoof draft/prerelease
+                    noBody := RegExReplace(objStr, '"body"\s*:\s*"(?:\\.|[^"\\])*"', '"body":""')
+                    isDraft := !!RegExMatch(noBody, '"draft"\s*:\s*true')
+                    isPre := !!RegExMatch(noBody, '"prerelease"\s*:\s*true')
                     if (!isDraft && !isPre) {
                         d := ParseGitHubReleaseDetails(objStr, targetAssetName)
-                        if (d.ok) {
-                            d.isLatestStable := (out.Length == 0)
-                            d.label := (out.Length == 0) ? ("v" d.version " (Latest Stable)") : ("v" d.version)
+                        if (d.ok && RegExMatch(d.version, "^\d+\.\d+\.\d+$"))
                             out.Push(d)
-                        }
                     }
                     objStart := 0
                 }
@@ -162,7 +267,7 @@ ParseGitHubReleaseListJson(jsonStr, targetAssetName := "") {
         }
         pos += 1
     }
-    return out
+    return _SortAndLabelStableReleases(out)
 }
 
 ResolveStableReleaseSelection(selRel, curVer, curSha := "", targetAssetName := "", mockFixtures := "") {
@@ -201,9 +306,15 @@ ResolveStableReleaseSelection(selRel, curVer, curSha := "", targetAssetName := "
     }
 
     if (cmp == 0 && curSha != "" && shaUrl != "") {
-        stSums := (IsObject(mockFixtures) && mockFixtures.HasOwnProp("stableSumsText"))
-            ? mockFixtures.stableSumsText
-            : _FetchHttpTextSimple(shaUrl, 12000, "PresenterSync/" cur).text
+        stSums := ""
+        if (IsObject(mockFixtures) && mockFixtures.HasOwnProp("stableSumsText")) {
+            stSums := mockFixtures.stableSumsText
+        } else {
+            sResp := _FetchHttpTextSimple(shaUrl, 12000, "PresenterSync/" cur)
+            if (!sResp.ok)
+                sResp := _FetchHttpTextSimple(shaUrl, 12000, "PresenterSync/" cur)
+            stSums := sResp.text
+        }
         stableSha := ParseSha256SumsText(stSums, aName)
         if (stableSha != "" && stableSha != curSha) {
             hdr := "Stable · v" selRel.version " · Handoff Available"
@@ -213,7 +324,7 @@ ResolveStableReleaseSelection(selRel, curVer, curSha := "", targetAssetName := "
                 latest: selRel.version, updateAvailable: true, rollbackAvailable: false, reinstallAvailable: false, isAlreadyInstalled: false,
                 url: relUrl, releaseNotes: relNotes, fullTitle: relTitle, description: relNotes, infoBoxText: infoTxt,
                 assetName: aName, assetUrl: aUrl, assetSize: aSize, sha256Url: shaUrl,
-                statusHeadline: "Install Stable v" selRel.version " (replaces Nightly build)",
+                statusHeadline: "Install Stable v" selRel.version " (replaces local/Nightly build)",
                 primaryActionLabel: "Install Stable v" selRel.version
             }
         }
@@ -818,8 +929,14 @@ PerformAtomicExeSwapAndRelaunch(currentExePath, newExePath, args := "", shouldRe
 
     oldExePath := currentExePath ".old"
     try FileDelete(oldExePath)
-    if (FileExist(oldExePath))
-        return { ok: false, reason: "Existing .old backup is locked; retry after closing other instances." }
+    if (FileExist(oldExePath)) {
+        ; #9: If Defender/Explorer momentarily locks the prior .old file after a rapid rollback,
+        ; use a unique timestamped .old.<tick> backup path (cleaned on next launch via --cleanup-old-exe).
+        oldExePath := currentExePath ".old." A_TickCount
+        try FileDelete(oldExePath)
+        if (FileExist(oldExePath))
+            return { ok: false, reason: "Existing .old backup is locked; retry after closing other instances." }
+    }
 
     movedCurrent := false
     try {
@@ -934,6 +1051,8 @@ DownloadVerifyAndStageWindowsUpdate(updRes, destPath, onStatus := "", onProgress
         if (IsObject(onStatus))
             onStatus.Call("Fetching SHA256SUMS.txt...")
         sumsResp := _FetchHttpTextSimple(updRes.sha256Url)
+        if (!sumsResp.ok)
+            sumsResp := _FetchHttpTextSimple(updRes.sha256Url)
         if (!sumsResp.ok)
             return { ok: false, cancelled: false, shaVerified: false, reason: "Failed to fetch SHA256SUMS.txt (HTTP " sumsResp.status ")." }
         expectedSha := ParseSha256SumsText(sumsResp.text, assetNm)
@@ -1076,7 +1195,8 @@ ShowWindowsUpdateAvailableDialog(updRes, cfg := "") {
     Theme.RegisterControl(dlg, lblHeadline, "Text")
 
     dlg.SetFont("s9 w400 norm", Theme.UiFont)
-    subLine := "Installed: v" activeRes.current "   |   Channel: " (isNightly ? "Nightly Release" : "Stable Release")
+    isLocalHandoff := (activeRes.HasOwnProp("status") && activeRes.status = "stable_handoff")
+    subLine := "Installed: v" activeRes.current (isLocalHandoff ? " (Local/Nightly)" : "") "   |   Channel: " (isNightly ? "Nightly Release" : "Stable Release")
         . (activeRes.sha256Url != "" ? "   |   SHA-256 Protected" : "")
     lblSub := dlg.Add("Text", "w440", subLine)
     Theme.RegisterControl(dlg, lblSub, "Text", "muted")
@@ -1403,6 +1523,7 @@ CheckForUpdates(currentVer := "", mockResponseJson := "", silent := true, target
         httpOk := true
     } else {
         for apiUrl in [
+            "https://api.github.com/repos/SaabithJiffry/PresenterSync/releases?per_page=15",
             "https://api.github.com/repos/SaabithJiffry/PresenterSync/releases?per_page=15",
             "https://api.github.com/repos/SaabithJiffry/PresenterSync/releases/latest",
             "https://api.github.com/repos/SaabithJiffry/PresenterSync/tags"
