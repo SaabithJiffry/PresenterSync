@@ -1380,12 +1380,6 @@ HotkeyFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
     }
     if (uMsg == 0x0014) ; WM_ERASEBKGND
         return 1
-    if (uMsg == 0x000C) { ; WM_SETTEXT — update caption without classic ButtonWndProc direct paint
-        res := DllCall("user32\DefWindowProcW", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
-        if (DllCall("user32\IsWindowVisible", "Ptr", hwnd, "Int"))
-            DllCall("user32\InvalidateRect", "Ptr", hwnd, "Ptr", 0, "Int", 0)
-        return res
-    }
     if (uMsg == 0x0318 && wParam) ; WM_PRINTCLIENT
         return _PaintHotkeyToDC(hwnd, wParam)
 
@@ -1554,12 +1548,6 @@ TabFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
     }
     if (uMsg == 0x0014) ; WM_ERASEBKGND
         return 1
-    if (uMsg == 0x000C) { ; WM_SETTEXT — update caption without classic ButtonWndProc direct paint
-        res := DllCall("user32\DefWindowProcW", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
-        if (DllCall("user32\IsWindowVisible", "Ptr", hwnd, "Int"))
-            DllCall("user32\InvalidateRect", "Ptr", hwnd, "Ptr", 0, "Int", 0)
-        return res
-    }
     if (uMsg == 0x0318 && wParam) ; WM_PRINTCLIENT
         return _PaintTabToDC(hwnd, wParam)
 
@@ -1918,12 +1906,6 @@ HeaderFluentSubclassProc(hwnd, uMsg, wParam, lParam, uIdSubclass, dwRefData) {
     }
     if (uMsg == 0x0014) ; WM_ERASEBKGND
         return 1
-    if (uMsg == 0x000C) { ; WM_SETTEXT — update caption without classic ButtonWndProc direct paint
-        res := DllCall("user32\DefWindowProcW", "Ptr", hwnd, "UInt", uMsg, "Ptr", wParam, "Ptr", lParam, "Ptr")
-        if (DllCall("user32\IsWindowVisible", "Ptr", hwnd, "Int"))
-            DllCall("user32\InvalidateRect", "Ptr", hwnd, "Ptr", 0, "Int", 0)
-        return res
-    }
     if (uMsg == 0x0318 && wParam) ; WM_PRINTCLIENT
         return _PaintHeaderToDC(hwnd, wParam, dwRefData)
     if (uMsg == 0x000F) { ; WM_PAINT
