@@ -263,6 +263,8 @@ AssertTrue(hasCornerSpec, "R3-4: CornerStyle registered in Config.GetProfileFiel
 ccSrc := FileRead(A_ScriptDir "\..\Lib\ControlCenter.ahk")
 AssertTrue(InStr(ccSrc, '"ddlCornerStyle"') > 0 && InStr(ccSrc, 'corner corners style sleek pill rounded crisp') > 0, "R3-4: ControlCenter Quick Search indexes ddlCornerStyle with corner/sleek/pill/rounded/crisp")
 AssertTrue(InStr(remSrc, 'key: "CornerStyle"') > 0 && InStr(remSrc, 'SetRemoteCornerStyle') > 0 && InStr(remSrc, 'Crisp (Subtle)') > 0, "R3-4: Windows Remote registers CornerStyle allowlist, migration, and 3-level Tray submenu")
+AssertTrue(InStr(remSrc, 'ddlRemCornerStyle') > 0 && InStr(remSrc, 'WindowFit.RegisterAnchor(dlg, ddlRemCornerStyle') > 0, "R4-V1: ShowRemoteConnectionUI exposes 3-level Corner Style dropdown anchored via WindowFit")
+AssertTrue(InStr(webHtml, '.ddBtn{min-height:44px;min-width:44px') > 0 && !InStr(webHtml, 'id="stTmrPauseBtn" type="button" class="sm role-ctl" style="min-height:36px"'), "R4-V2: Web Remote Dual-Deck and Stage Timer mobile touch targets >= 44px")
 
 try FileDelete(tmpIni)
 try FileAppend("PASS=" passed " FAIL=" failed "`n", "*")

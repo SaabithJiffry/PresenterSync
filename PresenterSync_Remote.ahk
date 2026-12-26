@@ -5754,6 +5754,14 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     ddlDualDeckRole := AddThemedCtrl(dlg, "DropDownList", "x+6 yp w244 Choose" ddRoleIdx, ddRoleLabels, "DropDownList")
     AddThemedCtrl(dlg, "Text", "xm y+4 w360", "Tip: Use 'Local Dual' for 2 local decks (POWERPNT.EXE /x).", "Text", "muted")
 
+    remCornerLabels := ["Pill", "Rounded", "Crisp (Subtle)"]
+    remCornerValues := ["pill", "rounded", "crisp"]
+    curRemCorner := NormalizeCornerStyle(cfg.HasOwnProp("CornerStyle") ? cfg.CornerStyle : "", cfg.HasOwnProp("SleekCorners") ? cfg.SleekCorners : false)
+    remCornerIdx := (curRemCorner = "pill") ? 1 : ((curRemCorner = "crisp") ? 3 : 2)
+    AddThemedCtrl(dlg, "Text", "xm y+8 w110 h22 +0x200", "Corner Style:", "Text")
+    ddlRemCornerStyle := AddThemedCtrl(dlg, "DropDownList", "x+6 yp w244 Choose" remCornerIdx, remCornerLabels, "DropDownList")
+    ddlRemCornerStyle.OnEvent("Change", (*) => SetRemoteCornerStyle(cfg, state, remCornerValues[Max(1, Min(remCornerValues.Length, ddlRemCornerStyle.Value))]))
+
     statusTxt := AddThemedCtrl(dlg, "Text", "xm w360 y+10 Center", "Status: Ready to pair, test, or connect", "Text", "muted")
 
     ApplyPairResultToDialog(pairRes) {
@@ -6086,6 +6094,12 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
         cfg.WriteBool("Appearance", "ExcludeFromCapture", cfg.ExcludeFromCapture)
         cfg.DualDeckRole := ddRoles[Max(1, Min(ddRoles.Length, ddlDualDeckRole.Value))]
         cfg.Write("DualDeck", "DualDeckRole", cfg.DualDeckRole)
+        selCorner := remCornerValues[Max(1, Min(remCornerValues.Length, ddlRemCornerStyle.Value))]
+        cfg.CornerStyle := selCorner
+        cfg.SleekCorners := (selCorner = "pill")
+        cfg._cornerStyleExplicit := true
+        cfg.Write("Appearance", "CornerStyle", selCorner)
+        cfg.WriteBool("Appearance", "SleekCorners", cfg.SleekCorners)
         if (IsSet(CaptureSafety))
             CaptureSafety.SyncGlobalCaptureExclusion(cfg.ExcludeFromCapture, state, cfg)
         cfg.WriteBool("Alerts", "EnableAlertNotifications", cfg.EnableAlertNotifications)
@@ -6150,6 +6164,8 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     WindowFit.RegisterAnchor(dlg, lblExcludeHint, {W: 1})
     WindowFit.RegisterAnchor(dlg, btnRemExportPrefs, {FX: 0.0, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, btnRemImportPrefs, {FX: 0.5, FW: 0.5})
+    WindowFit.RegisterAnchor(dlg, ddlDualDeckRole, {W: 1})
+    WindowFit.RegisterAnchor(dlg, ddlRemCornerStyle, {W: 1})
     WindowFit.RegisterAnchor(dlg, statusTxt, {W: 1})
     WindowFit.RegisterAnchor(dlg, btnTest, {FX: 0.0, FW: 0.5})
     WindowFit.RegisterAnchor(dlg, btnGuide, {FX: 0.5, FW: 0.5})
