@@ -860,6 +860,7 @@ AppConfig := RemoteConfig()
 if (IsSet(CaptureSafety)) {
     CaptureSafety.SetGlobalExclude(AppConfig.ExcludeFromCapture)
     CaptureSafety.ForcePrimaryMonitorPopups := true ; #3: Pin ALL Windows Remote alerts strictly to OS Main / Primary Display
+    CaptureSafety.SetAlertsEnabled(AppConfig.EnableAlertNotifications)
 }
 Theme.Init(AppConfig.ThemeMode)
 AppState := RemoteState(AppConfig)
@@ -3214,6 +3215,8 @@ ToggleRemoteAlertNotifications(cfg, state, newVal := "") {
     cfg.EnableAlertNotifications := nextOn
     if (cfg.HasMethod("WriteBool"))
         cfg.WriteBool("Alerts", "EnableAlertNotifications", nextOn)
+    if (IsSet(CaptureSafety))
+        CaptureSafety.SetAlertsEnabled(nextOn)
     if (!nextOn && IsObject(state)) {
         HideRemoteFreezeBanner(state)
         HideRemoteDeadMicBanner(state)
@@ -5737,8 +5740,10 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
     OnRemoteExcludeToggle(*) {
         cfg.ExcludeFromCapture := !!chkExcludeCapture.Value
         try cfg.WriteBool("Appearance", "ExcludeFromCapture", cfg.ExcludeFromCapture)
-        if (IsSet(CaptureSafety))
+        if (IsSet(CaptureSafety)) {
             CaptureSafety.SyncGlobalCaptureExclusion(cfg.ExcludeFromCapture, state, cfg)
+            CaptureSafety.SetAlertsEnabled(cfg.EnableAlertNotifications)
+        }
         try BuildRemoteTrayMenu(cfg, state)
     }
     chkExcludeCapture.OnEvent("Click", OnRemoteExcludeToggle)
@@ -6121,8 +6126,10 @@ ShowRemoteConnectionUI(cfg, state, isInitialBoot := false) {
         cfg._cornerStyleExplicit := true
         cfg.Write("Appearance", "CornerStyle", selCorner)
         cfg.WriteBool("Appearance", "SleekCorners", cfg.SleekCorners)
-        if (IsSet(CaptureSafety))
+        if (IsSet(CaptureSafety)) {
             CaptureSafety.SyncGlobalCaptureExclusion(cfg.ExcludeFromCapture, state, cfg)
+            CaptureSafety.SetAlertsEnabled(cfg.EnableAlertNotifications)
+        }
         cfg.WriteBool("Alerts", "EnableAlertNotifications", cfg.EnableAlertNotifications)
         cfg.WriteBool("Alerts", "AlertMicMutedVoice", cfg.AlertMicMutedVoice)
         cfg.WriteBool("Appearance", "EnableVoiceWhileMutedAlert", cfg.EnableVoiceWhileMutedAlert)

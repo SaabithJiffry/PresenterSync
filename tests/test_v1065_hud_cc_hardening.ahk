@@ -476,6 +476,83 @@ try {
     try bCard2.Destroy()
 }
 
+; ==============================================================================
+; SECTION 7: Bottom-Edge Vertical-Extended Safety & Master Alert Notifications Switch
+; ==============================================================================
+; 7a. Bottom-edge clamping: tall banner stack near Primary workBottom NEVER spills micro-toast onto a vertically-below extended monitor
+simPrimaryWa := { left: 0, top: 0, right: 1920, bottom: 1040 }
+tallBanner := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "S7TallStack")
+tallBanner.Show("x400 y960 w480 h70 NoActivate")
+try {
+    CaptureSafety.ClearAlertBannerStack()
+    CaptureSafety._AlertStack := [{ key: "s7_bottom", hwnd: tallBanner.Hwnd, priority: 10, anchorState: "", usePrimaryOnly: true }]
+    mtBot := CaptureSafety.ComputeMicroToastPos(320, 34, simPrimaryWa)
+    AssertTrue(mtBot.y >= simPrimaryWa.top && (mtBot.y + mtBot.h) <= simPrimaryWa.bottom, "S7: Micro-toast below near-bottom stack clamps strictly inside Primary workBottom (y=" mtBot.y " h=" mtBot.h " <= 1040)")
+    AssertTrue(mtBot.x >= simPrimaryWa.left && (mtBot.x + mtBot.w) <= simPrimaryWa.right, "S7: Micro-toast clamps strictly inside Primary left/right bounds")
+    ; Narrow high-DPI Primary monitor layout stays inside workW - 24
+    narrowLay := CaptureSafety.GetStandardBannerLayout({ left: 0, top: 0, right: 900, bottom: 520 })
+    AssertTrue(narrowLay.cardW <= 480 && narrowLay.cardW >= 280 && narrowLay.textW < narrowLay.cardW, "S7: GetStandardBannerLayout clamps safely for narrow/high-DPI screens (cardW=" narrowLay.cardW ")")
+} finally {
+    CaptureSafety.ClearAlertBannerStack()
+    try tallBanner.Destroy()
+}
+
+; 7b. Windows Primary Master EnableAlertNotifications switch (default ON -> OFF suppresses 100% banners/toasts & dismisses active -> ON restores)
+AssertTrue(cfg.EnableAlertNotifications == true, "S7: Primary Config.EnableAlertNotifications defaults to true")
+AssertTrue(CaptureSafety.AlertsEnabled == true, "S7: CaptureSafety.AlertsEnabled defaults to true")
+
+; Portable Prefs profile specs include EnableAlertNotifications
+hasAlertSpec := false
+for _, sp in cfg.GetProfileFieldSpecs() {
+    if (sp.prop = "EnableAlertNotifications")
+        hasAlertSpec := true
+}
+AssertTrue(hasAlertSpec, "S7: EnableAlertNotifications registered in Portable Prefs GetProfileFieldSpecs()")
+
+; Quick Search discovers Master Enable Alert Notifications checkbox on Tab 6
+for _, aq in ["alert", "notifications", "mute alerts", "disable"] {
+    ahits := FilterControlCenterSearchIndex(aq)
+    foundMaster := false
+    for _, h in ahits {
+        if (h.tab == 6 && h.key = "chkEnableAlertNotif")
+            foundMaster := true
+    }
+    AssertTrue(foundMaster, "S7: Quick Search query '" aq "' finds Tab 6 Master Enable Alert Notifications")
+}
+
+; Open active alert + micro-toast, then toggle Master OFF -> active banners dismissed + all new banners/toasts suppressed
+AssertTrue(ShowCaptureSafeMicroToast("Visible before mute", 2000, 0), "S7: Micro-toast renders when Master Alerts ON")
+AssertTrue(ShowOsMicMutedBanner(cfg, state, true), "S7: OS Mic Muted banner renders when Master Alerts ON")
+AssertTrue(IsObject(state._osMicAlertBannerGui), "S7: Active OS Mic banner exists before Master OFF")
+
+AssertTrue(TogglePrimaryAlertNotifications(cfg, state, false) == false, "S7: TogglePrimaryAlertNotifications(false) returns false")
+AssertTrue(cfg.EnableAlertNotifications == false && cfg.ReadBool("Settings", "EnableAlertNotifications", true) == false, "S7: Master OFF persisted to INI")
+AssertTrue(CaptureSafety.AlertsEnabled == false, "S7: CaptureSafety.AlertsEnabled synced to false")
+AssertTrue(!IsObject(state._osMicAlertBannerGui) || state._osMicAlertBannerGui = "", "S7: Turning Master OFF immediately dismisses active OS Mic banner")
+AssertTrue(ShowCaptureSafeMicroToast("Suppressed toast", 2000, 0) == false, "S7: ShowCaptureSafeMicroToast suppressed when Master OFF")
+AssertTrue(ShowOsMicMutedBanner(cfg, state, true) == false, "S7: ShowOsMicMutedBanner suppressed when Master OFF")
+AssertTrue(ShowMicNoSignalBanner(cfg, state) == false, "S7: ShowMicNoSignalBanner suppressed when Master OFF")
+AssertTrue(ShowRecReminderBanner(cfg, state, "paused_speaking") == false, "S7: ShowRecReminderBanner suppressed when Master OFF")
+AssertTrue(ShowSceneFreezeBanner(cfg, state, "frozen", "Cam", "static") == false, "S7: ShowSceneFreezeBanner suppressed when Master OFF")
+AssertTrue(ShowStageNudgeBanner("Suppressed nudge", "F59E0B", 2000, "Test") == false, "S7: ShowStageNudgeBanner suppressed when Master OFF")
+AssertTrue(TriggerTestAlertSandbox(cfg, state, "Feed Frozen", false).shown == false, "S7: TriggerTestAlertSandbox local banner suppressed when Master OFF")
+
+; Layer 1 Mic Pill OS-muted glass indicator remains active even when pop-up alerts are OFF
+state.osMicMuted := true
+cfg.EnableOsMuteDriftWatchdog := true
+AssertTrue(IsPrimaryOsMicGlowActive(cfg, state) == true, "S7: Mic Pill OS-muted HUD tint stays active while pop-up alerts are OFF")
+state.osMicMuted := false
+
+; Toggle Master back ON -> alerts and micro-toasts restore cleanly
+AssertTrue(TogglePrimaryAlertNotifications(cfg, state, true) == true, "S7: TogglePrimaryAlertNotifications(true) restores ON")
+AssertTrue(cfg.EnableAlertNotifications == true && CaptureSafety.AlertsEnabled == true, "S7: Master ON persisted and synced to CaptureSafety")
+AssertTrue(ShowCaptureSafeMicroToast("Restored toast", 1200, 0) == true, "S7: ShowCaptureSafeMicroToast works again after Master ON")
+HideCaptureSafeMicroToast()
+
+; Static contract checks for Primary Tray/Mic-Pill menu & Remote CaptureSafety.SetAlertsEnabled sync
+AssertTrue(InStr(primSrc5, 'TogglePrimaryAlertNotifications(cfg, state)') > 0 && InStr(primSrc5, 'CaptureSafety.SetAlertsEnabled(AppConfig.EnableAlertNotifications)') > 0, "S7: Windows Primary wires startup & Tray/Mic-Pill Master Alert Notifications toggle")
+AssertTrue(InStr(remSrc5, 'CaptureSafety.SetAlertsEnabled(AppConfig.EnableAlertNotifications)') > 0 && InStr(remSrc5, 'CaptureSafety.SetAlertsEnabled(nextOn)') > 0, "S7: Windows Remote syncs CaptureSafety.SetAlertsEnabled on startup, toggle, and dialog save")
+
 ; Cleanup HUD GUIs & temp INI
 state.StopAllTimers()
 for g in GetHudGuiList(state) {

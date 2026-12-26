@@ -1626,6 +1626,7 @@ StartBackgroundUpdateChecker(cfg, targetAssetName := "", intervalSeconds := 8640
                     if (parsed.ok && CompareSemVer(parsed.version, cur) > 0) {
                         skipped := cfg.HasOwnProp("SkippedUpdateVersion") ? cfg.SkippedUpdateVersion : ""
                         if (parsed.version != skipped)
+                        if (!IsSet(CaptureSafety) || CaptureSafety.AlertsEnabled)
                             TrayTip("PresenterSync v" parsed.version " is available! Open Tray -> Check for Updates... to 1-click install.", "PresenterSync Update Ready", 1)
                     }
                 }

@@ -2383,6 +2383,14 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
             cfg.AutoCheckUpdates := !!vals.AutoCheckUpdates
             cfg.WriteBool("Settings", "AutoCheckUpdates", cfg.AutoCheckUpdates)
         }
+        if vals.HasOwnProp("EnableAlertNotifications") {
+            cfg.EnableAlertNotifications := !!vals.EnableAlertNotifications
+            cfg.WriteBool("Settings", "EnableAlertNotifications", cfg.EnableAlertNotifications)
+            if (IsSet(CaptureSafety))
+                CaptureSafety.SetAlertsEnabled(cfg.EnableAlertNotifications)
+            if (!cfg.EnableAlertNotifications && IsSet(DismissAllPrimaryAlertBanners))
+                try DismissAllPrimaryAlertBanners(state)
+        }
         if vals.HasOwnProp("UpdateChannel") {
             cfg.UpdateChannel := (StrLower(Trim(String(vals.UpdateChannel))) = "nightly") ? "Nightly" : "Stable"
             cfg.Write("Settings", "UpdateChannel", cfg.UpdateChannel)
@@ -2491,6 +2499,7 @@ GetControlCenterSearchIndex() {
         { tab: 6, key: "ddlUpdChannel", label: "Update Channel (Stable / Nightly)", keywords: "updater update channel stable nightly github" },
         { tab: 6, key: "btnPreFlightCC", label: "Pre-Flight Readiness Check", keywords: "preflight rehearsal readiness check go live" },
         { tab: 6, key: "btnKioskPinCC", label: "Kiosk PIN Lock", keywords: "kiosk pin lock security" },
+        { tab: 6, key: "chkEnableAlertNotif", label: "Enable Alert Notifications (Master)", keywords: "alert alerts notifications master mute alerts disable silence popups banners toasts" },
         { tab: 6, key: "btnExportBundleCC", label: "Export / Import Preferences (JSON)", keywords: "export import backup laptop settings json bundle" },
         { tab: 6, key: "ddlTestAlert", label: "Test Alerts & Preview HUD Sandbox", keywords: "test alerts preview sandbox virtual desktop banner" }
     ]
@@ -3211,9 +3220,12 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     Theme.RegisterControl(ccGui, btnPreFlightCC, "Button", "tabButton")
     btnPreFlightCC.OnEvent("Click", (*) => (IsSet(ShowPreFlightReadinessDialog) ? ShowPreFlightReadinessDialog(cfg, state) : ShowPreFlightRehearsalDialog(cfg, state)))
 
-    btnKioskPinCC := ccGui.Add("Button", "x32 y354 w220 h30", "Set / Clear Kiosk PIN...")
+    btnKioskPinCC := ccGui.Add("Button", "x32 y354 w176 h30", "Set / Clear Kiosk PIN...")
     Theme.RegisterControl(ccGui, btnKioskPinCC, "Button", "tabButton")
     btnKioskPinCC.OnEvent("Click", (*) => OpenSetClearKioskPinDialog(cfg, state))
+
+    chkEnableAlertNotif := ccGui.Add("Checkbox", "x216 y358 w206 h22" ((!cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications) ? " Checked" : ""), "Enable Alert Notifications")
+    Theme.RegisterControl(ccGui, chkEnableAlertNotif, "Checkbox", "tabText")
 
     btnExportBundleCC := ccGui.Add("Button", "x430 y390 w122 h30", "Export Prefs...")
     btnImportBundleCC := ccGui.Add("Button", "x558 y390 w122 h30", "Import Prefs...")
@@ -3304,7 +3316,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         "edRelayBaseUrl", edRelayBaseUrl, "edQuickNudgePresets", edQuickNudgePresets,
         "chkEnableRemoteConn", chkEnableRemoteConn, "ddlProfile", ddlProfile,
         "edHkResetScene", edHkResetScene, "chkStartup", chkStartup, "ddlUpdChannel", ddlUpdChannel,
-        "btnPreFlightCC", btnPreFlightCC, "btnKioskPinCC", btnKioskPinCC,
+        "btnPreFlightCC", btnPreFlightCC, "btnKioskPinCC", btnKioskPinCC, "chkEnableAlertNotif", chkEnableAlertNotif,
         "btnExportBundleCC", btnExportBundleCC, "ddlTestAlert", ddlTestAlert
     )
     JumpToSearchMatch(matchIdx := 0) {
@@ -3357,6 +3369,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     ccGui._searchUpdateFn := UpdateCcSearchMatches
     ccGui._chkStreamHud := chkStreamHud
     ccGui._chkShowStreamHudTab4 := chkShowStreamHudTab4
+    ccGui._chkEnableAlertNotif := chkEnableAlertNotif
     ccGui._applyClickFn := OnApplyClick
 
     SyncControlsFromConfig() {
@@ -3481,6 +3494,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         edHkResetScene.Value := cfg.ResetSceneHotkey
         chkStartup.Value := cfg.StartWithWindows ? 1 : 0
         chkAutoUpd.Value := cfg.AutoCheckUpdates ? 1 : 0
+        chkEnableAlertNotif.Value := (!cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications) ? 1 : 0
         isNightly := (cfg.HasOwnProp("UpdateChannel") && StrLower(cfg.UpdateChannel) = "nightly")
         ddlUpdChannel.Choose(isNightly ? 2 : 1)
         lblUpdNightlyWarn.Visible := isNightly
@@ -3625,6 +3639,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
             ResetSceneHotkey: edHkResetScene.Value,
             StartWithWindows: chkStartup.Value,
             AutoCheckUpdates: chkAutoUpd.Value,
+            EnableAlertNotifications: chkEnableAlertNotif.Value,
             UpdateChannel: (ddlUpdChannel.Value == 2) ? "Nightly" : "Stable"
         }
         invalidKeys := []

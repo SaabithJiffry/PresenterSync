@@ -646,13 +646,49 @@ _EmitWatchdogAlert(cfg, state, diagCat, diagEvt, diagDetail, timelineMsg, banner
         ShowStageNudgeBanner(bannerMsg, accentHex, durationMs, sender)
 }
 
+DismissAllPrimaryAlertBanners(state := "") {
+    if (IsSet(HideStageNudgeBanner))
+        try HideStageNudgeBanner()
+    if (IsSet(HideCaptureSafeMicroToast))
+        try HideCaptureSafeMicroToast()
+    if (IsObject(state)) {
+        try DismissOsMicMutedBanner(state)
+        try DismissMicNoSignalBanner(state)
+        try DismissRecReminderBanner(state)
+        if (IsSet(HideSceneFreezeBanner))
+            try HideSceneFreezeBanner(state)
+        try HidePrimaryVersionMismatchBanner(state)
+    }
+}
+
+TogglePrimaryAlertNotifications(cfg, state := "", newVal := "") {
+    if (!IsObject(cfg))
+        return false
+    nextOn := (newVal = "") ? !(cfg.HasOwnProp("EnableAlertNotifications") ? !!cfg.EnableAlertNotifications : true) : !!newVal
+    cfg.EnableAlertNotifications := nextOn
+    if (cfg.HasMethod("WriteBool"))
+        cfg.WriteBool("Settings", "EnableAlertNotifications", nextOn)
+    if (IsSet(CaptureSafety))
+        CaptureSafety.SetAlertsEnabled(nextOn)
+    if (!nextOn)
+        DismissAllPrimaryAlertBanners(state)
+    if (IsObject(state)) {
+        if (state.HasOwnProp("rebuildTrayFn") && state.rebuildTrayFn)
+            try state.rebuildTrayFn.Call()
+        if (state.HasOwnProp("refreshHelpFn") && state.refreshHelpFn)
+            try state.refreshHelpFn.Call()
+    }
+    return nextOn
+}
+
 ; Strictly isolated [TEST] alert sandbox: uses the real capture-safe, Virtual-Desktop-aware,
 ; single-monitor-clamped banner pipeline (3s auto-dismiss) without mutating OBS/HUD/Timeline state.
 TriggerTestAlertSandbox(cfg, state, alertLabel := "Feed Frozen", forwardToRemotes := true) {
     spec := ResolveTestAlertSpec(alertLabel)
     isPrimOnly := spec.HasOwnProp("primaryOnly") && spec.primaryOnly
     shown := false
-    if (!IsObject(state) || !state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners) {
+    alertsAllowed := (!IsSet(CaptureSafety) || CaptureSafety.AreAlertsEnabled(cfg))
+    if (alertsAllowed && (!IsObject(state) || !state.HasOwnProp("suppressNudgeBanners") || !state.suppressNudgeBanners)) {
         if (spec.category = "os_mic_muted" && IsSet(ShowOsMicMutedBanner)) {
             shown := !!ShowOsMicMutedBanner(cfg, state, true)
         } else if (IsSet(ShowStageNudgeBanner)) {
@@ -1632,6 +1668,11 @@ GetActiveMonitorWorkArea(state := "") {
 
 _RenderStageNudgeBannerNow(msgText, accentHex := "F59E0B", durationMs := 4500, senderTxt := "", prio := 0) {
     global g_StageNudgeGui, g_StageNudgeHideFn, g_StageNudgeActivePriority, g_StageNudgeActiveMsg
+    if (IsSet(CaptureSafety) && !CaptureSafety.AlertsEnabled) {
+        if (IsSet(HideStageNudgeBanner))
+            try HideStageNudgeBanner()
+        return false
+    }
     fullText := (senderTxt != "") ? (senderTxt ": " msgText) : msgText
     g_StageNudgeActivePriority := prio
     g_StageNudgeActiveMsg := msgText
@@ -2196,6 +2237,10 @@ UnmuteOsMicFromPrimary(cfg, state, verifyDelayMs := 250) {
 ShowOsMicMutedBanner(cfg, state, isTest := false) {
     if (!IsObject(state))
         return false
+    if (IsSet(CaptureSafety) && !CaptureSafety.AreAlertsEnabled(cfg)) {
+        DismissOsMicMutedBanner(state)
+        return false
+    }
     isLiveCritical := isTest ? true : !(state.HasOwnProp("isMuted") && state.isMuted)
     devName := (state.HasOwnProp("osMicDeviceName") && Trim(String(state.osMicDeviceName)) != "") ? Trim(String(state.osMicDeviceName)) : "Default Microphone"
     if (isTest)
@@ -2674,6 +2719,10 @@ DismissMicNoSignalBanner(state := "", *) {
 ShowMicNoSignalBanner(cfg, state) {
     if (!IsObject(state))
         return false
+    if (IsSet(CaptureSafety) && !CaptureSafety.AreAlertsEnabled(cfg)) {
+        DismissMicNoSignalBanner(state)
+        return false
+    }
     if (state.HasOwnProp("_deadMicBannerGui") && IsObject(state._deadMicBannerGui)) {
         try {
             if (WinExist("ahk_id " state._deadMicBannerGui.Hwnd)) {
@@ -2929,6 +2978,10 @@ DismissRecReminderBanner(state := "", *) {
 ShowRecReminderBanner(cfg, state, mode := "paused_speaking") {
     if (!IsObject(state))
         return false
+    if (IsSet(CaptureSafety) && !CaptureSafety.AreAlertsEnabled(cfg)) {
+        DismissRecReminderBanner(state)
+        return false
+    }
     isPaused := (mode = "paused_speaking")
     if (state.HasOwnProp("_recReminderBannerGui") && IsObject(state._recReminderBannerGui)) {
         try {
@@ -4512,6 +4565,10 @@ ShowPrimaryVersionMismatchBanner(cfg, state, peerId, peerName, peerVer) {
         return false
     if (!RecordVersionMismatchPromptOnce(state, peerId, peerVer))
         return false
+    if (IsSet(CaptureSafety) && !CaptureSafety.AreAlertsEnabled(cfg)) {
+        HidePrimaryVersionMismatchBanner(state)
+        return false
+    }
     if (IsSet(g_IsTestMode) && g_IsTestMode)
         return true
     HidePrimaryVersionMismatchBanner(state)

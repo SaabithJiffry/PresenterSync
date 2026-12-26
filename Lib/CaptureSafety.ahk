@@ -16,6 +16,7 @@ class CaptureSafety {
     static LastMode := ""
     static GlobalExcludeEnabled := true
     static ForcePrimaryMonitorPopups := true ; Pin ALL alert banners & micro-toasts strictly to OS Main / Primary Display (floating HUD pills remain free on extended displays)
+    static AlertsEnabled := true ; Master pop-up alert & micro-toast gate (keeps core HUD pills active when OFF)
     static ProtectedWindows := Map()
     static TrackedWindows := Map()
     static _MicroToastGui := ""
@@ -61,6 +62,19 @@ class CaptureSafety {
     static SetGlobalExclude(exclude) {
         this.GlobalExcludeEnabled := !!exclude
         return this.GlobalExcludeEnabled
+    }
+
+    static SetAlertsEnabled(enabled) {
+        this.AlertsEnabled := !!enabled
+        if (!this.AlertsEnabled)
+            this.HideMicroToast()
+        return this.AlertsEnabled
+    }
+
+    static AreAlertsEnabled(cfg := "") {
+        if (IsObject(cfg) && cfg.HasOwnProp("EnableAlertNotifications"))
+            return !!cfg.EnableAlertNotifications
+        return !!this.AlertsEnabled
     }
 
     static ProtectWindow(hwnd, exclude := "", osBuildOverride := "") {
@@ -522,6 +536,7 @@ class CaptureSafety {
 
     static GetAlertStackBottomPx(workRect := "") {
         maxBottom := 0
+        hasWa := IsObject(workRect) && workRect.HasOwnProp("bottom")
         rc := Buffer(16, 0)
         for _, ent in this._AlertStack {
             if (!ent.hwnd || !DllCall("user32\IsWindow", "Ptr", ent.hwnd, "Int"))
@@ -530,6 +545,8 @@ class CaptureSafety {
                 continue
             if (DllCall("user32\GetWindowRect", "Ptr", ent.hwnd, "Ptr", rc, "Int")) {
                 b := NumGet(rc, 12, "Int")
+                if (hasWa)
+                    b := Min(b, Integer(workRect.bottom))
                 if (b > maxBottom)
                     maxBottom := b
             }
@@ -698,6 +715,10 @@ class CaptureSafety {
     }
 
     static ShowMicroToast(text, durationMs := 1800, anchorHwnd := 0, exclude := "") {
+        if (!this.AlertsEnabled) {
+            this.HideMicroToast()
+            return false
+        }
         txt := Trim(String(text))
         if (txt = "") {
             this.HideMicroToast()

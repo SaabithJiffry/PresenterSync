@@ -133,6 +133,7 @@ AppConfig := Config()
 if (IsSet(CaptureSafety)) {
     CaptureSafety.SetGlobalExclude(AppConfig.ExcludeFromCapture)
     CaptureSafety.ForcePrimaryMonitorPopups := true ; Pin ALL alert banners & micro-toasts strictly to OS Main / Primary Display
+    CaptureSafety.SetAlertsEnabled(AppConfig.EnableAlertNotifications)
 }
 Theme.Init(AppConfig.ThemeMode)
 
@@ -208,6 +209,7 @@ BuildTrayMenu(cfg, state) {
         A_TrayMenu.Add("⚠ Unmute System Mic (Windows)", (*) => UnmuteOsMicFromPrimary(cfg, state))
         A_TrayMenu.Add("Open Windows Sound Settings...", (*) => OpenWindowsSoundSettings())
     }
+    _AddCheckedMenuItem(A_TrayMenu, "Alert Notifications", (*) => TogglePrimaryAlertNotifications(cfg, state), !cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications)
     A_TrayMenu.Add()
 
     ; 1. ESSENTIALS (TOP-LEVEL)
@@ -326,6 +328,8 @@ BuildTrayMenu(cfg, state) {
     AppearanceMenu.Add("Visual Style && Sizing", StyleMenu)
 
     AlertsMenu := Menu()
+    _AddCheckedMenuItem(AlertsMenu, "Alert Notifications (Master Switch)", (*) => TogglePrimaryAlertNotifications(cfg, state), !cfg.HasOwnProp("EnableAlertNotifications") || cfg.EnableAlertNotifications)
+    AlertsMenu.Add()
     _AddCheckedMenuItem(AlertsMenu, "Aggressive Mute Pulse", TogglePulse.Bind(cfg, state), cfg.AggressivePulse)
     _AddCheckedMenuItem(AlertsMenu, "Mute Audio Cue (Beep)", ToggleAudioCue.Bind(cfg, state), cfg.EnableAudioCue)
     _AddCheckedMenuItem(AlertsMenu, "Mute Status Toast", ToggleMuteToast.Bind(cfg, state), cfg.EnableMuteToast)

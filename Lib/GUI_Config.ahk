@@ -2324,6 +2324,7 @@ class Config {
     RecPausedReminderSec := 20
     EnableNotRecordingReminder := false
     NotRecordingReminderSec := 60
+    EnableAlertNotifications := true
     FreezeMonitorEnabled := true
     FreezeMonitorMode := "Auto"
     FreezeCameraThresholdSec := 6
@@ -2684,6 +2685,7 @@ class Config {
         this.RecPausedReminderSec := Max(5, Min(300, this.ReadInt("Settings", "RecPausedReminderSec", 20)))
         this.EnableNotRecordingReminder := this.ReadBool("Settings", "EnableNotRecordingReminder", false)
         this.NotRecordingReminderSec := Max(15, Min(600, this.ReadInt("Settings", "NotRecordingReminderSec", 60)))
+        this.EnableAlertNotifications := this.ReadBool("Settings", "EnableAlertNotifications", true)
         this.ShowVoiceMeter := this.ReadBool("Settings", "ShowVoiceMeter", true)
         this.ShowRecTimer := this.ReadBool("Settings", "ShowRecTimer", true)
         this.ShowStreamHud := this.ReadBool("Settings", "ShowStreamHud", false)
@@ -3009,6 +3011,7 @@ class Config {
             { sec: "Settings", key: "RecPausedReminderSec", prop: "RecPausedReminderSec", kind: "int" },
             { sec: "Settings", key: "EnableNotRecordingReminder", prop: "EnableNotRecordingReminder", kind: "bool" },
             { sec: "Settings", key: "NotRecordingReminderSec", prop: "NotRecordingReminderSec", kind: "int" },
+            { sec: "Settings", key: "EnableAlertNotifications", prop: "EnableAlertNotifications", kind: "bool" },
             { sec: "Settings", key: "ShowVoiceMeter", prop: "ShowVoiceMeter", kind: "bool" },
             { sec: "Settings", key: "ShowRecTimer", prop: "ShowRecTimer", kind: "bool" },
             { sec: "Settings", key: "ShowStreamHud", prop: "ShowStreamHud", kind: "bool" },

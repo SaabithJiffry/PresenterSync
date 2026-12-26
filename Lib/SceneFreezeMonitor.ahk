@@ -966,6 +966,10 @@ EvaluateSceneFreezeSample(cfg, state, sample, nowTick := "") {
 }
 
 ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
+    if (IsSet(CaptureSafety) && !CaptureSafety.AreAlertsEnabled(cfg)) {
+        HideSceneFreezeBanner(state)
+        return false
+    }
     fst := EnsureFreezeState(state)
     if (!IsObject(fst))
         return false
