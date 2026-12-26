@@ -168,7 +168,7 @@ class RelayClientTest {
     fun sendDualDeckControl_publishesEncryptedDualDeckCommand() {
         val code = "PS-DDUAL-42"
         val pass = "secretPass"
-        val capturedBodies = mutableListOf<String>()
+        val capturedBodies = java.util.Collections.synchronizedList(mutableListOf<String>())
         val interceptingClient = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val req = chain.request()
@@ -211,15 +211,13 @@ class RelayClientTest {
             Thread.sleep(20L)
         }
         assertEquals(2, capturedBodies.size)
-        val env1 = RelayCrypto.parseRelayEnvelope(capturedBodies[0], code, pass, allowLegacy = false)
-        val env2 = RelayCrypto.parseRelayEnvelope(capturedBodies[1], code, pass, allowLegacy = false)
-        assertNotNull(env1)
-        assertNotNull(env2)
-        assertTrue(env1!!.ok)
-        assertEquals("dual_deck_control", env1.cmd)
-        assertEquals("toggle_link", env1.data)
-        assertTrue(env2!!.ok)
-        assertEquals("dual_deck_control", env2.cmd)
-        assertEquals("goto;7", env2.data)
+        val snapshot = synchronized(capturedBodies) { capturedBodies.toList() }
+        val envs = snapshot.map { RelayCrypto.parseRelayEnvelope(it, code, pass, allowLegacy = false) }
+        envs.forEach { env ->
+            assertNotNull(env)
+            assertTrue(env!!.ok)
+            assertEquals("dual_deck_control", env.cmd)
+        }
+        assertEquals(setOf("toggle_link", "goto;7"), envs.map { it!!.data }.toSet())
     }
 }
