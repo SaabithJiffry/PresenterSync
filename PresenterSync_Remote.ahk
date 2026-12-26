@@ -1071,7 +1071,14 @@ ApplyRemoteRelayTelemetryPacket(cfg, state, telObj) {
         sceneFreezeState: telObj.HasOwnProp("sceneFreezeState") ? telObj.sceneFreezeState : "ok",
         sceneFreezeSource: telObj.HasOwnProp("sceneFreezeSource") ? telObj.sceneFreezeSource : "",
         sceneFreezeReason: telObj.HasOwnProp("sceneFreezeReason") ? telObj.sceneFreezeReason : "",
-        sceneFreezeSinceMs: telObj.HasOwnProp("sceneFreezeSinceMs") ? Max(0, Integer(telObj.sceneFreezeSinceMs)) : 0
+        sceneFreezeSinceMs: telObj.HasOwnProp("sceneFreezeSinceMs") ? Max(0, Integer(telObj.sceneFreezeSinceMs)) : 0,
+        dualDeckEnabled: telObj.HasOwnProp("dualDeckEnabled") ? !!telObj.dualDeckEnabled : (state.HasOwnProp("dualDeckEnabled") ? !!state.dualDeckEnabled : false),
+        dualDeckMode: telObj.HasOwnProp("dualDeckMode") ? String(telObj.dualDeckMode) : (state.HasOwnProp("dualDeckMode") ? String(state.dualDeckMode) : "Off"),
+        dualDeckLinked: telObj.HasOwnProp("dualDeckLinked") ? !!telObj.dualDeckLinked : (state.HasOwnProp("dualDeckLinked") ? !!state.dualDeckLinked : true),
+        dualDeckLabelA: telObj.HasOwnProp("dualDeckLabelA") ? String(telObj.dualDeckLabelA) : (state.HasOwnProp("dualDeckLabelA") ? String(state.dualDeckLabelA) : "Deck A"),
+        dualDeckLabelB: telObj.HasOwnProp("dualDeckLabelB") ? String(telObj.dualDeckLabelB) : (state.HasOwnProp("dualDeckLabelB") ? String(state.dualDeckLabelB) : "Deck B"),
+        dualDeckSlideA: telObj.HasOwnProp("dualDeckSlideA") ? Max(0, Integer(telObj.dualDeckSlideA)) : (state.HasOwnProp("dualDeckSlideA") ? Integer(state.dualDeckSlideA) : 0),
+        dualDeckSlideB: telObj.HasOwnProp("dualDeckSlideB") ? Max(0, Integer(telObj.dualDeckSlideB)) : (state.HasOwnProp("dualDeckSlideB") ? Integer(state.dualDeckSlideB) : 0)
     })
     UpdateRemoteLocalRecTimer(state)
 }
@@ -2633,6 +2640,8 @@ SendRemoteBridgeDeckCommand(cfg, state, actionType) {
     }
     ; Refinement #2: Bidirectional Remote-Origin Dual-Deck Sync (advance local + fan out upstream excluding self)
     if ((actLow = "ppt_next" || actLow = "ppt_prev") && IsObject(cfg) && IsSet(DualDeckSync) && cfg.HasOwnProp("DualDeckRole")) {
+        if (DualDeckSync.IsSyntheticGuarded())
+            return false
         ddRole := DualDeckSync.NormalizeRole(cfg.DualDeckRole)
         if (ddRole != "Off") {
             ddAct := (actLow = "ppt_prev") ? "prev" : "next"
@@ -3253,6 +3262,8 @@ HideRemoteFreezeBanner(state := "", *) {
     if (!IsObject(state))
         return
     if (state.HasOwnProp("_remoteFreezeBannerGui") && IsObject(state._remoteFreezeBannerGui)) {
+        if (IsSet(Theme))
+            try Theme.UnregisterWindow(state._remoteFreezeBannerGui)
         try state._remoteFreezeBannerGui.Destroy()
         state._remoteFreezeBannerGui := ""
     }
@@ -3327,6 +3338,8 @@ HideRemoteDeadMicBanner(state := "", *) {
     if (!IsObject(state))
         return
     if (state.HasOwnProp("_remoteDeadMicBannerGui") && IsObject(state._remoteDeadMicBannerGui)) {
+        if (IsSet(Theme))
+            try Theme.UnregisterWindow(state._remoteDeadMicBannerGui)
         try state._remoteDeadMicBannerGui.Destroy()
         state._remoteDeadMicBannerGui := ""
     }
@@ -3634,14 +3647,17 @@ RegisterRemoteAppHotkeys(cfg, state) {
     if (_SetRemoteHotkeyState(cfg.ExitHotkey, true, ExitRemoteApp))
         state.activeExitHk := cfg.ExitHotkey
     for _, spec in [
-        ["RemoteNextSlideKey", "activeRemoteNextSlideHk", "ppt_next"],
-        ["RemotePrevSlideKey", "activeRemotePrevSlideHk", "ppt_prev"],
-        ["RemoteTransitionKey", "activeRemoteTransitionHk", "transition_scene"]
+        ["RemoteNextSlideKey", "activeRemoteNextSlideHk", "ppt_next", true],
+        ["RemotePrevSlideKey", "activeRemotePrevSlideHk", "ppt_prev", true],
+        ["RemoteTransitionKey", "activeRemoteTransitionHk", "transition_scene", false]
     ] {
-        cfgProp := spec[1], stateProp := spec[2], act := spec[3]
-        hkVal := cfg.HasOwnProp(cfgProp) ? cfg.%cfgProp% : ""
-        if (_SetRemoteHotkeyState(hkVal, true, ((a, *) => SendRemoteBridgeDeckCommand(cfg, state, a)).Bind(act), state.remoteDeckHotIfFn))
-            state.%stateProp% := hkVal
+        cfgProp := spec[1], stateProp := spec[2], act := spec[3], useHook := spec[4]
+        hkVal := cfg.HasOwnProp(cfgProp) ? Trim(String(cfg.%cfgProp%)) : ""
+        if (hkVal != "" && StrLower(hkVal) != "none") {
+            regHk := (useHook && SubStr(hkVal, 1, 1) != "$") ? ("$" hkVal) : hkVal
+            if (_SetRemoteHotkeyState(regHk, true, ((a, *) => SendRemoteBridgeDeckCommand(cfg, state, a)).Bind(act), state.remoteDeckHotIfFn))
+                state.%stateProp% := regHk
+        }
     }
     rsVal := cfg.HasOwnProp("ResetSceneHotkey") ? cfg.ResetSceneHotkey : ""
     if (_SetRemoteHotkeyState(rsVal, true, (*) => DispatchRemoteResetSceneHotkey(cfg, state, SendRemoteResetActiveScene), state.remoteDeckHotIfFn))

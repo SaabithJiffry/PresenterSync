@@ -2557,6 +2557,8 @@ DismissMicNoSignalBanner(state := "", *) {
     if (!IsObject(state))
         return
     if (state.HasOwnProp("_deadMicBannerGui") && IsObject(state._deadMicBannerGui)) {
+        if (IsSet(Theme))
+            try Theme.UnregisterWindow(state._deadMicBannerGui)
         try state._deadMicBannerGui.Destroy()
         state._deadMicBannerGui := ""
     }
@@ -2803,6 +2805,8 @@ DismissRecReminderBanner(state := "", *) {
     if (!IsObject(state))
         return
     if (state.HasOwnProp("_recReminderBannerGui") && IsObject(state._recReminderBannerGui)) {
+        if (IsSet(Theme))
+            try Theme.UnregisterWindow(state._recReminderBannerGui)
         try state._recReminderBannerGui.Destroy()
         state._recReminderBannerGui := ""
     }
@@ -4456,6 +4460,14 @@ EnsurePrimaryOverlaysOnCurrentDesktop(cfg, state) {
         if (VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(state._deadMicBannerGui.Hwnd))
             migrated += 1
     }
+    if (state.HasOwnProp("_osMicAlertBannerGui") && IsGuiValid(state._osMicAlertBannerGui)) {
+        if (VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(state._osMicAlertBannerGui.Hwnd))
+            migrated += 1
+    }
+    if (state.HasOwnProp("_recReminderBannerGui") && IsGuiValid(state._recReminderBannerGui)) {
+        if (VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(state._recReminderBannerGui.Hwnd))
+            migrated += 1
+    }
     if (state.HasOwnProp("_activeVersionMismatchGui") && IsGuiValid(state._activeVersionMismatchGui)) {
         if (VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(state._activeVersionMismatchGui.Hwnd))
             migrated += 1
@@ -4486,6 +4498,10 @@ PrimaryZOrderWatchdogTick(cfg, state, forceReassert := false, *) {
             CaptureSafety.EnsureTopmostNoActivate(state._freezeState.activeGui.Hwnd, forceReassert)
         if (state.HasOwnProp("_deadMicBannerGui") && IsGuiValid(state._deadMicBannerGui))
             CaptureSafety.EnsureTopmostNoActivate(state._deadMicBannerGui.Hwnd, forceReassert)
+        if (state.HasOwnProp("_osMicAlertBannerGui") && IsGuiValid(state._osMicAlertBannerGui))
+            CaptureSafety.EnsureTopmostNoActivate(state._osMicAlertBannerGui.Hwnd, forceReassert)
+        if (state.HasOwnProp("_recReminderBannerGui") && IsGuiValid(state._recReminderBannerGui))
+            CaptureSafety.EnsureTopmostNoActivate(state._recReminderBannerGui.Hwnd, forceReassert)
         if (state.HasOwnProp("_activeVersionMismatchGui") && IsGuiValid(state._activeVersionMismatchGui))
             CaptureSafety.EnsureTopmostNoActivate(state._activeVersionMismatchGui.Hwnd, forceReassert)
         global g_StageNudgeGui

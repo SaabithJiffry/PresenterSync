@@ -143,6 +143,7 @@ jobs:
             "tests\test_v1061_all_windows_render_audit.ahk",
             "tests\test_v1062_primary_os_mic_mute.ahk",
             "tests\test_v1063_hdmi_freeze_and_remote_alerts.ahk",
+            "tests\test_v1064_golive_audit_fixes.ahk",
             "tests\test_master_suite.ahk"
           )
           foreach ($suite in $suites) {

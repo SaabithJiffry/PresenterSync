@@ -1085,6 +1085,8 @@ HideSceneFreezeBanner(state := "", *) {
         return
     fst := state.HasOwnProp("_freezeState") ? state._freezeState : ""
     if (IsObject(fst) && fst.HasOwnProp("activeGui") && IsObject(fst.activeGui)) {
+        if (IsSet(Theme))
+            try Theme.UnregisterWindow(fst.activeGui)
         try fst.activeGui.Destroy()
         fst.activeGui := ""
     }
