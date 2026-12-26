@@ -173,7 +173,7 @@ for c in cc {
     if (c.HasOwnProp("_themeType") && c.HasOwnProp("_themeRole") && c._themeType = "Checkbox" && c._themeRole = "tabText")
         ccChkTabCount += 1
 }
-AssertEq(ccChkTabCount, 51, "ControlCenter preserves exact 51 tab checkboxes (test_master_suite parity)")
+AssertEq(ccChkTabCount, 53, "ControlCenter preserves exact 53 tab checkboxes (test_master_suite parity)")
 searchHits := FilterControlCenterSearchIndex("dual deck sinhala")
 AssertTrue(searchHits.Length >= 1 && searchHits[1].tab == 3, "ControlCenter Quick Search finds Dual-Deck on Tab 3")
 WinClose("ahk_id " cc.Hwnd)
