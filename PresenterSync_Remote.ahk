@@ -114,6 +114,7 @@ class RemoteConfig {
     CustomMutedHex := "C42B1C"
     ShowText := false
     MonoIcon := false
+    CornerStyle := "rounded"
     SleekCorners := false
     AggressivePulse := false
     EnableAudioCue := false
@@ -389,7 +390,11 @@ class RemoteConfig {
 
         this.ShowText := this.ReadBool("Appearance", "ShowText", 0)
         this.MonoIcon := this.ReadBool("Appearance", "MonoIcon", 0)
-        this.SleekCorners := this.ReadBool("Appearance", "SleekCorners", 0)
+        rawCorner := Trim(this.Read("Appearance", "CornerStyle", ""))
+        legacySleek := this.ReadBool("Appearance", "SleekCorners", 0)
+        this.CornerStyle := NormalizeCornerStyle(rawCorner, legacySleek)
+        this.SleekCorners := (this.CornerStyle = "pill")
+        this._cornerStyleExplicit := true
         this.AggressivePulse := this.ReadBool("Appearance", "AggressivePulse", 0)
         this.EnableAudioCue := this.ReadBool("Appearance", "EnableAudioCue", 0)
         this.EnableMuteToast := this.ReadBool("Appearance", "EnableMuteToast", 0)
@@ -497,7 +502,9 @@ class RemoteConfig {
     ResetAppearance() {
         this.ShowText := false
         this.MonoIcon := false
+        this.CornerStyle := "rounded"
         this.SleekCorners := false
+        this._cornerStyleExplicit := true
         this.AggressivePulse := false
         this.EnableAudioCue := false
         this.EnableMuteToast := false
@@ -520,6 +527,7 @@ class RemoteConfig {
 
         this.WriteBool("Appearance", "ShowText", false)
         this.WriteBool("Appearance", "MonoIcon", false)
+        this.Write("Appearance", "CornerStyle", "rounded")
         this.WriteBool("Appearance", "SleekCorners", false)
         this.WriteBool("Appearance", "AggressivePulse", false)
         this.WriteBool("Appearance", "EnableAudioCue", false)
@@ -3128,6 +3136,7 @@ GetRemotePreferenceAllowlistSpecs() {
         { sec: "Appearance", key: "GroupSceneWithMicHud", prop: "GroupSceneWithMicHud", kind: "bool" },
         { sec: "Appearance", key: "ShowText", prop: "ShowText", kind: "bool" },
         { sec: "Appearance", key: "MonoIcon", prop: "MonoIcon", kind: "bool" },
+        { sec: "Appearance", key: "CornerStyle", prop: "CornerStyle", kind: "str" },
         { sec: "Appearance", key: "SleekCorners", prop: "SleekCorners", kind: "bool" },
         { sec: "Appearance", key: "AggressivePulse", prop: "AggressivePulse", kind: "bool" },
         { sec: "Appearance", key: "EnableAudioCue", prop: "EnableAudioCue", kind: "bool" },
@@ -4615,7 +4624,11 @@ BuildRemoteTrayMenu(cfg, state) {
     StyleMenu.Add()
     _AddRemoteCheckedMenuItem(StyleMenu, "Show Text Label", ToggleRemoteText.Bind(cfg, state), cfg.ShowText)
     _AddRemoteCheckedMenuItem(StyleMenu, "Use Monochromatic Icon", ToggleRemoteMono.Bind(cfg, state), cfg.MonoIcon)
-    _AddRemoteCheckedMenuItem(StyleMenu, "Use Sleek Corners", ToggleRemoteCorners.Bind(cfg, state), cfg.SleekCorners)
+    CornerMenu := Menu()
+    curCorner := NormalizeCornerStyle(cfg.HasOwnProp("CornerStyle") ? cfg.CornerStyle : "", cfg.HasOwnProp("SleekCorners") ? cfg.SleekCorners : false)
+    for _, cOpt in [{ label: "Pill", val: "pill" }, { label: "Rounded", val: "rounded" }, { label: "Crisp (Subtle)", val: "crisp" }]
+        _AddRemoteCheckedMenuItem(CornerMenu, cOpt.label, SetRemoteCornerStyle.Bind(cfg, state, cOpt.val), curCorner = cOpt.val)
+    StyleMenu.Add("Corner Style", CornerMenu)
     _AddRemoteCheckedMenuItem(StyleMenu, "Show Pill Mini-Badges (Timer / BRB / REC)", (*) => ToggleHudOptionAndRebuild(cfg, state, "ShowPillMiniBadges", "Appearance", RefreshRemoteHudAppearance, BuildRemoteTrayMenu), cfg.ShowPillMiniBadges)
     AppearanceMenu.Add("Visual Style && Sizing", StyleMenu)
 
@@ -4724,7 +4737,17 @@ ToggleRemoteSceneIndicator(cfg, state, *) => ToggleHudOptionAndRebuild(cfg, stat
 ToggleRemoteGroupSceneHud(cfg, state, *) => ToggleHudOptionAndRebuild(cfg, state, "GroupSceneWithMicHud", "Appearance", RefreshRemoteHudAppearance, BuildRemoteTrayMenu)
 ToggleRemoteText(cfg, state, *) => ToggleHudOptionAndRebuild(cfg, state, "ShowText", "Appearance", RefreshRemoteHudAppearance, BuildRemoteTrayMenu)
 ToggleRemoteMono(cfg, state, *) => ToggleHudOptionAndRebuild(cfg, state, "MonoIcon", "Appearance", RefreshRemoteHudAppearance, BuildRemoteTrayMenu)
-ToggleRemoteCorners(cfg, state, *) => ToggleHudOptionAndRebuild(cfg, state, "SleekCorners", "Appearance", RefreshRemoteHudAppearance, BuildRemoteTrayMenu)
+SetRemoteCornerStyle(cfg, state, styleVal, *) {
+    cs := NormalizeCornerStyle(styleVal)
+    cfg.CornerStyle := cs
+    cfg.SleekCorners := (cs = "pill")
+    cfg._cornerStyleExplicit := true
+    cfg.Write("Appearance", "CornerStyle", cs)
+    cfg.WriteBool("Appearance", "SleekCorners", cfg.SleekCorners)
+    RefreshRemoteHudAppearance(cfg, state)
+    BuildRemoteTrayMenu(cfg, state)
+}
+ToggleRemoteCorners(cfg, state, *) => SetRemoteCornerStyle(cfg, state, (cfg.HasOwnProp("CornerStyle") && cfg.CornerStyle = "pill") ? "rounded" : "pill")
 ToggleRemotePulse(cfg, state, *) => ToggleHudOptionAndRebuild(cfg, state, "AggressivePulse", "Appearance", RefreshRemoteHudAppearance, BuildRemoteTrayMenu)
 SetRemoteOpacity(cfg, state, val, *) => SetHudOpacityAndRebuild(cfg, state, val, "Appearance", RefreshRemoteHudAppearance, BuildRemoteTrayMenu, GetRemoteEffectiveAlpha)
 

@@ -333,12 +333,20 @@ for _, isText in [true, false] {
             fR := (fillPx >> 16) & 0xFF, fG := (fillPx >> 8) & 0xFF, fB := fillPx & 0xFF
             AssertTrue(fillPx != livePx && fillPx != mutedPx, tag ": translucent glass fill distinct from BOTH LIVE green and MUTED red")
             osSt := _ResolveOsMicGlassStyle(cfg, state, obsMuted)
+            AssertEq(osSt.osRimColor, 0, tag ": zero custom colored OS accent rim (pure native glass edge)")
+            AssertEq(osSt.borderArgb, Gdip.HexToArgb(osSt.bgRgb), tag ": borderArgb matches native glass fill (no colored border)")
+            layOs := _ComputeOsMicPillLayout(baseW, 40, 1.0, isText, baseW)
+            AssertTrue(layOs.iconX > 0 && layOs.osX > layOs.iconX + layOs.iconW, tag ": pixel-locked justified layout separates left icon and right OS marker")
             if (!obsMuted) {
+                AssertEq(osSt.statusText, "LIVE", tag ": OBS LIVE+OS Muted middle status is LIVE")
+                AssertEq(osSt.osMarker, "OS", tag ": OBS LIVE+OS Muted right marker is OS")
                 AssertEq(osSt.labelText, "LIVE · OS", tag ": OBS LIVE+OS Muted uses symmetric LIVE · OS label")
                 AssertEq(osSt.iconLabel, "OS!", tag ": OBS LIVE+OS Muted icon-only label is OS!")
                 AssertTrue(fR > fG && fG > fB + 30, tag ": OBS LIVE+OS Muted uses translucent Warm Amber glass hue (R > G > B+30)")
                 osLiveFillPx := fillPx
             } else {
+                AssertEq(osSt.statusText, "MUTED", tag ": OBS MUTED+OS Muted middle status is MUTED")
+                AssertEq(osSt.osMarker, "OS", tag ": OBS MUTED+OS Muted right marker is OS")
                 AssertEq(osSt.labelText, "MUTED · OS", tag ": OBS MUTED+OS Muted uses symmetric MUTED · OS label")
                 AssertEq(osSt.iconLabel, "OS", tag ": OBS MUTED+OS Muted icon-only label is OS")
                 AssertTrue(fR > fG + 35 && Abs(fG - fB) <= 12, tag ": OBS MUTED+OS Muted uses translucent Crimson-Rust glass hue (R > G+35, G~=B)")

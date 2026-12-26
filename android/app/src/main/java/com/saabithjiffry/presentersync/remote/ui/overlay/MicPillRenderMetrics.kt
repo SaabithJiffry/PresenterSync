@@ -1,6 +1,7 @@
 package com.saabithjiffry.presentersync.remote.ui.overlay
 
 import com.saabithjiffry.presentersync.remote.config.AppConstants
+import com.saabithjiffry.presentersync.remote.config.HudCornerStyle
 import com.saabithjiffry.presentersync.remote.network.ConnectionUiState
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -18,6 +19,7 @@ data class MicPillRenderMetrics(
     val density: Float,
     val showText: Boolean,
     val sleekCorners: Boolean,
+    val cornerStyle: HudCornerStyle = if (sleekCorners) HudCornerStyle.PILL else HudCornerStyle.ROUNDED,
     val label: String,
     val safeOuterInsetPx: Float,
     val innerWidthPx: Float,
@@ -214,7 +216,8 @@ object MicPillMetricsCalculator {
         label: String,
         safeWidthPx: Int,
         density: Float,
-        measureTextWidth: (text: String, textSizePx: Float) -> Float = { t, sz -> estimateBoldLabelWidthPx(t, sz) }
+        measureTextWidth: (text: String, textSizePx: Float) -> Float = { t, sz -> estimateBoldLabelWidthPx(t, sz) },
+        cornerStyle: HudCornerStyle = if (sleekCorners) HudCornerStyle.PILL else HudCornerStyle.ROUNDED
     ): MicPillRenderMetrics {
         val safeDensity = density.coerceAtLeast(0.5f)
         val effScale = computeEffectiveScale(requestedScale, showText, safeWidthPx, safeDensity)
@@ -230,10 +233,11 @@ object MicPillMetricsCalculator {
             canvasHeightPx = totalH.toFloat(),
             effectiveScale = effScale,
             showText = showText,
-            sleekCorners = sleekCorners,
+            sleekCorners = cornerStyle == HudCornerStyle.PILL,
             label = label,
             density = safeDensity,
-            measureTextWidth = measureTextWidth
+            measureTextWidth = measureTextWidth,
+            cornerStyle = cornerStyle
         )
     }
 
@@ -248,7 +252,8 @@ object MicPillMetricsCalculator {
         sleekCorners: Boolean,
         label: String,
         density: Float,
-        measureTextWidth: (text: String, textSizePx: Float) -> Float = { t, sz -> estimateBoldLabelWidthPx(t, sz) }
+        measureTextWidth: (text: String, textSizePx: Float) -> Float = { t, sz -> estimateBoldLabelWidthPx(t, sz) },
+        cornerStyle: HudCornerStyle = if (sleekCorners) HudCornerStyle.PILL else HudCornerStyle.ROUNDED
     ): MicPillRenderMetrics {
         val safeDensity = density.coerceAtLeast(0.5f)
         val safeScale = effectiveScale.coerceAtLeast(0.25f)
@@ -268,12 +273,13 @@ object MicPillMetricsCalculator {
         val innerW = pillRight - pillLeft
         val innerH = pillBottom - pillTop
 
-        // Strictly bounded corner radius derived from effectiveScale (never unbounded indicatorScale)
-        val cornerRadius = if (sleekCorners) {
-            innerH / 2f
-        } else {
-            min(AppConstants.CORNER_RADIUS_DEFAULT * safeScale * safeDensity, innerH / 2f)
-        }
+        // Strictly bounded 3-level corner radius derived from effectiveScale (never unbounded indicatorScale)
+        val cornerRadius = HudPillSurfaceHelper.computeCornerRadiusPx(
+            pillHeightPx = innerH,
+            cornerStyle = cornerStyle,
+            effectiveScale = safeScale,
+            density = safeDensity
+        )
         val specularRadius = (cornerRadius - strokeW / 2f - specularW / 2f).coerceAtLeast(1.0f)
 
         val innerPadX = (innerH * INNER_PAD_X_RATIO).coerceAtLeast(strokeW + 4f * safeDensity)
@@ -332,7 +338,8 @@ object MicPillMetricsCalculator {
             effectiveScale = safeScale,
             density = safeDensity,
             showText = showText,
-            sleekCorners = sleekCorners,
+            sleekCorners = cornerStyle == HudCornerStyle.PILL,
+            cornerStyle = cornerStyle,
             label = label,
             safeOuterInsetPx = safeInset,
             innerWidthPx = innerW,

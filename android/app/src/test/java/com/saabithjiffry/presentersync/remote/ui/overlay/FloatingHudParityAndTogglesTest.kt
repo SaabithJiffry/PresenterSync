@@ -1,6 +1,7 @@
 package com.saabithjiffry.presentersync.remote.ui.overlay
 
 import com.saabithjiffry.presentersync.remote.config.AppConstants
+import com.saabithjiffry.presentersync.remote.config.HudCornerStyle
 import com.saabithjiffry.presentersync.remote.config.RemoteConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,6 +21,32 @@ class FloatingHudParityAndTogglesTest {
         // sleekCorners = true -> full capsule (pillH / 2)
         val sleekR = HudPillSurfaceHelper.computeCornerRadiusPx(pillH, sleekCorners = true, effectiveScale = scale, density = density)
         assertEquals(pillH / 2f, sleekR, 0.01f)
+    }
+
+    @Test
+    fun threeLevelCornerStyleRadiiAreStrictlyMonotonicAndMigrateLegacyPreference() {
+        val density = 2.5f
+        for (scale in listOf(0.75f, 1.0f, 1.25f, 1.5f)) {
+            for (baseH in listOf(28f, 36f, 40f)) {
+                val pillH = baseH * scale * density
+                val rCrisp = HudPillSurfaceHelper.computeCornerRadiusPx(pillH, HudCornerStyle.CRISP, scale, density)
+                val rRounded = HudPillSurfaceHelper.computeCornerRadiusPx(pillH, HudCornerStyle.ROUNDED, scale, density)
+                val rPill = HudPillSurfaceHelper.computeCornerRadiusPx(pillH, HudCornerStyle.PILL, scale, density)
+                assertTrue(
+                    "Expected crisp ($rCrisp) < rounded ($rRounded) < pill ($rPill) at h=$baseH scale=$scale",
+                    rCrisp < rRounded && rRounded < rPill
+                )
+                assertEquals(pillH / 2f, rPill, 0.01f)
+            }
+        }
+        // Legacy sleekCorners migration parity
+        assertEquals(HudCornerStyle.PILL, HudCornerStyle.fromRaw(null, legacySleek = true))
+        assertEquals(HudCornerStyle.ROUNDED, HudCornerStyle.fromRaw(null, legacySleek = false))
+        assertEquals(HudCornerStyle.CRISP, HudCornerStyle.fromRaw("crisp", legacySleek = true))
+        assertEquals(HudCornerStyle.CRISP, HudCornerStyle.fromRaw("Crisp (Subtle)", legacySleek = false))
+        assertEquals(HudCornerStyle.ROUNDED, RemoteConfig().effectiveCornerStyle())
+        assertEquals(HudCornerStyle.PILL, RemoteConfig(sleekCorners = true).effectiveCornerStyle())
+        assertEquals(HudCornerStyle.CRISP, RemoteConfig(cornerStyle = HudCornerStyle.CRISP).effectiveCornerStyle())
     }
 
     @Test

@@ -4,7 +4,24 @@
 ; ==============================================================================
 ; --- HUD STATE SYNCHRONIZATION & APPEARANCE ---
 GetCornerRadius(cfg, h) {
-    return cfg.SleekCorners ? (h / 2.0) : Min(UIConstants.CORNER_RADIUS_DEFAULT * cfg.IndicatorScale, h / 2.0)
+    sc := (IsObject(cfg) && cfg.HasOwnProp("IndicatorScale") && cfg.IndicatorScale > 0) ? Float(cfg.IndicatorScale) : 1.0
+    halfH := Max(1.0, Float(h) / 2.0)
+    style := "rounded"
+    if (IsObject(cfg)) {
+        hasExplicit := cfg.HasOwnProp("_cornerStyleExplicit") && cfg._cornerStyleExplicit
+        if (cfg.HasOwnProp("CornerStyle") && Trim(String(cfg.CornerStyle)) != "") {
+            style := NormalizeCornerStyle(cfg.CornerStyle)
+            if (style = "rounded" && cfg.HasOwnProp("SleekCorners") && cfg.SleekCorners && !hasExplicit)
+                style := "pill"
+        } else if (cfg.HasOwnProp("SleekCorners") && cfg.SleekCorners) {
+            style := "pill"
+        }
+    }
+    if (style = "pill")
+        return halfH
+    if (style = "crisp")
+        return Min(UIConstants.CORNER_RADIUS_CRISP * sc, Float(h) * 0.105, halfH)
+    return Min(UIConstants.CORNER_RADIUS_DEFAULT * sc, Float(h) * 0.23, halfH)
 }
 
 IsHudSuppressed(cfg) {
@@ -39,19 +56,67 @@ GetMicGlowPad(cfg, state) {
 _ResolveOsMicGlassStyle(cfg, state, obsMuted := false) {
     preset := (IsObject(cfg) && cfg.HasOwnProp("HudColorPreset")) ? NormalizeHudColorPreset(cfg.HudColorPreset) : "Standard"
     mono := (IsObject(cfg) && cfg.HasOwnProp("MonoIcon")) ? !!cfg.MonoIcon : false
-    ; Distinct translucent glass hues + symmetric labels (LIVE · OS vs MUTED · OS) with crisp contrast
+    ; Pure native borderless frosted-glass fills (zero custom colored outline rim) + high-contrast ink
     if (preset = "OLED Stealth") {
-        return obsMuted
-            ? { bgRgb: "351015", borderArgb: 0xB8F59E0B, inkHex: "FECACA", labelText: "MUTED · OS", iconLabel: "OS" }
-            : { bgRgb: "452408", borderArgb: 0xDCF59E0B, inkHex: "FEF3C7", labelText: "LIVE · OS", iconLabel: "OS!" }
+        bgRgb := obsMuted ? "351015" : "452408"
+        inkHex := obsMuted ? "FECACA" : "FEF3C7"
+    } else {
+        bgRgb := obsMuted ? "7F1D1D" : "F59E0B"
+        inkHex := obsMuted ? (mono ? "FECACA" : "FFFFFF") : "271204"
     }
-    return obsMuted
-        ? { bgRgb: "7F1D1D", borderArgb: 0xB8F59E0B, inkHex: (mono ? "FECACA" : "FFFFFF"), labelText: "MUTED · OS", iconLabel: "OS" }
-        : { bgRgb: "F59E0B", borderArgb: 0xE6D97706, inkHex: "271204", labelText: "LIVE · OS", iconLabel: "OS!" }
+    return {
+        bgRgb: bgRgb,
+        borderArgb: Gdip.HexToArgb(bgRgb),
+        osRimColor: 0,
+        inkHex: inkHex,
+        dividerArgb: Gdip.HexToArgb(inkHex, 0x54),
+        statusText: obsMuted ? "MUTED" : "LIVE",
+        osMarker: "OS",
+        labelText: obsMuted ? "MUTED · OS" : "LIVE · OS",
+        iconLabel: obsMuted ? "OS" : "OS!"
+    }
+}
+
+_ComputeOsMicPillLayout(w, h, sc, showText := true, baseWidth := 0) {
+    pillW := (baseWidth > 0) ? baseWidth : w
+    offsetX := Round((w - pillW) / 2)
+    if (showText) {
+        leftPad := Max(6, Round(14 * sc))
+        rightPad := Max(6, Round(14 * sc))
+        iconX := offsetX + leftPad
+        iconW := Max(16, Round(24 * sc))
+        osW := Max(18, Round(26 * sc))
+        osX := offsetX + pillW - rightPad - osW
+        divGap := Max(3, Round(6 * sc))
+        divX := osX - divGap
+        divH := Max(8.0, Round(h * 0.44))
+        divY := Round((h - divH) / 2.0)
+        divW := Max(1.0, Round(1.0 * sc, 1))
+        statusX := iconX + iconW + Max(3, Round(6 * sc))
+        statusW := Max(24, (divX - divGap) - statusX)
+        return {
+            iconX: iconX, iconW: iconW,
+            statusX: statusX, statusW: statusW,
+            divX: divX, divY: divY, divH: divH, divW: divW,
+            osX: osX, osW: osW
+        }
+    }
+    leftPad := Max(4, Round(10 * sc))
+    rightPad := Max(4, Round(8 * sc))
+    iconX := offsetX + leftPad
+    iconW := Max(16, Round(26 * sc))
+    osW := Max(18, Round(28 * sc))
+    osX := offsetX + pillW - rightPad - osW
+    return {
+        iconX: iconX, iconW: iconW,
+        statusX: 0, statusW: 0,
+        divX: 0, divY: 0, divH: 0, divW: 0,
+        osX: osX, osW: osW
+    }
 }
 
 _ResolveOsMicLabelPtSize(basePtSize, isIconOnly := false) {
-    ; Fixed shared pt size so BOTH 'LIVE · OS' and 'MUTED · OS' (and 'OS!'/'OS') render at the exact same font size
+    ; Fixed shared pt size so BOTH 'LIVE' / 'MUTED' (and 'OS!' / 'OS') render at the exact same font size
     return isIconOnly ? Max(1.0, Round(Float(basePtSize), 2)) : Max(1.0, Round(Float(basePtSize) * 0.84, 2))
 }
 
@@ -264,22 +329,36 @@ _RenderMicPillSurface(hwnd, x, y, w, h, cfg, state, alpha, overrideMuted := "", 
     }
 
     sc := cfg.IndicatorScale
-    if (cfg.ShowText) {
+    if (osMutedActive && cfg.ShowText) {
+        lay := _ComputeOsMicPillLayout(w, h, sc, true, state.baseWidth)
+        iconCfg := {text: glyph, font: state.IconFont, size: state.iconSize, color: contentArgb, x: lay.iconX, w: lay.iconW}
+        lblSize := _ResolveOsMicLabelPtSize(state.textSize, false)
+        labelCfg := {
+            size: lblSize,
+            bold: true,
+            color: contentArgb,
+            align: 1,
+            autoFit: false,
+            draws: [
+                { text: osStyle.statusText, x: lay.statusX, w: lay.statusW, align: 1, autoFit: true },
+                { text: osStyle.osMarker, x: lay.osX, w: lay.osW, align: 2, autoFit: true }
+            ],
+            dividers: [
+                { x: lay.divX, y: lay.divY, h: lay.divH, color: osStyle.dividerArgb, width: lay.divW }
+            ]
+        }
+    } else if (cfg.ShowText) {
         offsetX := Round((w - state.baseWidth) / 2)
         iconW := Round(UIConstants.MIC_ICON_W * sc)
         iconX := offsetX + Round(UIConstants.ICON_OFFSET_X * sc)
         textW := Round(UIConstants.MIC_TEXT_W * sc)
         textX := offsetX + Round(UIConstants.TEXT_OFFSET_X * sc)
         iconCfg := {text: glyph, font: state.IconFont, size: state.iconSize, color: contentArgb, x: iconX, w: iconW}
-        lblSize := osMutedActive ? _ResolveOsMicLabelPtSize(state.textSize, false) : state.textSize
-        labelCfg := {text: lbl, size: lblSize, bold: true, color: contentArgb, x: textX, w: textW, align: 0, autoFit: true}
+        labelCfg := {text: lbl, size: state.textSize, bold: true, color: contentArgb, x: textX, w: textW, align: 0, autoFit: true}
     } else if (osMutedActive) {
-        icX := Max(4, Round(10 * sc))
-        icW := Max(18, Round(28 * sc))
-        iconCfg := {text: glyph, font: state.IconFont, size: Max(1, Round(state.iconSize * 0.88)), color: contentArgb, x: icX, w: icW}
-        lblX := icX + icW + Max(1, Round(2 * sc))
-        lblW := Max(18, w - lblX - Max(4, Round(6 * sc)))
-        labelCfg := {text: osIconOnlyLabel, size: _ResolveOsMicLabelPtSize(8.5 * sc, true), bold: true, color: contentArgb, x: lblX, w: lblW, align: 0, autoFit: true}
+        lay := _ComputeOsMicPillLayout(w, h, sc, false, state.baseWidth)
+        iconCfg := {text: glyph, font: state.IconFont, size: Max(1, Round(state.iconSize * 0.88)), color: contentArgb, x: lay.iconX, w: lay.iconW}
+        labelCfg := {text: osIconOnlyLabel, size: _ResolveOsMicLabelPtSize(8.5 * sc, true), bold: true, color: contentArgb, x: lay.osX, w: lay.osW, align: 0, autoFit: true}
     } else {
         iconCfg := {text: glyph, font: state.IconFont, size: state.iconSize, color: contentArgb, x: 0, w: w}
         labelCfg := ""

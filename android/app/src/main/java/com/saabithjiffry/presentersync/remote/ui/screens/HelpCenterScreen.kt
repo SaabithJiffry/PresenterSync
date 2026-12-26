@@ -323,7 +323,7 @@ private val HELP_TOPICS = listOf(
         "Floating HUD",
         "Unified Floating Pill Styling, Independent [FRZ]/[Scene] Toggles & Quick Settings Tile",
         "Harmonized Mute/Freeze/Scene pill styling, independent pill toggles, and 1-tap Android Quick Settings tile.",
-        "Open HUD Style to toggle Show Freeze Filter Pill and Show Active Scene Pill independently (all 4 combinations render flush with unified Light/Dark surfaces, corner style, 6-branch Snowflake icon, and amber/cyan hold rings). Add the 'PresenterSync HUD' Quick Settings tile in Android's shade to start/stop the Floating HUD in 1 tap with live status subtitle.",
+        "Open HUD Style to toggle Show Freeze Filter Pill and Show Active Scene Pill independently (all 4 combinations render flush with unified Light/Dark surfaces, 3-level Corner Style [Pill / Rounded / Crisp], 6-branch Snowflake icon, and amber/cyan hold rings). Add the 'PresenterSync HUD' Quick Settings tile in Android's shade to start/stop the Floating HUD in 1 tap with live status subtitle.",
         jumpAction = "hud",
         jumpLabel = "Open HUD Style"
     ),

@@ -246,18 +246,20 @@ class MicPillCanvasView(context: Context) : View(context) {
 
     private fun computeRenderMetrics(w: Float, h: Float, label: String): MicPillRenderMetrics {
         val density = resources.displayMetrics.density.coerceAtLeast(0.5f)
+        val effectiveCorner = config.effectiveCornerStyle()
         return MicPillMetricsCalculator.computeForCanvasBounds(
             canvasWidthPx = w,
             canvasHeightPx = h,
             effectiveScale = effectiveScale(),
             showText = config.showText,
-            sleekCorners = config.sleekCorners,
+            sleekCorners = effectiveCorner == com.saabithjiffry.presentersync.remote.config.HudCornerStyle.PILL,
             label = label,
             density = density,
             measureTextWidth = { text, textSize ->
                 textPaint.textSize = textSize
                 textPaint.measureText(text)
-            }
+            },
+            cornerStyle = effectiveCorner
         )
     }
 

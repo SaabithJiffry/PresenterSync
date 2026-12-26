@@ -36,6 +36,23 @@ enum class NetworkMode(val label: String) {
     }
 }
 
+enum class HudCornerStyle(val rawValue: String, val label: String) {
+    PILL("pill", "Pill"),
+    ROUNDED("rounded", "Rounded"),
+    CRISP("crisp", "Crisp");
+
+    companion object {
+        fun fromRaw(raw: String?, legacySleek: Boolean = false): HudCornerStyle {
+            return when (raw?.trim()?.lowercase()) {
+                "pill", "capsule", "full" -> PILL
+                "crisp", "crisp (subtle)", "subtle", "sharp", "square" -> CRISP
+                "rounded", "default", "boxy" -> ROUNDED
+                else -> if (legacySleek) PILL else ROUNDED
+            }
+        }
+    }
+}
+
 enum class ThemeMode(val label: String) {
     SYSTEM("System"),
     DARK("Dark"),
@@ -173,6 +190,7 @@ data class RemoteConfig(
     val customMutedHex: String = "#C42B1C",
     val showText: Boolean = false,
     val monoIcon: Boolean = false,
+    val cornerStyle: HudCornerStyle = HudCornerStyle.ROUNDED,
     val sleekCorners: Boolean = false,
     val aggressivePulse: Boolean = false,
     val enableAudioCue: Boolean = false,
@@ -242,6 +260,11 @@ data class RemoteConfig(
     val snakeHighScore: Int = 0,
     val arcadeHighScores: Map<String, Int> = emptyMap()
 ) {
+    fun effectiveCornerStyle(): HudCornerStyle {
+        if (cornerStyle != HudCornerStyle.ROUNDED) return cornerStyle
+        return if (sleekCorners) HudCornerStyle.PILL else HudCornerStyle.ROUNDED
+    }
+
     fun toBubbleGestureConfig(): BubbleGestureConfig = BubbleGestureConfig(
         enabled = enableHudClickActions,
         lockPosition = lockHudPosition,
@@ -481,7 +504,14 @@ class RemoteConfigStore private constructor(
             customMutedHex = HudColorPalettes.normalizeColorHex(prefs.getString("customMutedHex", "#C42B1C").orEmpty(), "#C42B1C"),
             showText = prefs.getBoolean("showText", false),
             monoIcon = prefs.getBoolean("monoIcon", false),
-            sleekCorners = prefs.getBoolean("sleekCorners", false),
+            cornerStyle = HudCornerStyle.fromRaw(
+                prefs.getString("cornerStyle", null),
+                legacySleek = prefs.getBoolean("sleekCorners", false)
+            ),
+            sleekCorners = HudCornerStyle.fromRaw(
+                prefs.getString("cornerStyle", null),
+                legacySleek = prefs.getBoolean("sleekCorners", false)
+            ) == HudCornerStyle.PILL,
             aggressivePulse = prefs.getBoolean("aggressivePulse", false),
             enableAudioCue = prefs.getBoolean("enableAudioCue", false),
             enableAlertNotifications = prefs.getBoolean("enableAlertNotifications", true),
@@ -599,6 +629,7 @@ class RemoteConfigStore private constructor(
             FormFactorClass.LARGE_BOARD -> prev.copy(
                 indicatorScale = 2.0f,
                 showText = true,
+                cornerStyle = HudCornerStyle.ROUNDED,
                 sleekCorners = false,
                 hudAutoDodge = true,
                 enableMagneticSnap = true
@@ -606,12 +637,14 @@ class RemoteConfigStore private constructor(
             FormFactorClass.TABLET -> prev.copy(
                 indicatorScale = 1.5f,
                 showText = true,
+                cornerStyle = HudCornerStyle.ROUNDED,
                 sleekCorners = false,
                 enableMagneticSnap = true
             )
             FormFactorClass.COMPACT_PHONE -> prev.copy(
                 indicatorScale = 1.0f,
                 showText = false,
+                cornerStyle = HudCornerStyle.PILL,
                 sleekCorners = true,
                 enableMagneticSnap = true
             )
@@ -654,6 +687,7 @@ class RemoteConfigStore private constructor(
         it.copy(
             showText = false,
             monoIcon = false,
+            cornerStyle = HudCornerStyle.ROUNDED,
             sleekCorners = false,
             aggressivePulse = false,
             enableAudioCue = false,
@@ -804,7 +838,8 @@ class RemoteConfigStore private constructor(
             .putString("customMutedHex", HudColorPalettes.normalizeColorHex(c.customMutedHex, "#C42B1C"))
             .putBoolean("showText", c.showText)
             .putBoolean("monoIcon", c.monoIcon)
-            .putBoolean("sleekCorners", c.sleekCorners)
+            .putString("cornerStyle", c.effectiveCornerStyle().rawValue)
+            .putBoolean("sleekCorners", c.effectiveCornerStyle() == HudCornerStyle.PILL)
             .putBoolean("aggressivePulse", c.aggressivePulse)
             .putBoolean("enableAudioCue", c.enableAudioCue)
             .putBoolean("enableAlertNotifications", c.enableAlertNotifications)

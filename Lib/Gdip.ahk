@@ -543,6 +543,7 @@ class Gdip {
         pFill := 0
         pMeterBrush := 0
         pPen := 0
+        pDivPen := 0
         try {
             DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", pGraphics, "Int", 4)
             DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", pGraphics, "Int", 4)
@@ -620,11 +621,32 @@ class Gdip {
                     }
                     if (hasDraws) {
                         for _, dItem in labelCfg.draws {
-                            if (IsObject(dItem) && dItem.text != "")
-                                this.DrawText(pGraphics, dItem.text, "Segoe UI", labelCfg.size, style, labelCfg.color, Float(dItem.x), lblY, Float(dItem.w), lblH, align, 1, 0, false)
+                            if (IsObject(dItem) && dItem.text != "") {
+                                dAlign := dItem.HasOwnProp("align") ? dItem.align : align
+                                dColor := dItem.HasOwnProp("color") ? dItem.color : labelCfg.color
+                                dSize := dItem.HasOwnProp("size") ? dItem.size : labelCfg.size
+                                dAutoFit := dItem.HasOwnProp("autoFit") ? dItem.autoFit : false
+                                this.DrawText(pGraphics, dItem.text, "Segoe UI", dSize, style, dColor, Float(dItem.x), lblY, Float(dItem.w), lblH, dAlign, 1, 0, dAutoFit)
+                            }
                         }
                     } else {
                         this.DrawText(pGraphics, labelCfg.text, "Segoe UI", labelCfg.size, style, labelCfg.color, Float(labelCfg.x), lblY, labelCfg.w, lblH, align, 1, 0, autoFit)
+                    }
+                    if (labelCfg.HasOwnProp("dividers") && IsObject(labelCfg.dividers)) {
+                        for _, divItem in labelCfg.dividers {
+                            if (IsObject(divItem) && divItem.h > 0) {
+                                dW := divItem.HasOwnProp("width") ? Float(divItem.width) : 1.0
+                                dCol := divItem.HasOwnProp("color") ? divItem.color : labelCfg.color
+                                DllCall("gdiplus\GdipCreatePen1", "UInt", dCol, "Float", dW, "Int", 2, "Ptr*", &pDivPen)
+                                if (pDivPen) {
+                                    DllCall("gdiplus\GdipDrawLine", "Ptr", pGraphics, "Ptr", pDivPen
+                                        , "Float", Float(divItem.x), "Float", Float(divItem.y)
+                                        , "Float", Float(divItem.x), "Float", Float(divItem.y) + Float(divItem.h))
+                                    DllCall("gdiplus\GdipDeletePen", "Ptr", pDivPen)
+                                    pDivPen := 0
+                                }
+                            }
+                        }
                     }
                     if (hasClip) {
                         DllCall("gdiplus\GdipResetClip", "Ptr", pGraphics)
@@ -644,6 +666,8 @@ class Gdip {
             ok := DllCall("UpdateLayeredWindow", "Ptr", hwnd, "Ptr", 0, "Ptr", this._ptWin, "Ptr", this._szWin, "Ptr", hdcMem, "Ptr", this._ptSrc, "UInt", 0, "Ptr", this._blend, "UInt", 2, "Int")
             return ok != 0
         } finally {
+            if (pDivPen)
+                DllCall("gdiplus\GdipDeletePen", "Ptr", pDivPen)
             if (pPen)
                 DllCall("gdiplus\GdipDeletePen", "Ptr", pPen)
             if (pMeterBrush)

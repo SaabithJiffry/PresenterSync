@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.saabithjiffry.presentersync.remote.PresenterSyncRemoteApp
 import com.saabithjiffry.presentersync.remote.config.AppConstants
 import com.saabithjiffry.presentersync.remote.config.HudColorPalettes
+import com.saabithjiffry.presentersync.remote.config.HudCornerStyle
 import com.saabithjiffry.presentersync.remote.config.RemoteConfig
 import com.saabithjiffry.presentersync.remote.config.RemoteConfigStore
 import com.saabithjiffry.presentersync.remote.config.ResolvedFormFactor
@@ -467,12 +468,39 @@ private fun HudPaletteAndScaleCard(
                 checked = cfg.monoIcon,
                 onCheckedChange = { v -> configStore.update { it.copy(monoIcon = v) } }
             )
-            ExplorerSettingToggleRow(
-                title = "Sleek Capsule Corners",
-                subtitle = "Use fully rounded capsule corners instead of standard 8dp Fluent radius",
-                checked = cfg.sleekCorners,
-                onCheckedChange = { v -> configStore.update { it.copy(sleekCorners = v) } }
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "Corner Style",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    "Choose full stadium Pill, balanced Rounded rectangle (default), or near-rectangular Crisp edges",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                val activeCorner = cfg.effectiveCornerStyle()
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    HudCornerStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = activeCorner == style,
+                            onClick = {
+                                configStore.update {
+                                    it.copy(
+                                        cornerStyle = style,
+                                        sleekCorners = (style == HudCornerStyle.PILL)
+                                    )
+                                }
+                            },
+                            label = { Text(style.label) }
+                        )
+                    }
+                }
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             ExplorerSettingToggleRow(
                 title = "Aggressive Muted Pulse",
                 subtitle = "Faster, deeper warning pulse animation while the microphone is muted",

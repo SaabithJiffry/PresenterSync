@@ -1,6 +1,7 @@
 package com.saabithjiffry.presentersync.remote
 
 import com.saabithjiffry.presentersync.remote.config.AppConstants
+import com.saabithjiffry.presentersync.remote.config.HudCornerStyle
 import com.saabithjiffry.presentersync.remote.ui.overlay.MicPillMetricsCalculator
 import com.saabithjiffry.presentersync.remote.ui.overlay.MicVectorSpec24
 import org.junit.Assert.assertEquals
@@ -126,6 +127,39 @@ class MicPillRenderingMetricsTest {
             density = density
         )
         assertEquals(sleek.innerHeightPx / 2f, sleek.cornerRadiusPx, 0.01f)
+
+        // Crisp subtle corner style is strictly smaller than Rounded which is strictly smaller than Pill
+        val crisp = MicPillMetricsCalculator.computeForTargetSize(
+            requestedScale = 1.0f,
+            showText = true,
+            sleekCorners = false,
+            label = "LIVE",
+            safeWidthPx = 1080,
+            density = density,
+            cornerStyle = HudCornerStyle.CRISP
+        )
+        val rounded = MicPillMetricsCalculator.computeForTargetSize(
+            requestedScale = 1.0f,
+            showText = true,
+            sleekCorners = false,
+            label = "LIVE",
+            safeWidthPx = 1080,
+            density = density,
+            cornerStyle = HudCornerStyle.ROUNDED
+        )
+        val pill = MicPillMetricsCalculator.computeForTargetSize(
+            requestedScale = 1.0f,
+            showText = true,
+            sleekCorners = true,
+            label = "LIVE",
+            safeWidthPx = 1080,
+            density = density,
+            cornerStyle = HudCornerStyle.PILL
+        )
+        assertTrue(
+            "Expected crisp (${crisp.cornerRadiusPx}) < rounded (${rounded.cornerRadiusPx}) < pill (${pill.cornerRadiusPx})",
+            crisp.cornerRadiusPx < rounded.cornerRadiusPx && rounded.cornerRadiusPx < pill.cornerRadiusPx
+        )
     }
 
     @Test

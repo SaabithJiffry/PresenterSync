@@ -2281,7 +2281,21 @@ ApplyControlCenterSettings(cfg, state := "", vals := "", writeRegistry := true, 
             cfg.Write("Settings", "ThemeMode", tm)
             Theme.SetMode(tm)
         }
-        for bProp in ["ShowIndicator", "ShowExtraHuds", "ShowRow2RecChatHud", "ShowRow3StudioSceneHud", "ShowFreezeHud", "ShowSecondaryMicHud", "ShowText", "MonoIcon", "SleekCorners", "AggressivePulse", "EnableHudClickActions", "EnableMagneticSnap", "HudAutoDodge", "HudClickThrough", "ExcludeFromCapture", "ExcludeSecondaryFromCapture", "ConfirmBeforeStopRecording", "ExitBrbSafelyMuted"] {
+        if vals.HasOwnProp("CornerStyle") {
+            cs := NormalizeCornerStyle(vals.CornerStyle)
+            cfg.CornerStyle := cs
+            cfg.SleekCorners := (cs = "pill")
+            cfg._cornerStyleExplicit := true
+            cfg.Write("Settings", "CornerStyle", cs)
+            cfg.WriteBool("Settings", "SleekCorners", cfg.SleekCorners)
+        } else if vals.HasOwnProp("SleekCorners") {
+            cfg.SleekCorners := !!vals.SleekCorners
+            cfg.CornerStyle := cfg.SleekCorners ? "pill" : "rounded"
+            cfg._cornerStyleExplicit := true
+            cfg.Write("Settings", "CornerStyle", cfg.CornerStyle)
+            cfg.WriteBool("Settings", "SleekCorners", cfg.SleekCorners)
+        }
+        for bProp in ["ShowIndicator", "ShowExtraHuds", "ShowRow2RecChatHud", "ShowRow3StudioSceneHud", "ShowFreezeHud", "ShowSecondaryMicHud", "ShowText", "MonoIcon", "AggressivePulse", "EnableHudClickActions", "EnableMagneticSnap", "HudAutoDodge", "HudClickThrough", "ExcludeFromCapture", "ExcludeSecondaryFromCapture", "ConfirmBeforeStopRecording", "ExitBrbSafelyMuted"] {
             if vals.HasOwnProp(bProp) {
                 cfg.%bProp% := !!vals.%bProp%
                 cfg.WriteBool("Settings", bProp, cfg.%bProp%)
@@ -2437,6 +2451,7 @@ GetControlCenterSearchIndex() {
         { tab: 4, key: "ddlOpacity", label: "HUD Opacity / Transparency", keywords: "opacity transparency frosted ghost" },
         { tab: 4, key: "ddlPalette", label: "HUD Color Palette", keywords: "color palette custom hex live muted" },
         { tab: 4, key: "ddlTheme", label: "App Theme (Dark / Light / System)", keywords: "theme dark light mode" },
+        { tab: 4, key: "ddlCornerStyle", label: "HUD Corner Style (Pill / Rounded / Crisp)", keywords: "corner corners style sleek pill rounded crisp sharp square capsule radius" },
         { tab: 4, key: "chkShowInd", label: "Show Core Mute Indicator", keywords: "show indicator mic pill hud" },
         { tab: 4, key: "chkShowExtra", label: "Show Extra HUDs", keywords: "extra huds layers" },
         { tab: 4, key: "chkShowZoomChat", label: "Zoom Chat HUD (Row 2)", keywords: "zoom chat hud row 2 layer 2" },
@@ -2925,13 +2940,21 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     chkShowExtra := ccGui.Add("Checkbox", "x360 y174 w320 h24" (cfg.ShowExtraHuds ? " Checked" : ""), "Show Extra Telemetry HUDs (Rows 2-4)")
     chkShowText := ccGui.Add("Checkbox", "x32 y204 w310 h24" (cfg.ShowText ? " Checked" : ""), "Show Text Labels Next to Icons")
     chkMonoIcon := ccGui.Add("Checkbox", "x360 y204 w320 h24" (cfg.MonoIcon ? " Checked" : ""), "Use Monochromatic White Icons")
-    chkSleek := ccGui.Add("Checkbox", "x32 y234 w310 h24" (cfg.SleekCorners ? " Checked" : ""), "Use Sleek Rounded-Square Corners")
+    cornerStyleLabels := ["Pill", "Rounded", "Crisp (Subtle)"]
+    cornerStyleValues := ["pill", "rounded", "crisp"]
+    curCorner := NormalizeCornerStyle(cfg.HasOwnProp("CornerStyle") ? cfg.CornerStyle : "", cfg.HasOwnProp("SleekCorners") ? cfg.SleekCorners : false)
+    csIdx := (curCorner = "pill") ? 1 : ((curCorner = "crisp") ? 3 : 2)
+    ccGui.SetFont("s9 w600 norm", Theme.UiFont)
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y238 w130", "Corner Style:"), "Text", "tabText")
+    ccGui.SetFont("s9 w400 norm", Theme.UiFont)
+    ddlCornerStyle := ccGui.Add("DropDownList", "x165 y234 w175 Choose" csIdx, cornerStyleLabels)
+    Theme.RegisterControl(ccGui, ddlCornerStyle, "DropDownList")
     chkPulse := ccGui.Add("Checkbox", "x360 y234 w320 h24" (cfg.AggressivePulse ? " Checked" : ""), "Aggressive Breathing Pulse When Muted")
     chkClickPills := ccGui.Add("Checkbox", "x32 y264 w310 h24" (cfg.EnableHudClickActions ? " Checked" : ""), "Interactive Clickable HUD Pills (Quick Actions)")
     chkMagSnap := ccGui.Add("Checkbox", "x360 y264 w320 h24" (cfg.EnableMagneticSnap ? " Checked" : ""), "Magnetic Screen-Edge && App Window Snapping")
     chkAutoDodge := ccGui.Add("Checkbox", "x32 y294 w310 h24" (cfg.HudAutoDodge ? " Checked" : ""), "Auto-Dodge HUD on Mouse Hover (15% Ghost)")
     chkClickThru := ccGui.Add("Checkbox", "x360 y294 w320 h24" (cfg.HudClickThrough ? " Checked" : ""), "Click-Through HUD Mode (Hold Alt to Drag)")
-    for hCtrl in [chkShowInd, chkShowExtra, chkShowText, chkMonoIcon, chkSleek, chkPulse, chkClickPills, chkMagSnap, chkAutoDodge, chkClickThru]
+    for hCtrl in [chkShowInd, chkShowExtra, chkShowText, chkMonoIcon, chkPulse, chkClickPills, chkMagSnap, chkAutoDodge, chkClickThru]
         Theme.RegisterControl(ccGui, hCtrl, "Checkbox", "tabText")
 
     btnResetPos := ccGui.Add("Button", "x32 y332 w198 h28", "Reset HUD Position")
@@ -3221,7 +3244,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         "edFreezeStaticSources", edFreezeStaticSources, "ddlPointerMode", ddlPointerMode,
         "edHwMute", edHwMute, "chkPushToMute", chkPushToMute, "chkPushToTalk", chkPushToTalk,
         "ddlDualDeckMode", ddlDualDeckMode,
-        "ddlScale", ddlScale, "ddlOpacity", ddlOpacity, "ddlPalette", ddlPalette, "ddlTheme", ddlTheme,
+        "ddlScale", ddlScale, "ddlOpacity", ddlOpacity, "ddlPalette", ddlPalette, "ddlTheme", ddlTheme, "ddlCornerStyle", ddlCornerStyle,
         "chkShowInd", chkShowInd, "chkShowExtra", chkShowExtra, "chkShowZoomChat", chkShowZoomChat,
         "chkShowZoomRec", chkShowZoomRec, "chkShowRow2", chkShowRow2, "chkShowRow3", chkShowRow3,
         "chkShowFreeze", chkShowFreeze, "chkSecondaryMic", chkSecondaryMic, "chkExcludeCapture", chkExcludeCapture,
@@ -3371,7 +3394,8 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         chkSecondaryMic.Value := cfg.ShowSecondaryMicHud ? 1 : 0
         chkShowText.Value := cfg.ShowText ? 1 : 0
         chkMonoIcon.Value := cfg.MonoIcon ? 1 : 0
-        chkSleek.Value := cfg.SleekCorners ? 1 : 0
+        syncCorner := NormalizeCornerStyle(cfg.HasOwnProp("CornerStyle") ? cfg.CornerStyle : "", cfg.HasOwnProp("SleekCorners") ? cfg.SleekCorners : false)
+        ddlCornerStyle.Choose((syncCorner = "pill") ? 1 : ((syncCorner = "crisp") ? 3 : 2))
         chkPulse.Value := cfg.AggressivePulse ? 1 : 0
         chkClickPills.Value := cfg.EnableHudClickActions ? 1 : 0
         chkMagSnap.Value := cfg.EnableMagneticSnap ? 1 : 0
@@ -3510,7 +3534,8 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
             ShowSecondaryMicHud: chkSecondaryMic.Value,
             ShowText: chkShowText.Value,
             MonoIcon: chkMonoIcon.Value,
-            SleekCorners: chkSleek.Value,
+            CornerStyle: cornerStyleValues[Max(1, Min(cornerStyleValues.Length, ddlCornerStyle.Value))],
+            SleekCorners: (ddlCornerStyle.Value == 1) ? 1 : 0,
             AggressivePulse: chkPulse.Value,
             EnableHudClickActions: chkClickPills.Value,
             EnableMagneticSnap: chkMagSnap.Value,

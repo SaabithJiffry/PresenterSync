@@ -10,6 +10,7 @@ object AppConstants {
     const val MIC_ICON_SIZE = 18
     const val MIC_TEXT_SIZE = 13
     const val CORNER_RADIUS_DEFAULT = 8f
+    const val CORNER_RADIUS_CRISP = 3.75f
     const val SCREEN_MARGIN_X = 20
     const val SCREEN_MARGIN_Y = 20
     const val SCREEN_MIN_PAD = 10

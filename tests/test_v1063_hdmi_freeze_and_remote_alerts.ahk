@@ -555,20 +555,40 @@ AssertEq(stOledLiveOs.labelText, "LIVE · OS", "#8c: OLED Stealth OBS LIVE + OS 
 AssertEq(stOledMutedOs.labelText, "MUTED · OS", "#8c: OLED Stealth OBS MUTED + OS Muted label is 'MUTED · OS'")
 AssertTrue(stLiveOs.bgRgb != stMutedOs.bgRgb && stLiveOs.labelText != stMutedOs.labelText, "#8c: OBS LIVE and OBS MUTED OS-mute states have unmistakably distinct fill and label")
 
-; Verify exact identical computed font size across BOTH states (zero font-size jump on click!)
+; Pure native borderless frosted-glass edge (zero custom colored rim across all themes/presets)
+stMonoMutedOs := _ResolveOsMicGlassStyle({ HudColorPreset: "Standard", MonoIcon: true }, "", true)
+for _, stRimChk in [stLiveOs, stMutedOs, stOledLiveOs, stOledMutedOs, stMonoMutedOs] {
+    AssertEq(stRimChk.osRimColor, 0, "#8c-rim: osRimColor == 0 (no custom colored rim) for " stRimChk.labelText " on #" stRimChk.bgRgb)
+    AssertEq(stRimChk.borderArgb, Gdip.HexToArgb(stRimChk.bgRgb), "#8c-rim: borderArgb matches native glass fill for " stRimChk.labelText)
+}
+
+; Verify pixel-locked 0.0 px horizontal alignment AND < 0.01 px font-size delta across BOTH states
 for _, scCheck in [0.75, 1.0, 1.25, 1.5] {
     Gdip.Startup()
+    txtW := Round(168 * scCheck), txtH := Round(40 * scCheck)
+    icPillW := Round(80 * scCheck)
     dummyGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x80000")
-    surf := Gdip._AcquireSurface(dummyGui.Hwnd, Round(168 * scCheck), Round(40 * scCheck))
+    surf := Gdip._AcquireSurface(dummyGui.Hwnd, txtW, txtH)
+    layTxtLive := _ComputeOsMicPillLayout(txtW, txtH, scCheck, true, txtW)
+    layTxtMuted := _ComputeOsMicPillLayout(txtW, txtH, scCheck, true, txtW)
+    AssertEq(Abs(layTxtLive.iconX - layTxtMuted.iconX), 0, "#8d-align: 0.0 px iconX delta between LIVE and MUTED at scale=" scCheck)
+    AssertEq(Abs(layTxtLive.osX - layTxtMuted.osX), 0, "#8d-align: 0.0 px right-pinned OS x delta between LIVE and MUTED at scale=" scCheck)
+    AssertEq(Abs(layTxtLive.divX - layTxtMuted.divX), 0, "#8d-align: 0.0 px divider x delta between LIVE and MUTED at scale=" scCheck)
+    AssertTrue(layTxtLive.statusX > layTxtLive.iconX + layTxtLive.iconW && layTxtLive.statusX + layTxtLive.statusW < layTxtLive.divX && layTxtLive.divX < layTxtLive.osX, "#8d-slots: non-overlapping 3-slot justified geometry at scale=" scCheck)
+
     osPt := _ResolveOsMicLabelPtSize(Round(UIConstants.MIC_TEXT_SIZE * scCheck), false)
-    pxLive := Gdip.ComputeFittedPxSize(surf.pGraphics, stLiveOs.labelText, "Segoe UI", osPt, 1, Round(UIConstants.MIC_TEXT_W * scCheck), Round(40 * scCheck), 0, 1, 0, true)
-    pxMuted := Gdip.ComputeFittedPxSize(surf.pGraphics, stMutedOs.labelText, "Segoe UI", osPt, 1, Round(UIConstants.MIC_TEXT_W * scCheck), Round(40 * scCheck), 0, 1, 0, true)
-    AssertTrue(Abs(pxLive - pxMuted) < 0.01, "#8d: Zero font-size jump between 'LIVE · OS' and 'MUTED · OS' at scale=" scCheck " (live=" Round(pxLive, 2) ", muted=" Round(pxMuted, 2) ")")
-    ; Icon-only 80px zero font-size jump between 'OS!' and 'OS'
+    pxLive := Gdip.ComputeFittedPxSize(surf.pGraphics, stLiveOs.statusText, "Segoe UI", osPt, 1, layTxtLive.statusW, txtH, 1, 1, 0, true)
+    pxMuted := Gdip.ComputeFittedPxSize(surf.pGraphics, stMutedOs.statusText, "Segoe UI", osPt, 1, layTxtMuted.statusW, txtH, 1, 1, 0, true)
+    AssertTrue(Abs(pxLive - pxMuted) < 0.01, "#8d: Zero font-size jump between 'LIVE' and 'MUTED' in middle slot at scale=" scCheck " (live=" Round(pxLive, 2) ", muted=" Round(pxMuted, 2) ")")
+
+    ; Icon-only 80px zero horizontal jitter and zero font-size jump between 'OS!' and 'OS'
+    layIcLive := _ComputeOsMicPillLayout(icPillW, txtH, scCheck, false, icPillW)
+    layIcMuted := _ComputeOsMicPillLayout(icPillW, txtH, scCheck, false, icPillW)
+    AssertEq(Abs(layIcLive.iconX - layIcMuted.iconX), 0, "#8e-align: 0.0 px icon-only iconX delta at scale=" scCheck)
+    AssertEq(Abs(layIcLive.osX - layIcMuted.osX), 0, "#8e-align: 0.0 px icon-only OS x delta at scale=" scCheck)
     icPt := _ResolveOsMicLabelPtSize(8.5 * scCheck, true)
-    icW := Max(18, Round(80 * scCheck) - (Max(4, Round(10 * scCheck)) + Max(18, Round(28 * scCheck)) + Max(1, Round(2 * scCheck))) - Max(4, Round(6 * scCheck)))
-    pxIcLive := Gdip.ComputeFittedPxSize(surf.pGraphics, stLiveOs.iconLabel, "Segoe UI", icPt, 1, icW, Round(40 * scCheck), 0, 1, 0, true)
-    pxIcMuted := Gdip.ComputeFittedPxSize(surf.pGraphics, stMutedOs.iconLabel, "Segoe UI", icPt, 1, icW, Round(40 * scCheck), 0, 1, 0, true)
+    pxIcLive := Gdip.ComputeFittedPxSize(surf.pGraphics, stLiveOs.iconLabel, "Segoe UI", icPt, 1, layIcLive.osW, txtH, 0, 1, 0, true)
+    pxIcMuted := Gdip.ComputeFittedPxSize(surf.pGraphics, stMutedOs.iconLabel, "Segoe UI", icPt, 1, layIcMuted.osW, txtH, 0, 1, 0, true)
     AssertTrue(Abs(pxIcLive - pxIcMuted) < 0.01, "#8e: Zero font-size jump between 'OS!' and 'OS' at scale=" scCheck " (live=" Round(pxIcLive, 2) ", muted=" Round(pxIcMuted, 2) ")")
     Gdip.ReleaseSurface(dummyGui.Hwnd)
     dummyGui.Destroy()

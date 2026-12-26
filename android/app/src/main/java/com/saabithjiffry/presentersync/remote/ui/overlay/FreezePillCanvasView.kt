@@ -165,7 +165,7 @@ class FreezePillCanvasView(context: Context) : View(context) {
             (height - padVert).coerceAtLeast(padVert + 12f)
         )
         val pillH = pillRect.height()
-        val radius = HudPillSurfaceHelper.computeCornerRadiusPx(pillH, config.sleekCorners, sc, d)
+        val radius = HudPillSurfaceHelper.computeCornerRadiusPx(pillH, config.effectiveCornerStyle(), sc, d)
 
         val isDark = when (config.themeMode) {
             ThemeMode.DARK -> true

@@ -114,6 +114,7 @@ class UIConstants {
     static OPACITY_FROSTED := 220
     static OPACITY_GHOST := 127
     static CORNER_RADIUS_DEFAULT := 8
+    static CORNER_RADIUS_CRISP := 3.75
     static CORNER_RADIUS_SLEEK := 18
 
     ; --- Color Palette (RGB Strings & Hex Integers) ---
@@ -367,6 +368,22 @@ PickReadableIconHex(bgHex) {
 
 GetHudColorPresetNames() {
     return ["Standard", "Colorblind Safe", "OLED Stealth", "Broadcast Tally", "Cyber Ocean", "Custom"]
+}
+
+NormalizeCornerStyle(rawVal, legacySleek := false) {
+    s := StrLower(Trim(String(rawVal)))
+    if (s = "pill" || s = "capsule" || s = "full")
+        return "pill"
+    if (s = "crisp" || s = "crisp (subtle)" || s = "subtle" || s = "sharp" || s = "square")
+        return "crisp"
+    if (s = "rounded" || s = "default" || s = "boxy")
+        return "rounded"
+    return legacySleek ? "pill" : "rounded"
+}
+
+GetCornerStyleDisplayName(styleVal) {
+    s := NormalizeCornerStyle(styleVal)
+    return (s = "pill") ? "Pill" : ((s = "crisp") ? "Crisp (Subtle)" : "Rounded")
 }
 
 NormalizeHudVisibilityMode(mode) {
@@ -2279,6 +2296,7 @@ class Config {
     KioskPin := ""
     ShowText := false
     MonoIcon := false
+    CornerStyle := "rounded"
     SleekCorners := false
     AggressivePulse := false
     EnableAudioCue := false
@@ -2622,7 +2640,11 @@ class Config {
         this.CustomMutedHex := NormalizeColorHex(this.Read("Settings", "CustomMutedHex", "C42B1C"), "C42B1C")
         this.ShowText := this.ReadBool("Settings", "ShowText")
         this.MonoIcon := this.ReadBool("Settings", "MonoIcon")
-        this.SleekCorners := this.ReadBool("Settings", "SleekCorners")
+        rawCorner := Trim(this.Read("Settings", "CornerStyle", ""))
+        legacySleek := this.ReadBool("Settings", "SleekCorners", 0)
+        this.CornerStyle := NormalizeCornerStyle(rawCorner, legacySleek)
+        this.SleekCorners := (this.CornerStyle = "pill")
+        this._cornerStyleExplicit := true
         this.AggressivePulse := this.ReadBool("Settings", "AggressivePulse")
         this.EnableAudioCue := this.ReadBool("Settings", "EnableAudioCue", false)
         this.EnableMuteToast := this.ReadBool("Settings", "EnableMuteToast", false)
@@ -2829,7 +2851,9 @@ class Config {
         this.CustomMutedHex := "C42B1C"
         this.ShowText := false
         this.MonoIcon := false
+        this.CornerStyle := "rounded"
         this.SleekCorners := false
+        this._cornerStyleExplicit := true
         this.AggressivePulse := false
         this.EnableAudioCue := false
         this.EnableMuteToast := false
@@ -2859,6 +2883,7 @@ class Config {
         this.Write("Settings", "CustomMutedHex", "C42B1C")
         this.Write("Settings", "ShowText", 0)
         this.Write("Settings", "MonoIcon", 0)
+        this.Write("Settings", "CornerStyle", "rounded")
         this.Write("Settings", "SleekCorners", 0)
         this.Write("Settings", "AggressivePulse", 0)
         this.Write("Settings", "EnableAudioCue", 0)
@@ -2957,6 +2982,7 @@ class Config {
             { sec: "Settings", key: "KioskPin", prop: "KioskPin", kind: "str" },
             { sec: "Settings", key: "ShowText", prop: "ShowText", kind: "bool" },
             { sec: "Settings", key: "MonoIcon", prop: "MonoIcon", kind: "bool" },
+            { sec: "Settings", key: "CornerStyle", prop: "CornerStyle", kind: "str" },
             { sec: "Settings", key: "SleekCorners", prop: "SleekCorners", kind: "bool" },
             { sec: "Settings", key: "AggressivePulse", prop: "AggressivePulse", kind: "bool" },
             { sec: "Settings", key: "EnableAudioCue", prop: "EnableAudioCue", kind: "bool" },

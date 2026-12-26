@@ -213,6 +213,57 @@ cfg.EnableRelayEncryption := true
 ; R2-3: SendToPPT forwards fromRemote=true into DualDeckSync.DispatchAction for accurate Remote timeline attribution
 AssertTrue(InStr(primSrc, 'DualDeckSync.DispatchAction(cfg, AppState, ddAct, "all", { fromRemote: true, originDeviceId: "host", ttl: 1') > 0, "R2-3: SendToPPT forwards fromRemote=true into DualDeckSync.DispatchAction")
 
+; =============================================================================
+; 6. Round 3: 3-Level HUD Corner Style (Pill / Rounded / Crisp) & Legacy Migration
+; =============================================================================
+AssertEq(NormalizeCornerStyle("pill"), "pill", "R3-1: NormalizeCornerStyle('pill') == 'pill'")
+AssertEq(NormalizeCornerStyle("Rounded"), "rounded", "R3-1: NormalizeCornerStyle('Rounded') == 'rounded'")
+AssertEq(NormalizeCornerStyle("Crisp (Subtle)"), "crisp", "R3-1: NormalizeCornerStyle('Crisp (Subtle)') == 'crisp'")
+AssertEq(NormalizeCornerStyle("", true), "pill", "R3-1: Blank CornerStyle + legacySleek=true migrates to 'pill'")
+AssertEq(NormalizeCornerStyle("", false), "rounded", "R3-1: Blank CornerStyle + legacySleek=false migrates to 'rounded'")
+
+; Strict monotonic corner radii across all pill heights (26..40) and scales (0.75..1.5)
+for _, scR3 in [0.75, 1.0, 1.25, 1.5] {
+    for _, hBase in [26, 30, 34, 40] {
+        hScaled := Round(hBase * scR3)
+        rCrisp := GetCornerRadius({ IndicatorScale: scR3, CornerStyle: "crisp", SleekCorners: false, _cornerStyleExplicit: true }, hScaled)
+        rRounded := GetCornerRadius({ IndicatorScale: scR3, CornerStyle: "rounded", SleekCorners: false, _cornerStyleExplicit: true }, hScaled)
+        rPill := GetCornerRadius({ IndicatorScale: scR3, CornerStyle: "pill", SleekCorners: true, _cornerStyleExplicit: true }, hScaled)
+        AssertTrue(rCrisp < rRounded && rRounded < rPill, "R3-2: Strict monotonic radii crisp(" Round(rCrisp, 2) ") < rounded(" Round(rRounded, 2) ") < pill(" Round(rPill, 2) ") at h=" hBase " sc=" scR3)
+        AssertTrue(Abs(rPill - (hScaled / 2.0)) < 0.01, "R3-2: Pill radius equals h/2 at h=" hBase " sc=" scR3)
+    }
+}
+
+; Legacy SleekCorners INI migration on Windows Primary Config
+migIni1 := A_Temp "\PresenterSync_r3_mig1_" A_TickCount ".ini"
+migIni0 := A_Temp "\PresenterSync_r3_mig0_" A_TickCount ".ini"
+migIniC := A_Temp "\PresenterSync_r3_migC_" A_TickCount ".ini"
+try FileDelete(migIni1), FileDelete(migIni0), FileDelete(migIniC)
+FileAppend("[Settings]`r`nSleekCorners=1`r`n", migIni1)
+FileAppend("[Settings]`r`nSleekCorners=0`r`n", migIni0)
+FileAppend("[Settings]`r`nCornerStyle=crisp`r`nSleekCorners=1`r`n", migIniC)
+cfgMig1 := Config(migIni1)
+cfgMig0 := Config(migIni0)
+cfgMigC := Config(migIniC)
+AssertEq(cfgMig1.CornerStyle, "pill", "R3-3: Missing CornerStyle + SleekCorners=1 migrates to 'pill'")
+AssertTrue(cfgMig1.SleekCorners, "R3-3: Migrated 'pill' keeps SleekCorners=true synced")
+AssertEq(cfgMig0.CornerStyle, "rounded", "R3-3: Missing CornerStyle + SleekCorners=0 migrates to 'rounded'")
+AssertTrue(!cfgMig0.SleekCorners, "R3-3: Migrated 'rounded' keeps SleekCorners=false synced")
+AssertEq(cfgMigC.CornerStyle, "crisp", "R3-3: Explicit CornerStyle=crisp overrides legacy SleekCorners=1")
+AssertTrue(!cfgMigC.SleekCorners, "R3-3: Explicit 'crisp' syncs SleekCorners=false")
+try FileDelete(migIni1), FileDelete(migIni1 ".bak"), FileDelete(migIni0), FileDelete(migIni0 ".bak"), FileDelete(migIniC), FileDelete(migIniC ".bak")
+
+; Verify CornerStyle is registered in Portable Prefs allowlist, ControlCenter Quick Search, and Windows Remote
+hasCornerSpec := false
+for _, sp in cfg.GetProfileFieldSpecs() {
+    if (sp.key = "CornerStyle" && sp.prop = "CornerStyle")
+        hasCornerSpec := true
+}
+AssertTrue(hasCornerSpec, "R3-4: CornerStyle registered in Config.GetProfileFieldSpecs() for Portable Prefs JSON")
+ccSrc := FileRead(A_ScriptDir "\..\Lib\ControlCenter.ahk")
+AssertTrue(InStr(ccSrc, '"ddlCornerStyle"') > 0 && InStr(ccSrc, 'corner corners style sleek pill rounded crisp') > 0, "R3-4: ControlCenter Quick Search indexes ddlCornerStyle with corner/sleek/pill/rounded/crisp")
+AssertTrue(InStr(remSrc, 'key: "CornerStyle"') > 0 && InStr(remSrc, 'SetRemoteCornerStyle') > 0 && InStr(remSrc, 'Crisp (Subtle)') > 0, "R3-4: Windows Remote registers CornerStyle allowlist, migration, and 3-level Tray submenu")
+
 try FileDelete(tmpIni)
 try FileAppend("PASS=" passed " FAIL=" failed "`n", "*")
 ExitApp(failed > 0 ? 1 : 0)

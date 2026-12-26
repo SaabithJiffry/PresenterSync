@@ -7,6 +7,7 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import com.saabithjiffry.presentersync.remote.config.AppConstants
+import com.saabithjiffry.presentersync.remote.config.HudCornerStyle
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -27,21 +28,47 @@ data class TopRowPillMetricsDp(
  */
 object HudPillSurfaceHelper {
     /**
-     * Exact corner-radius parity with [MicPillMetricsCalculator.computeForCanvasBounds]:
-     * sleekCorners=true -> full capsule (pillH / 2), sleekCorners=false -> 8dp * scale rounded rect.
+     * Exact 3-level corner-radius parity across Mute, Scene, and Freeze HUD pills:
+     * PILL -> full capsule (pillH / 2), ROUNDED -> ~8dp (capped proportionally), CRISP -> ~3.75dp subtle micro-curve.
+     */
+    fun computeCornerRadiusPx(
+        pillHeightPx: Float,
+        cornerStyle: HudCornerStyle,
+        effectiveScale: Float,
+        density: Float
+    ): Float {
+        val halfH = (pillHeightPx / 2f).coerceAtLeast(1f)
+        val safeDensity = density.coerceAtLeast(0.5f)
+        val safeScale = effectiveScale.coerceAtLeast(0.25f)
+        return when (cornerStyle) {
+            HudCornerStyle.PILL -> halfH
+            HudCornerStyle.CRISP -> minOf(
+                AppConstants.CORNER_RADIUS_CRISP * safeScale * safeDensity,
+                pillHeightPx * 0.105f,
+                halfH
+            ).coerceAtLeast(1f)
+            HudCornerStyle.ROUNDED -> minOf(
+                AppConstants.CORNER_RADIUS_DEFAULT * safeScale * safeDensity,
+                pillHeightPx * 0.23f,
+                halfH
+            ).coerceAtLeast(1f)
+        }
+    }
+
+    /**
+     * Legacy Boolean overload delegating to [HudCornerStyle.PILL] / [HudCornerStyle.ROUNDED].
      */
     fun computeCornerRadiusPx(
         pillHeightPx: Float,
         sleekCorners: Boolean,
         effectiveScale: Float,
         density: Float
-    ): Float {
-        val halfH = (pillHeightPx / 2f).coerceAtLeast(1f)
-        if (sleekCorners) return halfH
-        val safeDensity = density.coerceAtLeast(0.5f)
-        val safeScale = effectiveScale.coerceAtLeast(0.25f)
-        return (AppConstants.CORNER_RADIUS_DEFAULT * safeScale * safeDensity).coerceAtMost(halfH)
-    }
+    ): Float = computeCornerRadiusPx(
+        pillHeightPx = pillHeightPx,
+        cornerStyle = if (sleekCorners) HudCornerStyle.PILL else HudCornerStyle.ROUNDED,
+        effectiveScale = effectiveScale,
+        density = density
+    )
 
     /**
      * Pure deterministic layout metrics for all 4 independent [showScene] x [showFreeze] states.

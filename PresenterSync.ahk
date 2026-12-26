@@ -316,7 +316,11 @@ BuildTrayMenu(cfg, state) {
     StyleMenu.Add()
     _AddCheckedMenuItem(StyleMenu, "Show Text Label", ToggleText.Bind(cfg, state), cfg.ShowText)
     _AddCheckedMenuItem(StyleMenu, "Use Monochromatic Icon", ToggleMono.Bind(cfg, state), cfg.MonoIcon)
-    _AddCheckedMenuItem(StyleMenu, "Use Sleek Corners", ToggleCorners.Bind(cfg, state), cfg.SleekCorners)
+    CornerMenu := Menu()
+    curCorner := NormalizeCornerStyle(cfg.HasOwnProp("CornerStyle") ? cfg.CornerStyle : "", cfg.HasOwnProp("SleekCorners") ? cfg.SleekCorners : false)
+    for _, cOpt in [{ label: "Pill", val: "pill" }, { label: "Rounded", val: "rounded" }, { label: "Crisp (Subtle)", val: "crisp" }]
+        _AddCheckedMenuItem(CornerMenu, cOpt.label, SetCornerStyleLive.Bind(cfg, state, cOpt.val), curCorner = cOpt.val)
+    StyleMenu.Add("Corner Style", CornerMenu)
     AppearanceMenu.Add("Visual Style && Sizing", StyleMenu)
 
     AlertsMenu := Menu()
@@ -619,7 +623,18 @@ ToggleSecondaryMicLive(cfg, state, *) {
 
 ToggleText(cfg, state, *) => ToggleHudOptionAndRebuild(cfg, state, "ShowText", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh)
 ToggleMono(cfg, state, *) => ToggleHudOptionAndRebuild(cfg, state, "MonoIcon", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh)
-ToggleCorners(cfg, state, *) => ToggleHudOptionAndRebuild(cfg, state, "SleekCorners", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh)
+SetCornerStyleLive(cfg, state, styleVal, *) {
+    cs := NormalizeCornerStyle(styleVal)
+    cfg.CornerStyle := cs
+    cfg.SleekCorners := (cs = "pill")
+    cfg._cornerStyleExplicit := true
+    cfg.Write("Settings", "CornerStyle", cs)
+    cfg.WriteBool("Settings", "SleekCorners", cfg.SleekCorners)
+    RefreshHudAppearance(cfg, state)
+    BuildTrayMenu(cfg, state)
+    NotifyHelpRefresh(state)
+}
+ToggleCorners(cfg, state, *) => SetCornerStyleLive(cfg, state, (cfg.HasOwnProp("CornerStyle") && cfg.CornerStyle = "pill") ? "rounded" : "pill")
 TogglePulse(cfg, state, *) => ToggleHudOptionAndRebuild(cfg, state, "AggressivePulse", "Settings", RefreshHudAppearance, BuildTrayMenu, NotifyHelpRefresh)
 SetPrimaryOpacityLive(cfg, state, val, *) => SetHudOpacityAndRebuild(cfg, state, val, "Settings", RefreshHudAppearance, BuildTrayMenu, "", NotifyHelpRefresh)
 

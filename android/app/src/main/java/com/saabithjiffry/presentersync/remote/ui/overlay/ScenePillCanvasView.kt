@@ -222,7 +222,7 @@ class ScenePillCanvasView(context: Context) : View(context) {
             (w - padRight).coerceAtLeast(padLeft + 12f),
             (h - padVert).coerceAtLeast(padVert + 12f)
         )
-        val corner = HudPillSurfaceHelper.computeCornerRadiusPx(pillRect.height(), config.sleekCorners, sc, d)
+        val corner = HudPillSurfaceHelper.computeCornerRadiusPx(pillRect.height(), config.effectiveCornerStyle(), sc, d)
 
         val isDark = when (config.themeMode) {
             ThemeMode.DARK -> true
