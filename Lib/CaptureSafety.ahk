@@ -23,6 +23,8 @@ class CaptureSafety {
     static _AlertStack := []
     static ALERT_STACK_TOP_MARGIN_PX := 16
     static ALERT_STACK_GAP_PX := 10
+    static ALERT_BANNER_STD_WIDTH := 480
+    static ALERT_BANNER_ACCENT_W := 4
 
     static GetOsBuildNumber(osVerOverride := "") {
         verStr := (osVerOverride != "") ? String(osVerOverride) : String(A_OSVersion)
@@ -489,6 +491,67 @@ class CaptureSafety {
         return this.ReflowAlertBannerStack(anchorState, usePrimaryOnly) > 0
     }
 
+    ; Uniform card width & padding shared by ALL Primary & Remote alert banners (flush stacked edges)
+    static GetStandardBannerLayout(workRect := "") {
+        wa := IsObject(workRect) ? workRect : this.GetPrimaryMonitorWorkArea()
+        dpiScale := Max(1.0, Float(A_ScreenDPI) / 96.0)
+        maxDipW := Max(280, Floor((Integer(wa.right) - Integer(wa.left)) / dpiScale) - 24)
+        cardW := Min(this.ALERT_BANNER_STD_WIDTH, maxDipW)
+        accentW := this.ALERT_BANNER_ACCENT_W
+        padX := 16
+        textW := Max(200, cardW - padX - 14)
+        return { cardW: cardW, accentW: accentW, padX: padX, textW: textW }
+    }
+
+    static FinalizeBannerCard(guiObj, accentBarCtrl := "", cardW := "") {
+        if (!IsObject(guiObj))
+            return false
+        lay := this.GetStandardBannerLayout()
+        targetW := (cardW != "" && Integer(cardW) > 0) ? Integer(cardW) : lay.cardW
+        guiObj.Show("AutoSize NoActivate Hide")
+        hDip := 0
+        try guiObj.GetPos(, , , &hDip)
+        if (hDip <= 0)
+            hDip := 96
+        guiObj.Show(Format("w{} h{} NoActivate Hide", targetW, hDip))
+        if (IsObject(accentBarCtrl)) {
+            try accentBarCtrl.Move(0, 0, lay.accentW, hDip)
+        }
+        return true
+    }
+
+    static GetAlertStackBottomPx(workRect := "") {
+        maxBottom := 0
+        rc := Buffer(16, 0)
+        for _, ent in this._AlertStack {
+            if (!ent.hwnd || !DllCall("user32\IsWindow", "Ptr", ent.hwnd, "Int"))
+                continue
+            if (!DllCall("user32\IsWindowVisible", "Ptr", ent.hwnd, "Int"))
+                continue
+            if (DllCall("user32\GetWindowRect", "Ptr", ent.hwnd, "Ptr", rc, "Int")) {
+                b := NumGet(rc, 12, "Int")
+                if (b > maxBottom)
+                    maxBottom := b
+            }
+        }
+        return maxBottom
+    }
+
+    static ComputeMicroToastPos(wPx, hPx, workRect := "") {
+        wa := IsObject(workRect) ? workRect : this.GetPrimaryMonitorWorkArea()
+        stackBottom := this.GetAlertStackBottomPx(wa)
+        wl := Integer(wa.left), wt := Integer(wa.top)
+        wr := Integer(wa.right), wb := Integer(wa.bottom)
+        monW := Max(1, wr - wl)
+        monH := Max(1, wb - wt)
+        effW := Min(Max(1, Integer(wPx)), monW)
+        effH := Min(Max(1, Integer(hPx)), monH)
+        nx := Max(wl, Min(wl + Round((monW - effW) / 2.0), wr - effW))
+        rawY := (stackBottom > 0) ? (stackBottom + this.ALERT_STACK_GAP_PX) : (wt + this.ALERT_STACK_TOP_MARGIN_PX)
+        ny := Max(wt, Min(rawY, wb - effH))
+        return { x: nx, y: ny, w: effW, h: effH, belowStack: (stackBottom > 0) }
+    }
+
     static UnregisterAlertBanner(key, anchorState := "", usePrimaryOnly := false) {
         k := Trim(String(key))
         kept := []
@@ -504,6 +567,8 @@ class CaptureSafety {
         this._AlertStack := kept
         if (kept.Length > 0)
             this.ReflowAlertBannerStack(anchorState, usePrimaryOnly)
+        else
+            this.ReclampMicroToastToPrimary()
         return removed
     }
 
@@ -528,8 +593,10 @@ class CaptureSafety {
             liveItems.Push({ key: ent.key, hwnd: ent.hwnd, w: wPx, h: hPx, priority: ent.priority })
         }
         this._AlertStack := liveEntries
-        if (liveItems.Length == 0)
+        if (liveItems.Length == 0) {
+            this.ReclampMicroToastToPrimary()
             return 0
+        }
         wa := effPrimary ? this.GetPrimaryMonitorWorkArea() : this.GetPresentingMonitorWorkArea(effAnchor)
         positions := this.ComputeAlertStackPositions(liveItems, wa, this.ALERT_STACK_TOP_MARGIN_PX, this.ALERT_STACK_GAP_PX)
         moved := 0
@@ -548,6 +615,7 @@ class CaptureSafety {
             }
             moved += 1
         }
+        this.ReclampMicroToastToPrimary()
         return moved
     }
 
@@ -606,8 +674,25 @@ class CaptureSafety {
             return false
         try {
             h := this._MicroToastGui.Hwnd
-            if (h && DllCall("user32\IsWindow", "Ptr", h, "Int") && DllCall("user32\IsWindowVisible", "Ptr", h, "Int"))
-                return this.ClampPopupToPrimaryMonitorWorkArea(h, 26, false)
+            if (!h || !DllCall("user32\IsWindow", "Ptr", h, "Int") || !DllCall("user32\IsWindowVisible", "Ptr", h, "Int"))
+                return false
+            rc := Buffer(16, 0)
+            if (!DllCall("user32\GetWindowRect", "Ptr", h, "Ptr", rc, "Int"))
+                return false
+            wPx := Max(1, NumGet(rc, 8, "Int") - NumGet(rc, 0, "Int"))
+            hPx := Max(1, NumGet(rc, 12, "Int") - NumGet(rc, 4, "Int"))
+            wa := this.GetPrimaryMonitorWorkArea()
+            pos := this.ComputeMicroToastPos(wPx, hPx, wa)
+            DllCall("user32\SetWindowPos", "Ptr", h, "Ptr", -1, "Int", pos.x, "Int", pos.y, "Int", pos.w, "Int", pos.h, "UInt", 0x0210)
+            if (DllCall("user32\GetWindowRect", "Ptr", h, "Ptr", rc, "Int")) {
+                actL := NumGet(rc, 0, "Int"), actT := NumGet(rc, 4, "Int")
+                actR := NumGet(rc, 8, "Int"), actB := NumGet(rc, 12, "Int")
+                if (actL < wa.left || actR > wa.right || actT < wa.top || actB > wa.bottom) {
+                    pos2 := this.ComputeMicroToastPos(actR - actL, actB - actT, wa)
+                    DllCall("user32\SetWindowPos", "Ptr", h, "Ptr", -1, "Int", pos2.x, "Int", pos2.y, "Int", pos2.w, "Int", pos2.h, "UInt", 0x0210)
+                }
+            }
+            return true
         }
         return false
     }
@@ -650,7 +735,7 @@ class CaptureSafety {
             if (!IsObject(targetWa))
                 targetWa := this.GetPresentingMonitorWorkArea()
             if (mx == 0 && my == 0) {
-                pos := this.ComputeSingleMonitorPopupPos(w, h, targetWa, 26, false)
+                pos := this.ComputeMicroToastPos(w, h, targetWa)
                 x := pos.x, y := pos.y
             } else {
                 x := Max(targetWa.left, Min(mx, targetWa.right - w))
@@ -673,7 +758,7 @@ class CaptureSafety {
                 actL := NumGet(rcM, 0, "Int"), actT := NumGet(rcM, 4, "Int")
                 actR := NumGet(rcM, 8, "Int"), actB := NumGet(rcM, 12, "Int")
                 if (actL < targetWa.left || actR > targetWa.right || actT < targetWa.top || actB > targetWa.bottom) {
-                    pos2 := this.ComputeSingleMonitorPopupPos(actR - actL, actB - actT, targetWa, 26, false)
+                    pos2 := this.ComputeMicroToastPos(actR - actL, actB - actT, targetWa)
                     DllCall("user32\SetWindowPos", "Ptr", this._MicroToastGui.Hwnd, "Ptr", -1, "Int", pos2.x, "Int", pos2.y, "Int", pos2.w, "Int", pos2.h, "UInt", 0x0210)
                 }
             }

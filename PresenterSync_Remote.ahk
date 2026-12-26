@@ -3089,12 +3089,14 @@ EvaluateRemoteVersionMismatchPrompt(cfg, state, hostVer) {
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
         vGui._isDark := isDark
         vGui.BackColor := isDark ? "1E293B" : "FFFFFF"
+        lay := IsSet(CaptureSafety) ? CaptureSafety.GetStandardBannerLayout() : { cardW: 480, accentW: 4, padX: 16, textW: 450 }
         vGui.MarginX := 14, vGui.MarginY := 10
+        accentBar := vGui.Add("Progress", "x0 y0 w" lay.accentW " h96 Background38BDF8 c38BDF8", 100)
         vGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        vGui.Add("Text", "xm y8 +0x80 cF59E0B", "VERSION MISMATCH")
+        vGui.Add("Text", "x" lay.padX " y8 w" lay.textW " +0x80 c38BDF8", "VERSION MISMATCH")
         vGui.SetFont("s9.5 w400", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        vGui.Add("Text", "xm y+3 w430 +0x80 c" (isDark ? "F8FAFC" : "0F172A"), msgTxt)
-        btnUpd := vGui.Add("Button", "xm y+8 w140 h26", "Check for Updates")
+        vGui.Add("Text", "x" lay.padX " y+3 w" lay.textW " +0x80 c" (isDark ? "F8FAFC" : "0F172A"), msgTxt)
+        btnUpd := vGui.Add("Button", "x" lay.padX " y+8 w140 h26", "Check for Updates")
         btnUpd.OnEvent("Click", (*) => (
             HideRemoteVersionMismatchBanner(state),
             IsSet(CheckForUpdates) ? CheckForUpdates(UIConstants.APP_VERSION, "", false, "PresenterSync_Remote.exe", cfg) : false
@@ -3108,7 +3110,10 @@ EvaluateRemoteVersionMismatchPrompt(cfg, state, hostVer) {
             Theme.RegisterControl(vGui, btnUpd, "Button")
             Theme.RegisterControl(vGui, btnDis, "Button")
         }
-        vGui.Show("AutoSize NoActivate Hide")
+        if (IsSet(CaptureSafety))
+            CaptureSafety.FinalizeBannerCard(vGui, accentBar, lay.cardW)
+        else
+            vGui.Show("AutoSize NoActivate Hide")
         if (IsSet(ClampPopupToPrimaryMonitorWorkArea)) {
             ClampPopupToPrimaryMonitorWorkArea(vGui.Hwnd, 24, true)
             DllCall("user32\ShowWindow", "Ptr", vGui.Hwnd, "Int", 4)
@@ -3315,16 +3320,21 @@ ShowRemoteFreezeBanner(cfg, state, alertState, sourceName := "", reason := "") {
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
         fGui._isDark := isDark
         fGui.BackColor := isDark ? "1E293B" : "FFFFFF"
+        lay := IsSet(CaptureSafety) ? CaptureSafety.GetStandardBannerLayout() : { cardW: 480, accentW: 4, padX: 16, textW: 450 }
         fGui.MarginX := 14, fGui.MarginY := 10
+        accentBar := fGui.Add("Progress", "x0 y0 w" lay.accentW " h96 Background" accHex " c" accHex, 100)
         fGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        fGui.Add("Text", "xm y8 +0x80 c" accHex, titleText)
+        fGui.Add("Text", "x" lay.padX " y8 w" lay.textW " +0x80 c" accHex, titleText)
         fGui.SetFont("s10 w600", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        fGui.Add("Text", "xm y+2 w420 +0x80 c" (isDark ? "F8FAFC" : "0F172A"), bodyText)
-        btnDis := fGui.Add("Button", "xm y+8 w96 h26", "Dismiss")
+        fGui.Add("Text", "x" lay.padX " y+2 w" lay.textW " +0x80 c" (isDark ? "F8FAFC" : "0F172A"), bodyText)
+        btnDis := fGui.Add("Button", "x" lay.padX " y+8 w96 h26", "Dismiss")
         btnDis.OnEvent("Click", (*) => (state._dismissedRemoteFreezeKey := fKey, HideRemoteFreezeBanner(state)))
         if (IsSet(Theme))
             Theme.RegisterControl(fGui, btnDis, "Button")
-        fGui.Show("AutoSize NoActivate Hide")
+        if (IsSet(CaptureSafety))
+            CaptureSafety.FinalizeBannerCard(fGui, accentBar, lay.cardW)
+        else
+            fGui.Show("AutoSize NoActivate Hide")
         if (IsSet(RegisterAlertBanner))
             RegisterAlertBanner("remote_freeze", fGui.Hwnd, state, 30, true)
         else if (IsSet(ClampPopupToPrimaryMonitorWorkArea))
@@ -3336,6 +3346,8 @@ ShowRemoteFreezeBanner(cfg, state, alertState, sourceName := "", reason := "") {
         }
         DllCall("user32\ShowWindow", "Ptr", fGui.Hwnd, "Int", 4)
         DllCall("user32\SetWindowPos", "Ptr", fGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+        if (IsSet(CaptureSafety))
+            CaptureSafety.ReclampMicroToastToPrimary()
         state._remoteFreezeBannerGui := fGui
         return true
     } catch {
@@ -3382,16 +3394,21 @@ ShowRemoteDeadMicBanner(cfg, state) {
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
         bGui._isDark := isDark
         bGui.BackColor := isDark ? "1E293B" : "FFFFFF"
+        lay := IsSet(CaptureSafety) ? CaptureSafety.GetStandardBannerLayout() : { cardW: 480, accentW: 4, padX: 16, textW: 450 }
         bGui.MarginX := 14, bGui.MarginY := 10
+        accentBar := bGui.Add("Progress", "x0 y0 w" lay.accentW " h96 BackgroundEF4444 cEF4444", 100)
         bGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        bGui.Add("Text", "xm y8 +0x80 cEF4444", "NO MIC AUDIO SIGNAL")
+        bGui.Add("Text", "x" lay.padX " y8 w" lay.textW " +0x80 cEF4444", "NO MIC AUDIO SIGNAL")
         bGui.SetFont("s10 w600", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        bGui.Add("Text", "xm y+2 w420 +0x80 c" (isDark ? "F8FAFC" : "0F172A"), "Host mic is unmuted but no audio signal detected — check mic or transmitter")
-        btnDis := bGui.Add("Button", "xm y+8 w96 h26", "Dismiss")
+        bGui.Add("Text", "x" lay.padX " y+2 w" lay.textW " +0x80 c" (isDark ? "F8FAFC" : "0F172A"), "Host mic is unmuted but no audio signal detected — check mic or transmitter")
+        btnDis := bGui.Add("Button", "x" lay.padX " y+8 w96 h26", "Dismiss")
         btnDis.OnEvent("Click", (*) => HideRemoteDeadMicBanner(state))
         if (IsSet(Theme))
             Theme.RegisterControl(bGui, btnDis, "Button")
-        bGui.Show("AutoSize NoActivate Hide")
+        if (IsSet(CaptureSafety))
+            CaptureSafety.FinalizeBannerCard(bGui, accentBar, lay.cardW)
+        else
+            bGui.Show("AutoSize NoActivate Hide")
         if (IsSet(RegisterAlertBanner))
             RegisterAlertBanner("remote_dead_mic", bGui.Hwnd, state, 40, true)
         else if (IsSet(ClampPopupToPrimaryMonitorWorkArea))
@@ -3403,6 +3420,8 @@ ShowRemoteDeadMicBanner(cfg, state) {
         }
         DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
         DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+        if (IsSet(CaptureSafety))
+            CaptureSafety.ReclampMicroToastToPrimary()
         state._remoteDeadMicBannerGui := bGui
         return true
     } catch {

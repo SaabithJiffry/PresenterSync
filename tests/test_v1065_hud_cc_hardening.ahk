@@ -414,6 +414,68 @@ try {
     try bannerB.Destroy()
 }
 
+; ==============================================================================
+; SECTION 6: Uniform Alert Banner Card Width, 4px Accent Bar & Zero-Overlap Micro-Toasts
+; ==============================================================================
+AssertTrue(CaptureSafety.ALERT_BANNER_STD_WIDTH == 480 && CaptureSafety.ALERT_BANNER_ACCENT_W == 4, "S6: Shared uniform banner width (480) and accent bar (4px) constants defined")
+AssertTrue(InStr(hudSrc5, "CaptureSafety.FinalizeBannerCard(") > 0 && InStr(frzSrc5, "CaptureSafety.FinalizeBannerCard(") > 0 && InStr(remSrc5, "CaptureSafety.FinalizeBannerCard(") > 0, "S6: Primary, SceneFreezeMonitor, and Remote all use CaptureSafety.FinalizeBannerCard")
+
+lay6 := CaptureSafety.GetStandardBannerLayout(primWa)
+bCard1 := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "S6BannerShort")
+bCard1.MarginX := 14, bCard1.MarginY := 10
+acc1 := bCard1.Add("Progress", "x0 y0 w" lay6.accentW " h80 BackgroundF59E0B cF59E0B", 100)
+bCard1.Add("Text", "x" lay6.padX " y8 w" lay6.textW " +0x80", "SYSTEM MICROPHONE MUTED")
+bCard1.Add("Text", "x" lay6.padX " y+3 w" lay6.textW " +0x80", "Short warning body.")
+CaptureSafety.FinalizeBannerCard(bCard1, acc1, lay6.cardW)
+
+bCard2 := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "S6BannerTall")
+bCard2.MarginX := 14, bCard2.MarginY := 10
+acc2 := bCard2.Add("Progress", "x0 y0 w" lay6.accentW " h80 BackgroundEF4444 cEF4444", 100)
+bCard2.Add("Text", "x" lay6.padX " y8 w" lay6.textW " +0x80", "SIGNAL LOST")
+bCard2.Add("Text", "x" lay6.padX " y+3 w" lay6.textW " +0x80", "Capture source disconnected — multi-line detail text verifying that taller cards still match the exact same flush left and right edges as compact cards.")
+bCard2.Add("Button", "x" lay6.padX " y+8 w110 h26", "Dismiss")
+CaptureSafety.FinalizeBannerCard(bCard2, acc2, lay6.cardW)
+
+try {
+    CaptureSafety.ClearAlertBannerStack()
+    RegisterAlertBanner("s6_os_mic", bCard1.Hwnd, "", 20, true)
+    DllCall("user32\ShowWindow", "Ptr", bCard1.Hwnd, "Int", 4)
+    RegisterAlertBanner("s6_sig_lost", bCard2.Hwnd, "", 30, true)
+    DllCall("user32\ShowWindow", "Ptr", bCard2.Hwnd, "Int", 4)
+
+    rc1 := Buffer(16, 0), rc2 := Buffer(16, 0)
+    DllCall("user32\GetWindowRect", "Ptr", bCard1.Hwnd, "Ptr", rc1, "Int")
+    DllCall("user32\GetWindowRect", "Ptr", bCard2.Hwnd, "Ptr", rc2, "Int")
+    c1L := NumGet(rc1, 0, "Int"), c1T := NumGet(rc1, 4, "Int"), c1R := NumGet(rc1, 8, "Int"), c1B := NumGet(rc1, 12, "Int")
+    c2L := NumGet(rc2, 0, "Int"), c2T := NumGet(rc2, 4, "Int"), c2R := NumGet(rc2, 8, "Int"), c2B := NumGet(rc2, 12, "Int")
+    AssertTrue(c1L == c2L && c1R == c2R && (c1R - c1L) == (c2R - c2L), "S6: Stacked banners have exact flush left/right edges and identical width (c1=[" c1L ".." c1R "] c2=[" c2L ".." c2R "])")
+    AssertTrue(c2T >= c1B + 8, "S6: Stacked banners have clean vertical gap (c2T=" c2T " >= c1B+8=" (c1B + 8) ")")
+
+    ; Micro-toast spawned while banners are visible MUST render strictly below the lowest active banner (0px overlap, 0px bleed)
+    AssertTrue(ShowCaptureSafeMicroToast("Hold Freeze pill (0.6s) to toggle Freeze filter", 3000, 0), "S6: Micro-toast spawns cleanly while banners are active")
+    rcMt := Buffer(16, 0)
+    DllCall("user32\GetWindowRect", "Ptr", CaptureSafety._MicroToastGui.Hwnd, "Ptr", rcMt, "Int")
+    mtL := NumGet(rcMt, 0, "Int"), mtT := NumGet(rcMt, 4, "Int"), mtR := NumGet(rcMt, 8, "Int"), mtB := NumGet(rcMt, 12, "Int")
+    lowestBottom := Max(c1B, c2B)
+    AssertTrue(mtT >= lowestBottom + 8, "S6: Micro-toast renders strictly below lowest active alert banner (mtT=" mtT " >= lowestBottom+8=" (lowestBottom + 8) ")")
+    AssertTrue(mtL >= primWa.left && mtR <= primWa.right && mtT >= primWa.top && mtB <= primWa.bottom, "S6: Micro-toast below stack stays 100% inside Primary Monitor with 0px bleed")
+
+    ; Dismissing both banners dynamically reflows visible micro-toast back cleanly to top-center
+    UnregisterAlertBanner("s6_os_mic", "", true)
+    DllCall("user32\ShowWindow", "Ptr", bCard1.Hwnd, "Int", 0)
+    UnregisterAlertBanner("s6_sig_lost", "", true)
+    DllCall("user32\ShowWindow", "Ptr", bCard2.Hwnd, "Int", 0)
+    DllCall("user32\GetWindowRect", "Ptr", CaptureSafety._MicroToastGui.Hwnd, "Ptr", rcMt, "Int")
+    mtT2 := NumGet(rcMt, 4, "Int"), mtL2 := NumGet(rcMt, 0, "Int"), mtR2 := NumGet(rcMt, 8, "Int"), mtB2 := NumGet(rcMt, 12, "Int")
+    AssertTrue(mtT2 < mtT && mtT2 == primWa.top + CaptureSafety.ALERT_STACK_TOP_MARGIN_PX, "S6: Micro-toast reflows cleanly back to top-center when alert stack clears (mtT2=" mtT2 ")")
+    AssertTrue(mtL2 >= primWa.left && mtR2 <= primWa.right && mtT2 >= primWa.top && mtB2 <= primWa.bottom, "S6: Reflowed micro-toast stays 100% inside Primary Monitor")
+    HideCaptureSafeMicroToast()
+} finally {
+    CaptureSafety.ClearAlertBannerStack()
+    try bCard1.Destroy()
+    try bCard2.Destroy()
+}
+
 ; Cleanup HUD GUIs & temp INI
 state.StopAllTimers()
 for g in GetHudGuiList(state) {

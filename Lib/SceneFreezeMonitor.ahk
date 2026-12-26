@@ -998,14 +998,16 @@ ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
         bgHex := isDark ? "1E293B" : "FFFFFF"
         fgHex := isDark ? "F8FAFC" : "0F172A"
         fGui._isDark := isDark
+        lay := IsSet(CaptureSafety) ? CaptureSafety.GetStandardBannerLayout() : { cardW: 480, accentW: 4, padX: 16, textW: 450 }
         fGui.BackColor := bgHex
         fGui.MarginX := 14
         fGui.MarginY := 10
+        accentBar := fGui.Add("Progress", "x0 y0 w" lay.accentW " h96 Background" accHex " c" accHex, 100)
         fGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        fGui.Add("Text", "xm y8 +0x80 c" accHex, titleText)
+        fGui.Add("Text", "x" lay.padX " y8 w" lay.textW " +0x80 c" accHex, titleText)
         fGui.SetFont("s10 w600", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        fGui.Add("Text", "xm y+2 w440 +0x80 c" fgHex, bodyText)
-        btnReset := fGui.Add("Button", "xm y+8 w124 h26", "Reset Source")
+        fGui.Add("Text", "x" lay.padX " y+2 w" lay.textW " +0x80 c" fgHex, bodyText)
+        btnReset := fGui.Add("Button", "x" lay.padX " y+8 w124 h26", "Reset Source")
         btnReset.OnEvent("Click", (*) => (
             fst.dismissedKey := "",
             fst.dismissedSource := "",
@@ -1030,11 +1032,16 @@ ShowSceneFreezeBanner(cfg, state, alertState, sourceName, reason) {
                 Theme.RegisterControl(fGui, btnStaticOk, "Button")
             Theme.RegisterControl(fGui, btnDismiss, "Button")
         }
-        fGui.Show("AutoSize NoActivate Hide")
+        if (IsSet(CaptureSafety))
+            CaptureSafety.FinalizeBannerCard(fGui, accentBar, lay.cardW)
+        else
+            fGui.Show("AutoSize NoActivate Hide")
         if (IsSet(RegisterAlertBanner)) {
             RegisterAlertBanner("scene_freeze", fGui.Hwnd, state, 30, true)
             DllCall("user32\ShowWindow", "Ptr", fGui.Hwnd, "Int", 4)
             DllCall("user32\SetWindowPos", "Ptr", fGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+            if (IsSet(CaptureSafety))
+                CaptureSafety.ReclampMicroToastToPrimary()
         } else if (IsSet(ClampPopupToPrimaryMonitorWorkArea)) {
             ClampPopupToPrimaryMonitorWorkArea(fGui.Hwnd, 84, false)
             DllCall("user32\ShowWindow", "Ptr", fGui.Hwnd, "Int", 4)

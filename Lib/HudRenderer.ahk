@@ -1644,20 +1644,27 @@ _RenderStageNudgeBannerNow(msgText, accentHex := "F59E0B", durationMs := 4500, s
         bgHex := isDark ? "1E293B" : "FFFFFF"
         fgHex := isDark ? "F8FAFC" : "0F172A"
         accHex := NormalizeColorHex(accentHex, "F59E0B")
+        lay := IsSet(CaptureSafety) ? CaptureSafety.GetStandardBannerLayout() : { cardW: 480, accentW: 4, padX: 16, textW: 450 }
         nGui.BackColor := bgHex
-        nGui.MarginX := 16
+        nGui.MarginX := 14
         nGui.MarginY := 10
+        accentBar := nGui.Add("Progress", "x0 y0 w" lay.accentW " h80 Background" accHex " c" accHex, 100)
         nGui.SetFont("s9 w700", Theme.UiFont)
-        nGui.Add("Text", "xm y8 +0x80 c" accHex, "STAGE NUDGE")
-        nGui.SetFont("s11 w600", Theme.UiFont)
-        nGui.Add("Text", "xm y+2 w440 +0x80 c" fgHex, fullText)
-        nGui.Show("AutoSize NoActivate Hide")
+        nGui.Add("Text", "x" lay.padX " y8 w" lay.textW " +0x80 c" accHex, "STAGE NUDGE")
+        nGui.SetFont("s10.5 w600", Theme.UiFont)
+        nGui.Add("Text", "x" lay.padX " y+2 w" lay.textW " +0x80 c" fgHex, fullText)
+        if (IsSet(CaptureSafety))
+            CaptureSafety.FinalizeBannerCard(nGui, accentBar, lay.cardW)
+        else
+            nGui.Show("AutoSize NoActivate Hide")
         global AppState
         anchorSt := IsSet(AppState) ? AppState : ""
         if (IsSet(RegisterAlertBanner)) {
             RegisterAlertBanner("stage_nudge", nGui.Hwnd, anchorSt, 10, true)
             DllCall("user32\ShowWindow", "Ptr", nGui.Hwnd, "Int", 4) ; SW_SHOWNOACTIVATE
             DllCall("user32\SetWindowPos", "Ptr", nGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+            if (IsSet(CaptureSafety))
+                CaptureSafety.ReclampMicroToastToPrimary()
         } else if (IsSet(ClampPopupToPrimaryMonitorWorkArea)) {
             ClampPopupToPrimaryMonitorWorkArea(nGui.Hwnd, 22, false)
             DllCall("user32\ShowWindow", "Ptr", nGui.Hwnd, "Int", 4) ; SW_SHOWNOACTIVATE
@@ -2243,18 +2250,19 @@ ShowOsMicMutedBanner(cfg, state, isTest := false) {
         bGui.MarginY := 10
         uiFont := IsSet(Theme) ? Theme.UiFont : "Segoe UI"
 
+        lay := IsSet(CaptureSafety) ? CaptureSafety.GetStandardBannerLayout() : { cardW: 480, accentW: 4, padX: 16, textW: 450 }
         ; Left vertical accent bar matching dark/light critical alerts (resized to exact DPI AutoSize height below)
-        accentBar := bGui.Add("Progress", "x0 y0 w5 h126 Background" accentCol " c" accentCol, 100)
+        accentBar := bGui.Add("Progress", "x0 y0 w" lay.accentW " h126 Background" accentCol " c" accentCol, 100)
 
         bGui.SetFont("s9 w700", uiFont)
-        lblTitle := bGui.Add("Text", "x16 y8 w468 +0x80 c" (isLiveCritical ? "EF4444" : "F59E0B"), titleTxt)
+        lblTitle := bGui.Add("Text", "x" lay.padX " y8 w" lay.textW " +0x80 c" (isLiveCritical ? "EF4444" : "F59E0B"), titleTxt)
         bGui.SetFont("s9.5 w600", uiFont)
-        lblBody := bGui.Add("Text", "x16 y+3 w468 +0x80 c" fgHex, bodyTxt)
+        lblBody := bGui.Add("Text", "x" lay.padX " y+3 w" lay.textW " +0x80 c" fgHex, bodyTxt)
         bGui.SetFont("s8.5 w400", uiFont)
-        lblDev := bGui.Add("Text", "x16 y+3 w468 +0x80 c" subHex, devTxt)
+        lblDev := bGui.Add("Text", "x" lay.padX " y+3 w" lay.textW " +0x80 c" subHex, devTxt)
 
         bGui.SetFont("s9 w600", uiFont)
-        btnUnmute := bGui.Add("Button", "x16 y+9 w150 h27", isTest ? "Unmute (Test)" : "Unmute System Mic")
+        btnUnmute := bGui.Add("Button", "x" lay.padX " y+9 w150 h27", isTest ? "Unmute (Test)" : "Unmute System Mic")
         btnSound := bGui.Add("Button", "x+8 yp w126 h27", "Sound Settings")
         btnDismiss := bGui.Add("Button", "x+8 yp w90 h27", "Dismiss")
 
@@ -2277,18 +2285,18 @@ ShowOsMicMutedBanner(cfg, state, isTest := false) {
             Theme.RegisterControl(bGui, btnDismiss, "Button")
         }
 
-        bGui.Show("AutoSize NoActivate Hide")
-        try {
-            bGui.GetPos(, , , &bannerH)
-            if (bannerH > 0)
-                accentBar.Move(0, 0, 5, bannerH)
-        }
+        if (IsSet(CaptureSafety))
+            CaptureSafety.FinalizeBannerCard(bGui, accentBar, lay.cardW)
+        else
+            bGui.Show("AutoSize NoActivate Hide")
         if (IsSet(RegisterAlertBanner)) {
             RegisterAlertBanner("os_mic_muted", bGui.Hwnd, state, 20, true)
             if (IsSet(VirtualDesktopHelper))
                 try VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(bGui.Hwnd)
             DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
             DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+            if (IsSet(CaptureSafety))
+                CaptureSafety.ReclampMicroToastToPrimary()
         } else if (IsSet(ClampPopupToPrimaryMonitorWorkArea)) {
             ClampPopupToPrimaryMonitorWorkArea(bGui.Hwnd, 72, false)
             if (IsSet(VirtualDesktopHelper))
@@ -2686,13 +2694,15 @@ ShowMicNoSignalBanner(cfg, state) {
         bGui._isDark := isDark
         bGui.BackColor := isDark ? "1E293B" : "FFFFFF"
         fgHex := isDark ? "F8FAFC" : "0F172A"
+        lay := IsSet(CaptureSafety) ? CaptureSafety.GetStandardBannerLayout() : { cardW: 480, accentW: 4, padX: 16, textW: 450 }
         bGui.MarginX := 14
         bGui.MarginY := 10
+        accentBar := bGui.Add("Progress", "x0 y0 w" lay.accentW " h96 BackgroundEF4444 cEF4444", 100)
         bGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        bGui.Add("Text", "xm y8 +0x80 cEF4444", "NO MIC AUDIO SIGNAL")
+        bGui.Add("Text", "x" lay.padX " y8 w" lay.textW " +0x80 cEF4444", "NO MIC AUDIO SIGNAL")
         bGui.SetFont("s10 w600", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        bGui.Add("Text", "xm y+2 w430 +0x80 c" fgHex, "Mic is unmuted but no audio signal detected — check mic connection or transmitter power")
-        btnMute := bGui.Add("Button", "xm y+8 w110 h26", "Mute Mic")
+        bGui.Add("Text", "x" lay.padX " y+2 w" lay.textW " +0x80 c" fgHex, "Mic is unmuted but no audio signal detected — check mic connection or transmitter power")
+        btnMute := bGui.Add("Button", "x" lay.padX " y+8 w110 h26", "Mute Mic")
         btnMute.OnEvent("Click", (*) => (
             state._deadMicDismissedEpisode := true,
             IsSet(ExecuteHostRemoteSetMute) ? ExecuteHostRemoteSetMute(cfg, state, true) : false,
@@ -2707,11 +2717,16 @@ ShowMicNoSignalBanner(cfg, state) {
             Theme.RegisterControl(bGui, btnMute, "Button")
             Theme.RegisterControl(bGui, btnDismiss, "Button")
         }
-        bGui.Show("AutoSize NoActivate Hide")
+        if (IsSet(CaptureSafety))
+            CaptureSafety.FinalizeBannerCard(bGui, accentBar, lay.cardW)
+        else
+            bGui.Show("AutoSize NoActivate Hide")
         if (IsSet(RegisterAlertBanner)) {
             RegisterAlertBanner("mic_no_signal", bGui.Hwnd, state, 40, true)
             DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
             DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+            if (IsSet(CaptureSafety))
+                CaptureSafety.ReclampMicroToastToPrimary()
         } else if (IsSet(ClampPopupToPrimaryMonitorWorkArea)) {
             ClampPopupToPrimaryMonitorWorkArea(bGui.Hwnd, 148, false)
             DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
@@ -2935,17 +2950,19 @@ ShowRecReminderBanner(cfg, state, mode := "paused_speaking") {
         bGui._isDark := isDark
         bGui.BackColor := isDark ? "1E293B" : "FFFFFF"
         fgHex := isDark ? "F8FAFC" : "0F172A"
+        lay := IsSet(CaptureSafety) ? CaptureSafety.GetStandardBannerLayout() : { cardW: 480, accentW: 4, padX: 16, textW: 450 }
         bGui.MarginX := 14
         bGui.MarginY := 10
+        accentBar := bGui.Add("Progress", "x0 y0 w" lay.accentW " h96 BackgroundF59E0B cF59E0B", 100)
         bGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        bGui.Add("Text", "xm y8 +0x80 cF59E0B", isPaused ? "RECORDING STILL PAUSED" : "OBS NOT RECORDING")
+        bGui.Add("Text", "x" lay.padX " y8 w" lay.textW " +0x80 cF59E0B", isPaused ? "RECORDING STILL PAUSED" : "OBS NOT RECORDING")
         bGui.SetFont("s10 w600", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
         msgTxt := isPaused
             ? "OBS Recording is still paused while you are speaking"
             : "OBS is not recording — start recording?"
-        bGui.Add("Text", "xm y+2 w430 +0x80 c" fgHex, msgTxt)
+        bGui.Add("Text", "x" lay.padX " y+2 w" lay.textW " +0x80 c" fgHex, msgTxt)
         if (isPaused) {
-            btnAct := bGui.Add("Button", "xm y+8 w136 h26", "Resume Recording")
+            btnAct := bGui.Add("Button", "x" lay.padX " y+8 w136 h26", "Resume Recording")
             btnAct.OnEvent("Click", (*) => (
                 state._recPausedDismissed := true,
                 state.recReminderState := "none",
@@ -2961,7 +2978,7 @@ ShowRecReminderBanner(cfg, state, mode := "paused_speaking") {
                 _NotifyHostTelemetryChanged(cfg, state)
             ))
         } else {
-            btnAct := bGui.Add("Button", "xm y+8 w128 h26", "Start Recording")
+            btnAct := bGui.Add("Button", "x" lay.padX " y+8 w128 h26", "Start Recording")
             btnAct.OnEvent("Click", (*) => (
                 state._notRecIgnoredSession := true,
                 state.recReminderState := "none",
@@ -2981,11 +2998,16 @@ ShowRecReminderBanner(cfg, state, mode := "paused_speaking") {
             Theme.RegisterControl(bGui, btnAct, "Button")
             Theme.RegisterControl(bGui, btnDismiss, "Button")
         }
-        bGui.Show("AutoSize NoActivate Hide")
+        if (IsSet(CaptureSafety))
+            CaptureSafety.FinalizeBannerCard(bGui, accentBar, lay.cardW)
+        else
+            bGui.Show("AutoSize NoActivate Hide")
         if (IsSet(RegisterAlertBanner)) {
             RegisterAlertBanner("rec_reminder", bGui.Hwnd, state, 50, true)
             DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
             DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+            if (IsSet(CaptureSafety))
+                CaptureSafety.ReclampMicroToastToPrimary()
         } else if (IsSet(ClampPopupToPrimaryMonitorWorkArea)) {
             ClampPopupToPrimaryMonitorWorkArea(bGui.Hwnd, 224, false)
             DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
@@ -4505,12 +4527,14 @@ ShowPrimaryVersionMismatchBanner(cfg, state, peerId, peerName, peerVer) {
         isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
         vGui._isDark := isDark
         vGui.BackColor := isDark ? "1E293B" : "FFFFFF"
+        lay := IsSet(CaptureSafety) ? CaptureSafety.GetStandardBannerLayout() : { cardW: 480, accentW: 4, padX: 16, textW: 450 }
         vGui.MarginX := 14, vGui.MarginY := 10
+        accentBar := vGui.Add("Progress", "x0 y0 w" lay.accentW " h96 Background38BDF8 c38BDF8", 100)
         vGui.SetFont("s9 w700", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        vGui.Add("Text", "xm y8 +0x80 cF59E0B", "VERSION MISMATCH")
+        vGui.Add("Text", "x" lay.padX " y8 w" lay.textW " +0x80 c38BDF8", "VERSION MISMATCH")
         vGui.SetFont("s9.5 w400", IsSet(Theme) ? Theme.UiFont : "Segoe UI")
-        vGui.Add("Text", "xm y+3 w430 +0x80 c" (isDark ? "F8FAFC" : "0F172A"), msgTxt)
-        btnUpd := vGui.Add("Button", "xm y+8 w140 h26", "Check for Updates")
+        vGui.Add("Text", "x" lay.padX " y+3 w" lay.textW " +0x80 c" (isDark ? "F8FAFC" : "0F172A"), msgTxt)
+        btnUpd := vGui.Add("Button", "x" lay.padX " y+8 w140 h26", "Check for Updates")
         btnUpd.OnEvent("Click", (*) => (
             HidePrimaryVersionMismatchBanner(state),
             IsSet(CheckForUpdates) ? CheckForUpdates(UIConstants.APP_VERSION, "", false, "PresenterSync.exe", cfg) : false
@@ -4521,7 +4545,10 @@ ShowPrimaryVersionMismatchBanner(cfg, state, peerId, peerName, peerVer) {
             Theme.RegisterControl(vGui, btnUpd, "Button")
             Theme.RegisterControl(vGui, btnDis, "Button")
         }
-        vGui.Show("AutoSize NoActivate Hide")
+        if (IsSet(CaptureSafety))
+            CaptureSafety.FinalizeBannerCard(vGui, accentBar, lay.cardW)
+        else
+            vGui.Show("AutoSize NoActivate Hide")
         if (IsSet(ClampPopupToPrimaryMonitorWorkArea)) {
             ClampPopupToPrimaryMonitorWorkArea(vGui.Hwnd, 24, true)
             DllCall("user32\ShowWindow", "Ptr", vGui.Hwnd, "Int", 4)
