@@ -537,17 +537,50 @@ AssertTrue(!!(bodyStyle & 0x80), "#7f: System Mic Muted body text has SS_NOPREFI
 DismissOsMicMutedBanner(stAmp)
 
 ; =============================================================================
-; #8: Distinct Translucent Glass OS MUTE Styling (LIVE · OS MUTE vs MUTED · OS)
+; #8: Distinct Translucent Glass OS MUTE Styling (Symmetric LIVE · OS vs MUTED · OS)
 ; =============================================================================
 stLiveOs := _ResolveOsMicGlassStyle({ HudColorPreset: "Standard", MonoIcon: false }, "", false)
 stMutedOs := _ResolveOsMicGlassStyle({ HudColorPreset: "Standard", MonoIcon: false }, "", true)
-AssertEq(stLiveOs.bgRgb, "B45309", "#8a: OBS LIVE + OS Muted uses Warm Amber glass #B45309")
-AssertEq(stLiveOs.labelText, "LIVE · OS MUTE", "#8a: OBS LIVE + OS Muted label is 'LIVE · OS MUTE'")
+stOledLiveOs := _ResolveOsMicGlassStyle({ HudColorPreset: "OLED Stealth", MonoIcon: false }, "", false)
+stOledMutedOs := _ResolveOsMicGlassStyle({ HudColorPreset: "OLED Stealth", MonoIcon: false }, "", true)
+AssertEq(stLiveOs.bgRgb, "F59E0B", "#8a: OBS LIVE + OS Muted uses Warm Amber glass #F59E0B")
+AssertEq(stLiveOs.inkHex, "271204", "#8a: OBS LIVE + OS Muted uses crisp deep espresso-amber ink #271204")
+AssertEq(stLiveOs.labelText, "LIVE · OS", "#8a: OBS LIVE + OS Muted label is symmetric 'LIVE · OS'")
 AssertEq(stLiveOs.iconLabel, "OS!", "#8a: OBS LIVE + OS Muted icon-only label is 'OS!'")
-AssertEq(stMutedOs.bgRgb, "7F1D1D", "#8b: OBS MUTED + OS Muted uses Crimson-Red glass #7F1D1D")
-AssertEq(stMutedOs.labelText, "MUTED · OS", "#8b: OBS MUTED + OS Muted label is 'MUTED · OS'")
+AssertEq(stMutedOs.bgRgb, "7F1D1D", "#8b: OBS MUTED + OS Muted uses Deep Crimson-Rust glass #7F1D1D")
+AssertEq(stMutedOs.inkHex, "FFFFFF", "#8b: OBS MUTED + OS Muted uses crisp white ink #FFFFFF")
+AssertEq(stMutedOs.labelText, "MUTED · OS", "#8b: OBS MUTED + OS Muted label is symmetric 'MUTED · OS'")
 AssertEq(stMutedOs.iconLabel, "OS", "#8b: OBS MUTED + OS Muted icon-only label is 'OS'")
+AssertEq(stOledLiveOs.labelText, "LIVE · OS", "#8c: OLED Stealth OBS LIVE + OS Muted label is 'LIVE · OS'")
+AssertEq(stOledMutedOs.labelText, "MUTED · OS", "#8c: OLED Stealth OBS MUTED + OS Muted label is 'MUTED · OS'")
 AssertTrue(stLiveOs.bgRgb != stMutedOs.bgRgb && stLiveOs.labelText != stMutedOs.labelText, "#8c: OBS LIVE and OBS MUTED OS-mute states have unmistakably distinct fill and label")
+
+; Verify exact identical computed font size across BOTH states (zero font-size jump on click!)
+for _, scCheck in [0.75, 1.0, 1.25, 1.5] {
+    Gdip.Startup()
+    dummyGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x80000")
+    surf := Gdip._AcquireSurface(dummyGui.Hwnd, Round(168 * scCheck), Round(40 * scCheck))
+    osPt := _ResolveOsMicLabelPtSize(Round(UIConstants.MIC_TEXT_SIZE * scCheck), false)
+    pxLive := Gdip.ComputeFittedPxSize(surf.pGraphics, stLiveOs.labelText, "Segoe UI", osPt, 1, Round(UIConstants.MIC_TEXT_W * scCheck), Round(40 * scCheck), 0, 1, 0, true)
+    pxMuted := Gdip.ComputeFittedPxSize(surf.pGraphics, stMutedOs.labelText, "Segoe UI", osPt, 1, Round(UIConstants.MIC_TEXT_W * scCheck), Round(40 * scCheck), 0, 1, 0, true)
+    AssertTrue(Abs(pxLive - pxMuted) < 0.01, "#8d: Zero font-size jump between 'LIVE · OS' and 'MUTED · OS' at scale=" scCheck " (live=" Round(pxLive, 2) ", muted=" Round(pxMuted, 2) ")")
+    ; Icon-only 80px zero font-size jump between 'OS!' and 'OS'
+    icPt := _ResolveOsMicLabelPtSize(8.5 * scCheck, true)
+    icW := Max(18, Round(80 * scCheck) - (Max(4, Round(10 * scCheck)) + Max(18, Round(28 * scCheck)) + Max(1, Round(2 * scCheck))) - Max(4, Round(6 * scCheck)))
+    pxIcLive := Gdip.ComputeFittedPxSize(surf.pGraphics, stLiveOs.iconLabel, "Segoe UI", icPt, 1, icW, Round(40 * scCheck), 0, 1, 0, true)
+    pxIcMuted := Gdip.ComputeFittedPxSize(surf.pGraphics, stMutedOs.iconLabel, "Segoe UI", icPt, 1, icW, Round(40 * scCheck), 0, 1, 0, true)
+    AssertTrue(Abs(pxIcLive - pxIcMuted) < 0.01, "#8e: Zero font-size jump between 'OS!' and 'OS' at scale=" scCheck " (live=" Round(pxIcLive, 2) ", muted=" Round(pxIcMuted, 2) ")")
+    Gdip.ReleaseSurface(dummyGui.Hwnd)
+    dummyGui.Destroy()
+}
+
+; Verify WCAG AA contrast >= 4.5:1 across Standard, MonoIcon, and OLED Stealth
+for _, stChk in [stLiveOs, stMutedOs, stOledLiveOs, stOledMutedOs] {
+    lBg := ColorRelativeLuminance(stChk.bgRgb)
+    lInk := ColorRelativeLuminance(stChk.inkHex)
+    ratio := (Max(lBg, lInk) + 0.05) / (Min(lBg, lInk) + 0.05)
+    AssertTrue(ratio >= 4.5, "#8f: High-contrast ink >= 4.5:1 for " stChk.labelText " on #" stChk.bgRgb " (ratio=" Round(ratio, 2) ")")
+}
 
 ; =============================================================================
 ; #9: SelfUpdater Stable vs Nightly Isolation & Rollback Target Verification (v10.6.2/v10.6.1/v10.6.0)

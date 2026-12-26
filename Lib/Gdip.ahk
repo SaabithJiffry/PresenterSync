@@ -375,6 +375,28 @@ class Gdip {
         return pFnt
     }
 
+    static ComputeFittedPxSize(pGraphics, textStr, fontName, ptSize, fontStyle, w, h, hAlign := 1, vAlign := 1, trimming := 0, autoFit := true) {
+        fitPxSize := Float(ptSize) * (96.0 / 72.0)
+        if (textStr = "" || w <= 0 || h <= 0 || !pGraphics)
+            return fitPxSize
+        pFamily := this.GetFontFamily(fontName)
+        if (!pFamily)
+            return fitPxSize
+        pFont := this._GetCachedFont(pFamily, fontName, fitPxSize, fontStyle)
+        if (!pFont)
+            return fitPxSize
+        pFormat := this._GetStringFormat(hAlign, vAlign, trimming)
+        if (autoFit && StrLen(textStr) >= 1) {
+            NumPut("Float", 0.0, "Float", 0.0, "Float", 4000.0, "Float", Float(h * 2), this._layoutRect, 0)
+            NumPut("Float", 0.0, "Float", 0.0, "Float", 0.0, "Float", 0.0, this._boundRect, 0)
+            DllCall("gdiplus\GdipMeasureString", "Ptr", pGraphics, "WStr", textStr, "Int", -1, "Ptr", pFont, "Ptr", this._layoutRect, "Ptr", pFormat, "Ptr", this._boundRect, "Ptr", 0, "Ptr", 0)
+            measuredW := NumGet(this._boundRect, 8, "Float")
+            if (measuredW > Float(w) && measuredW > 0.0)
+                fitPxSize := Max(1.0, fitPxSize * (Float(w) / measuredW) * 0.96)
+        }
+        return fitPxSize
+    }
+
     static DrawText(pGraphics, textStr, fontName, ptSize, fontStyle, argbColor, x, y, w, h, hAlign := 1, vAlign := 1, trimming := 0, autoFit := true) {
         if (textStr = "" || w <= 0 || h <= 0)
             return
@@ -383,7 +405,7 @@ class Gdip {
         if (!pFamily)
             return
 
-        fitPxSize := Float(ptSize) * (96.0 / 72.0)
+        fitPxSize := this.ComputeFittedPxSize(pGraphics, textStr, fontName, ptSize, fontStyle, w, h, hAlign, vAlign, trimming, autoFit)
         pFont := 0
         pFormat := 0
         pBrush := 0
@@ -393,20 +415,6 @@ class Gdip {
                 return
 
             pFormat := this._GetStringFormat(hAlign, vAlign, trimming)
-
-            ; Auto-fit font size if measured text or glyph width exceeds available box width w
-            if (autoFit && StrLen(textStr) >= 1) {
-                NumPut("Float", 0.0, "Float", 0.0, "Float", 4000.0, "Float", Float(h * 2), this._layoutRect, 0)
-                NumPut("Float", 0.0, "Float", 0.0, "Float", 0.0, "Float", 0.0, this._boundRect, 0)
-                DllCall("gdiplus\GdipMeasureString", "Ptr", pGraphics, "WStr", textStr, "Int", -1, "Ptr", pFont, "Ptr", this._layoutRect, "Ptr", pFormat, "Ptr", this._boundRect, "Ptr", 0, "Ptr", 0)
-                measuredW := NumGet(this._boundRect, 8, "Float")
-                if (measuredW > Float(w) && measuredW > 0.0) {
-                    fitPxSize := Max(1.0, fitPxSize * (Float(w) / measuredW) * 0.96)
-                    pFont := this._GetCachedFont(pFamily, fontName, fitPxSize, fontStyle)
-                    if (!pFont)
-                        return
-                }
-            }
 
             NumPut("Float", Float(x), "Float", Float(y), "Float", Float(w), "Float", Float(h), this._rectF, 0)
 

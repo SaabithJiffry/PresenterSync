@@ -334,16 +334,21 @@ for _, isText in [true, false] {
             AssertTrue(fillPx != livePx && fillPx != mutedPx, tag ": translucent glass fill distinct from BOTH LIVE green and MUTED red")
             osSt := _ResolveOsMicGlassStyle(cfg, state, obsMuted)
             if (!obsMuted) {
-                AssertEq(osSt.labelText, "LIVE · OS MUTE", tag ": OBS LIVE+OS Muted uses explicit LIVE · OS MUTE label")
+                AssertEq(osSt.labelText, "LIVE · OS", tag ": OBS LIVE+OS Muted uses symmetric LIVE · OS label")
                 AssertEq(osSt.iconLabel, "OS!", tag ": OBS LIVE+OS Muted icon-only label is OS!")
                 AssertTrue(fR > fG && fG > fB + 30, tag ": OBS LIVE+OS Muted uses translucent Warm Amber glass hue (R > G > B+30)")
                 osLiveFillPx := fillPx
             } else {
-                AssertEq(osSt.labelText, "MUTED · OS", tag ": OBS MUTED+OS Muted uses explicit MUTED · OS label")
+                AssertEq(osSt.labelText, "MUTED · OS", tag ": OBS MUTED+OS Muted uses symmetric MUTED · OS label")
                 AssertEq(osSt.iconLabel, "OS", tag ": OBS MUTED+OS Muted icon-only label is OS")
-                AssertTrue(fR > fG + 35 && Abs(fG - fB) <= 12, tag ": OBS MUTED+OS Muted uses translucent Crimson-Red glass hue (R > G+35, G~=B)")
+                AssertTrue(fR > fG + 35 && Abs(fG - fB) <= 12, tag ": OBS MUTED+OS Muted uses translucent Crimson-Rust glass hue (R > G+35, G~=B)")
                 osMutedFillPx := fillPx
             }
+            ; WCAG AA contrast check (>= 4.5:1) between solid glass fill and ink hex
+            lumBg := ColorRelativeLuminance(osSt.bgRgb)
+            lumInk := ColorRelativeLuminance(osSt.inkHex)
+            cr := (Max(lumBg, lumInk) + 0.05) / (Min(lumBg, lumInk) + 0.05)
+            AssertTrue(cr >= 4.5, tag ": OS-muted ink contrast >= 4.5:1 (actual=" Round(cr, 2) ")")
 
             ; Zero gaudy magenta/purple outer glow or dark-indigo nested sticker pixels
             AssertEq(CountGaudyClutterPixels(state.MicGui.Hwnd), 0, tag ": zero neon magenta glow or dark-indigo nested sticker pixels")

@@ -39,15 +39,20 @@ GetMicGlowPad(cfg, state) {
 _ResolveOsMicGlassStyle(cfg, state, obsMuted := false) {
     preset := (IsObject(cfg) && cfg.HasOwnProp("HudColorPreset")) ? NormalizeHudColorPreset(cfg.HudColorPreset) : "Standard"
     mono := (IsObject(cfg) && cfg.HasOwnProp("MonoIcon")) ? !!cfg.MonoIcon : false
-    ; #8: Distinct translucent glass hues + explicit labels for OBS LIVE+OS Muted vs OBS MUTED+OS Muted
+    ; Distinct translucent glass hues + symmetric labels (LIVE · OS vs MUTED · OS) with crisp contrast
     if (preset = "OLED Stealth") {
         return obsMuted
             ? { bgRgb: "351015", borderArgb: 0xB8F59E0B, inkHex: "FECACA", labelText: "MUTED · OS", iconLabel: "OS" }
-            : { bgRgb: "452408", borderArgb: 0xDCF59E0B, inkHex: "FEF3C7", labelText: "LIVE · OS MUTE", iconLabel: "OS!" }
+            : { bgRgb: "452408", borderArgb: 0xDCF59E0B, inkHex: "FEF3C7", labelText: "LIVE · OS", iconLabel: "OS!" }
     }
     return obsMuted
         ? { bgRgb: "7F1D1D", borderArgb: 0xB8F59E0B, inkHex: (mono ? "FECACA" : "FFFFFF"), labelText: "MUTED · OS", iconLabel: "OS" }
-        : { bgRgb: "B45309", borderArgb: 0xDCF59E0B, inkHex: (mono ? "FEF3C7" : "FFFFFF"), labelText: "LIVE · OS MUTE", iconLabel: "OS!" }
+        : { bgRgb: "F59E0B", borderArgb: 0xE6D97706, inkHex: "271204", labelText: "LIVE · OS", iconLabel: "OS!" }
+}
+
+_ResolveOsMicLabelPtSize(basePtSize, isIconOnly := false) {
+    ; Fixed shared pt size so BOTH 'LIVE · OS' and 'MUTED · OS' (and 'OS!'/'OS') render at the exact same font size
+    return isIconOnly ? Max(1.0, Round(Float(basePtSize), 2)) : Max(1.0, Round(Float(basePtSize) * 0.84, 2))
 }
 
 ShouldHideForMutedOrAlertMode(cfg, state) {
@@ -266,14 +271,15 @@ _RenderMicPillSurface(hwnd, x, y, w, h, cfg, state, alpha, overrideMuted := "", 
         textW := Round(UIConstants.MIC_TEXT_W * sc)
         textX := offsetX + Round(UIConstants.TEXT_OFFSET_X * sc)
         iconCfg := {text: glyph, font: state.IconFont, size: state.iconSize, color: contentArgb, x: iconX, w: iconW}
-        labelCfg := {text: lbl, size: state.textSize, bold: true, color: contentArgb, x: textX, w: textW, align: 0, autoFit: true}
+        lblSize := osMutedActive ? _ResolveOsMicLabelPtSize(state.textSize, false) : state.textSize
+        labelCfg := {text: lbl, size: lblSize, bold: true, color: contentArgb, x: textX, w: textW, align: 0, autoFit: true}
     } else if (osMutedActive) {
         icX := Max(4, Round(10 * sc))
         icW := Max(18, Round(28 * sc))
         iconCfg := {text: glyph, font: state.IconFont, size: Max(1, Round(state.iconSize * 0.88)), color: contentArgb, x: icX, w: icW}
         lblX := icX + icW + Max(1, Round(2 * sc))
         lblW := Max(18, w - lblX - Max(4, Round(6 * sc)))
-        labelCfg := {text: osIconOnlyLabel, size: Max(1, Round(8.5 * sc)), bold: true, color: contentArgb, x: lblX, w: lblW, align: 0, autoFit: true}
+        labelCfg := {text: osIconOnlyLabel, size: _ResolveOsMicLabelPtSize(8.5 * sc, true), bold: true, color: contentArgb, x: lblX, w: lblW, align: 0, autoFit: true}
     } else {
         iconCfg := {text: glyph, font: state.IconFont, size: state.iconSize, color: contentArgb, x: 0, w: w}
         labelCfg := ""
