@@ -352,6 +352,13 @@ class RelayClient(
 
     fun sendStartSlideshow(): Boolean = publishPacket("slide_start", "1")
 
+    fun sendDualDeckControl(subAction: String, slideIndex: Int = 0): Boolean {
+        val clean = subAction.trim().lowercase().replace("|", "").replace(";", "")
+        if (clean.isEmpty()) return false
+        val payload = if (slideIndex > 0) "$clean;$slideIndex" else clean
+        return publishPacket("dual_deck_control", payload)
+    }
+
     fun sendToggleRecord(): Boolean = publishPacket("toggle_record", "1")
 
     fun sendPauseRecord(): Boolean = publishPacket("pause_record", "1")

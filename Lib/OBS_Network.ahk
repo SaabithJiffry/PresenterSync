@@ -1354,6 +1354,13 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
     ffSrc := (IsObject(state) && state.HasOwnProp("freezeFilterSource")) ? String(state.freezeFilterSource) : ""
     ffName := (IsObject(state) && state.HasOwnProp("freezeFilterName")) ? String(state.freezeFilterName) : ""
     pfSum := IsSet(BuildPreFlightSummary) ? BuildPreFlightSummary(cfg, state) : { overall: "ready", issueCount: 0, topIssue: "" }
+    ddEn := (IsSet(DualDeckSync) && DualDeckSync.IsEnabled(cfg)) ? true : false
+    ddMode := IsSet(DualDeckSync) ? DualDeckSync.NormalizeMode(IsObject(cfg) && cfg.HasOwnProp("DualDeckMode") ? cfg.DualDeckMode : "Off") : "Off"
+    ddLinked := (!IsSet(DualDeckSync) || DualDeckSync.IsLinked(cfg)) ? true : false
+    ddLblA := IsSet(DualDeckSync) ? DualDeckSync.GetLabel(cfg, "A") : "Deck A"
+    ddLblB := IsSet(DualDeckSync) ? DualDeckSync.GetLabel(cfg, "B") : "Deck B"
+    ddSlA := (IsObject(state) && state.HasOwnProp("dualDeckSlideA") && IsInteger(state.dualDeckSlideA)) ? Max(0, Integer(state.dualDeckSlideA)) : 0
+    ddSlB := (IsObject(state) && state.HasOwnProp("dualDeckSlideB") && IsInteger(state.dualDeckSlideB)) ? Max(0, Integer(state.dualDeckSlideB)) : 0
 
     sceneList := _GetHostSceneListForRelay(state)
     studioAct := (IsObject(state) && state.HasOwnProp("studioModeActive") && state.studioModeActive) ? true : false
@@ -1396,6 +1403,13 @@ FormatRelayStatePayload(cfg, state, cmd := "state", seq := 0, ts := 0, sid := ""
             . ',"slideIndex":' sIdx
             . ',"slideTotal":' sTot
             . ',"slideTitle":"' EscapeJsonStr(titleStr) '"'
+            . ',"dualDeckEnabled":' (ddEn ? "true" : "false")
+            . ',"dualDeckMode":"' EscapeJsonStr(ddMode) '"'
+            . ',"dualDeckLinked":' (ddLinked ? "true" : "false")
+            . ',"dualDeckLabelA":"' EscapeJsonStr(ddLblA) '"'
+            . ',"dualDeckLabelB":"' EscapeJsonStr(ddLblB) '"'
+            . ',"dualDeckSlideA":' ddSlA
+            . ',"dualDeckSlideB":' ddSlB
             . ',"timerState":"' EscapeJsonStr(tSt) '"'
             . ',"timerRemainingSec":' tRem
             . ',"timerPresetSec":' tPre
@@ -1688,7 +1702,7 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             }
         }
 
-        hasTelemetry := (InStr(plain, '"recSeconds"') || InStr(plain, '"streamDropWarn"') || InStr(plain, '"voiceWhileMuted"') || InStr(plain, '"scenes"') || InStr(plain, '"activeScene"') || InStr(plain, '"osMicMutedDrift"') || InStr(plain, '"slideIndex"') || InStr(plain, '"unreadChatCount"') || InStr(plain, '"recSourceTag"') || InStr(plain, '"sceneFreezeState"') || InStr(plain, '"micNoSignalState"') || InStr(plain, '"audioClippingWarn"') || InStr(plain, '"recReminderState"') || InStr(plain, '"stageTimerState"') || InStr(plain, '"preflightSummary"') || InStr(plain, '"studioModeActive"') || InStr(plain, '"streamState"'))
+        hasTelemetry := (InStr(plain, '"recSeconds"') || InStr(plain, '"streamDropWarn"') || InStr(plain, '"voiceWhileMuted"') || InStr(plain, '"scenes"') || InStr(plain, '"activeScene"') || InStr(plain, '"osMicMutedDrift"') || InStr(plain, '"slideIndex"') || InStr(plain, '"unreadChatCount"') || InStr(plain, '"recSourceTag"') || InStr(plain, '"sceneFreezeState"') || InStr(plain, '"micNoSignalState"') || InStr(plain, '"audioClippingWarn"') || InStr(plain, '"recReminderState"') || InStr(plain, '"stageTimerState"') || InStr(plain, '"preflightSummary"') || InStr(plain, '"studioModeActive"') || InStr(plain, '"streamState"') || InStr(plain, '"dualDeckEnabled"'))
         hasMutedField := (InStr(plain, '"isMuted"') != 0)
         hasObsFb := (InStr(plain, '"obsFallback"') != 0)
         obsFbJson := hasObsFb ? _RelayExtractJsonObject(plain, "obsFallback") : ""
@@ -1752,6 +1766,13 @@ ParseRelayEnvelope(rawMsg, pairingCode := "", password := "", replayGuard := "",
             slideIndex: Max(0, _RelayJsonExtractInt(plain, "slideIndex", 0)),
             slideTotal: Max(0, _RelayJsonExtractInt(plain, "slideTotal", 0)),
             slideTitle: _RelayJsonExtractStr(plain, "slideTitle"),
+            dualDeckEnabled: _RelayJsonExtractBool(plain, "dualDeckEnabled", false),
+            dualDeckMode: ((_ddm := _RelayJsonExtractStr(plain, "dualDeckMode")) != "" ? _ddm : "Off"),
+            dualDeckLinked: _RelayJsonExtractBool(plain, "dualDeckLinked", true),
+            dualDeckLabelA: ((_dda := _RelayJsonExtractStr(plain, "dualDeckLabelA")) != "" ? _dda : "Deck A"),
+            dualDeckLabelB: ((_ddb := _RelayJsonExtractStr(plain, "dualDeckLabelB")) != "" ? _ddb : "Deck B"),
+            dualDeckSlideA: Max(0, _RelayJsonExtractInt(plain, "dualDeckSlideA", 0)),
+            dualDeckSlideB: Max(0, _RelayJsonExtractInt(plain, "dualDeckSlideB", 0)),
             timerState: _RelayJsonExtractStr(plain, "timerState"),
             timerRemainingSec: _RelayJsonExtractInt(plain, "timerRemainingSec", 600),
             timerPresetSec: Max(60, _RelayJsonExtractInt(plain, "timerPresetSec", 600)),
@@ -2142,15 +2163,19 @@ HandleHostRelayMessage(cfg, state, ws, rawMsg) {
             ssTgtLow := StrLower(ssTgt)
             syncAllowed := (ssTgtLow != "all" || DualDeckSync.IsLinked(cfg) || ssAct = "goto")
             if (ddMode = "LocalDual" || ddMode = "Hybrid") {
-                if (ssTgtLow = "all" || ssTgtLow = "decka" || ssTgtLow = "a")
+                if ((ssTgtLow = "all" && syncAllowed) || ssTgtLow = "decka" || ssTgtLow = "a")
                     DualDeckSync.DispatchToLocalSlot(cfg, state, "A", ssAct, ssIdx)
                 if (ddMode = "LocalDual" && (ssTgtLow = "deckb" || ssTgtLow = "b" || (ssTgtLow = "all" && syncAllowed)))
                     DualDeckSync.DispatchToLocalSlot(cfg, state, "B", ssAct, ssIdx)
             }
             if (ddMode != "Off" && IsSet(NotifyFreezeMonitorSlideAdvance) && IsObject(state))
                 try NotifyFreezeMonitorSlideAdvance(state)
-            if ((ddMode = "Broadcast" || ddMode = "Hybrid") && syncAllowed && IsSet(HostBridgeBroadcastSlideSync))
-                HostBridgeBroadcastSlideSync(ssAct, ssTgt, ssIdx, ssOrg, ssCid, Max(0, ssTtl - 1))
+            if ((ddMode = "Broadcast" || ddMode = "Hybrid") && syncAllowed) {
+                nextTtl := Max(0, ssTtl - 1)
+                if (IsSet(HostBridgeBroadcastSlideSync))
+                    HostBridgeBroadcastSlideSync(ssAct, ssTgt, ssIdx, ssOrg, ssCid, nextTtl)
+                PublishHostRelaySlideSync(cfg, state, ssAct, ssTgt, ssIdx, ssOrg, ssCid, nextTtl)
+            }
             if (IsSet(HostBridgeBroadcastMuteState) && IsObject(state))
                 try HostBridgeBroadcastMuteState(cfg, state)
             BroadcastHostRelayMuteState(cfg, state)
@@ -2162,6 +2187,8 @@ HandleHostRelayMessage(cfg, state, ws, rawMsg) {
         if (IsSet(DualDeckSync)) {
             if (subAct = "toggle_link")
                 DualDeckSync.ToggleLinked(cfg, state)
+            else if (subAct = "set_link")
+                DualDeckSync.ToggleLinked(cfg, state, (parts.Length >= 2) ? (parts[2] = "1" || StrLower(Trim(parts[2])) = "true") : true)
             else if (subAct = "nudge_a_next" || subAct = "nudge_a")
                 DualDeckSync.NudgeDeck(cfg, state, "A", "next")
             else if (subAct = "nudge_a_prev")
@@ -2174,6 +2201,8 @@ HandleHostRelayMessage(cfg, state, ws, rawMsg) {
                 DualDeckSync.ResyncBToA(cfg, state)
             else if (subAct = "goto" && slNum > 0)
                 DualDeckSync.GotoSlideAll(cfg, state, slNum)
+            else if (subAct = "blackout")
+                DualDeckSync.DispatchLocalOrigin(cfg, state, "blackout", "all")
         }
         BroadcastHostRelayMuteState(cfg, state)
     } else if (pkt.cmd = "toggle_record") {

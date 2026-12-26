@@ -261,7 +261,7 @@ class DualDeckSync {
                     kind := "PowerPoint Show"
                 else if (cls = "PPTFrameClass" && exe = "powerpnt.exe")
                     kind := "PowerPoint"
-                else if ((exe = "chrome.exe" || exe = "msedge.exe" || exe = "brave.exe" || exe = "firefox.exe") && (InStr(ttl, "Google Slides") || InStr(ttl, "Slides") || InStr(ttl, "Presentation")))
+                else if ((exe = "chrome.exe" || exe = "msedge.exe" || exe = "brave.exe" || exe = "firefox.exe") && (InStr(ttl, "Google Slides") || InStr(ttl, "Slides") || InStr(ttl, "Presentation") || InStr(ttl, "Canva") || InStr(ttl, "PowerPoint") || InStr(ttl, "Pitch") || InStr(ttl, "Prezi")))
                     kind := "Browser Slides"
                 else if (exe = "soffice.bin" || exe = "simpress.exe")
                     kind := "LibreOffice Impress"
@@ -441,8 +441,12 @@ class DualDeckSync {
                     if (allowSwap) {
                         return this._FocusSwapSend(targetHwnd, spec.key)
                     }
-                    DllCall("user32\PostMessageW", "Ptr", targetHwnd, "UInt", 0x0100, "Ptr", spec.vk, "Ptr", 0)
-                    DllCall("user32\PostMessageW", "Ptr", targetHwnd, "UInt", 0x0101, "Ptr", spec.vk, "Ptr", 0)
+                    scanCode := DllCall("user32\MapVirtualKeyW", "UInt", spec.vk, "UInt", 0, "UInt") & 0xFF
+                    extBit := (spec.vk == 0x21 || spec.vk == 0x22) ? 0x01000000 : 0
+                    lParamDown := 1 | (scanCode << 16) | extBit
+                    lParamUp := 0xC0000001 | (scanCode << 16) | extBit
+                    DllCall("user32\PostMessageW", "Ptr", targetHwnd, "UInt", 0x0100, "Ptr", spec.vk, "Ptr", lParamDown)
+                    DllCall("user32\PostMessageW", "Ptr", targetHwnd, "UInt", 0x0101, "Ptr", spec.vk, "Ptr", lParamUp)
                     return { ok: true, method: "postmessage", slideIndex: 0, hwnd: targetHwnd }
                 }
                 if (allowSwap) {
@@ -461,6 +465,10 @@ class DualDeckSync {
     static _FocusSwapSend(targetHwnd, keyStr) {
         prevFg := DllCall("user32\GetForegroundWindow", "Ptr")
         try {
+            if (prevFg == targetHwnd) {
+                SendInput(keyStr)
+                return { ok: true, method: "focus_swap", slideIndex: 0, hwnd: targetHwnd }
+            }
             DllCall("user32\SetForegroundWindow", "Ptr", targetHwnd)
             Sleep(12)
             SendInput(keyStr)
@@ -498,8 +506,26 @@ class DualDeckSync {
                     pos := Integer(v.CurrentShowPosition)
                 }
                 omObj := ""
-                return pos
+                if (pos > 0)
+                    return pos
             }
+        }
+        if (!IsObject(winInfo) || winInfo.exe = "powerpnt.exe") {
+            ppt := ""
+            try {
+                ppt := ComObjActive("PowerPoint.Application")
+                if (IsObject(ppt) && Integer(ppt.SlideShowWindows.Count) >= slotIdx) {
+                    ssWin := IsSet(_GetComItemOrIndex) ? _GetComItemOrIndex(ppt.SlideShowWindows, slotIdx) : ppt.SlideShowWindows.Item(slotIdx)
+                    if (IsObject(ssWin)) {
+                        pos := Integer(ssWin.View.CurrentShowPosition)
+                        ssWin := "", ppt := ""
+                        if (pos > 0)
+                            return pos
+                    }
+                }
+            } catch {
+            }
+            ppt := ""
         }
         return 0
     }

@@ -161,4 +161,63 @@ class RelayClientTest {
         legacyClient.handleRawMessage("""{"event":"message","message":"$badPacket"}""")
         assertTrue(authFailLatch.await(1, TimeUnit.SECONDS))
     }
+
+    @Test
+    fun sendDualDeckControl_publishesEncryptedDualDeckCommand() {
+        val code = "PS-DDUAL-42"
+        val pass = "secretPass"
+        val capturedBodies = mutableListOf<String>()
+        val interceptingClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val buf = okio.Buffer()
+                req.body?.writeTo(buf)
+                capturedBodies.add(buf.readUtf8())
+                okhttp3.Response.Builder()
+                    .request(req)
+                    .protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(okhttp3.ResponseBody.create(null, "ok"))
+                    .build()
+            }
+            .build()
+
+        val client = RelayClient(
+            httpClient = interceptingClient,
+            pairingCode = code,
+            password = pass,
+            httpBaseUrl = "http://127.0.0.1:1",
+            wsBaseUrl = "ws://127.0.0.1:1",
+            enableEncryption = true,
+            callbacks = object : RelaySessionCallbacks {
+                override fun onRelayConnected() {}
+                override fun onRelayAuthFailed() {}
+                override fun onRelayMuteState(muted: Boolean) {}
+                override fun onCloseRemoteSignal() {}
+                override fun onRelayDisconnected(reason: String) {}
+            }
+        )
+
+        assertTrue(client.sendDualDeckControl("toggle_link"))
+        assertTrue(client.sendDualDeckControl("goto", 7))
+        assertFalse(client.sendDualDeckControl("   "))
+
+        // Wait briefly for async OkHttp dispatcher to deliver the 2 mock responses
+        val deadline = System.currentTimeMillis() + 2000L
+        while (capturedBodies.size < 2 && System.currentTimeMillis() < deadline) {
+            Thread.sleep(20L)
+        }
+        assertEquals(2, capturedBodies.size)
+        val env1 = RelayCrypto.parseRelayEnvelope(capturedBodies[0], code, pass, allowLegacy = false)
+        val env2 = RelayCrypto.parseRelayEnvelope(capturedBodies[1], code, pass, allowLegacy = false)
+        assertNotNull(env1)
+        assertNotNull(env2)
+        assertTrue(env1!!.ok)
+        assertEquals("dual_deck_control", env1.cmd)
+        assertEquals("toggle_link", env1.data)
+        assertTrue(env2!!.ok)
+        assertEquals("dual_deck_control", env2.cmd)
+        assertEquals("goto;7", env2.data)
+    }
 }

@@ -2655,7 +2655,7 @@ class HostCompanionBridge {
                 ssTgtLow := StrLower(ssTgt)
                 syncAllowed := (!IsSet(DualDeckSync) || ssTgtLow != "all" || DualDeckSync.IsLinked(this.cfg) || ssAct = "goto")
                 if (IsSet(DualDeckSync) && (ddMode = "LocalDual" || ddMode = "Hybrid")) {
-                    if (ssTgtLow = "all" || ssTgtLow = "decka" || ssTgtLow = "a")
+                    if ((ssTgtLow = "all" && syncAllowed) || ssTgtLow = "decka" || ssTgtLow = "a")
                         okLocal := DualDeckSync.DispatchToLocalSlot(this.cfg, this.state, "A", ssAct, ssIdx).ok || okLocal
                     if (ddMode = "LocalDual" && (ssTgtLow = "deckb" || ssTgtLow = "b" || (ssTgtLow = "all" && syncAllowed)))
                         okLocal := DualDeckSync.DispatchToLocalSlot(this.cfg, this.state, "B", ssAct, ssIdx).ok || okLocal

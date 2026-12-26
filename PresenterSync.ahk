@@ -151,8 +151,8 @@ AppState.rebuildTrayFn := BuildTrayMenu.Bind(AppConfig, AppState)
 AppState.rebindHotkeysFn := (*) => RebindAllHostHotkeys(AppConfig, AppState)
 AppState.triggerMuteFn := (*) => TriggerMute(AppConfig, AppState, true)
 AppState.triggerTransitionFn := (*) => TriggerObsSceneTransition(AppConfig, AppState, true)
-AppState.pptNextFn := (*) => SendToPPT(AppConfig, "{Right}")
-AppState.pptPrevFn := (*) => SendToPPT(AppConfig, "{Left}")
+AppState.pptNextFn := (*) => SendToPPT(AppConfig, "{Right}", true)
+AppState.pptPrevFn := (*) => SendToPPT(AppConfig, "{Left}", true)
 AppState.dualDeckDispatchFn := (act, tgt := "all", opts := "") => DualDeckSync.DispatchAction(AppConfig, AppState, act, tgt, opts)
 AppState.autoProfileTimerFn := PollAutoProfileTrigger.Bind(AppConfig, AppState)
 BuildTrayMenu(AppConfig, AppState)
@@ -796,31 +796,32 @@ BindPptInterceptHotkeys(cfg, state := "") {
 }
 BindPptInterceptHotkeys(AppConfig, AppState)
 
-SendToPPT(cfg, Key) {
+SendToPPT(cfg, Key, fromRemote := false) {
     static LastSignal := 0
 
-    if (!cfg.EnablePPT) {
-        return
+    if (!fromRemote && !cfg.EnablePPT) {
+        return false
     }
 
-    if (A_TickCount - LastSignal < UIConstants.PPT_DEBOUNCE_MS) {
-        return
+    if (!fromRemote && (A_TickCount - LastSignal < UIConstants.PPT_DEBOUNCE_MS)) {
+        return false
     }
-    LastSignal := A_TickCount
+    if (!fromRemote)
+        LastSignal := A_TickCount
     t0 := A_TickCount
-    DiagnosticLogger.RecordBreadcrumb("Input", "SendToPPT", Key)
+    DiagnosticLogger.RecordBreadcrumb("Input", "SendToPPT", Key (fromRemote ? " (remote)" : ""))
 
     if (IsSet(DualDeckSync) && DualDeckSync.IsEnabled(cfg)) {
         ddAct := DualDeckSync.MapKeyToAction(Key)
         if (ddAct != "") {
-            if (DualDeckSync.IsSyntheticGuarded())
-                return
+            if (!fromRemote && DualDeckSync.IsSyntheticGuarded())
+                return false
             if (ddAct = "blackout" && (!cfg.HasOwnProp("DualDeckCatchBlackout") || !cfg.DualDeckCatchBlackout)) {
                 ; Respect opt-in blackout setting
             } else {
-                DualDeckSync.DispatchLocalOrigin(cfg, AppState, ddAct, "all")
+                resDd := DualDeckSync.DispatchLocalOrigin(cfg, AppState, ddAct, "all")
                 DiagnosticLogger.CheckLatency("Input", "SendToPPT_DualDeck", t0, 120, Key)
-                return
+                return IsObject(resDd) ? !!resDd.ok : true
             }
         }
     }
@@ -860,13 +861,17 @@ SendToPPT(cfg, Key) {
         if (!sentFallbackPpt) {
             dir := (Key = "{Up}" || Key = "{Left}" || Key = "{PgUp}") ? "prev" : "next"
             fb := TryDispatchFallbackSlideKey(dir)
-            if (!fb.handled)
-                SoundPlay "*16"
-            else if (IsSet(NotifyFreezeMonitorSlideAdvance))
+            if (!fb.handled) {
+                if (!fromRemote)
+                    SoundPlay "*16"
+                DiagnosticLogger.CheckLatency("Input", "SendToPPT", t0, 120, Key)
+                return false
+            } else if (IsSet(NotifyFreezeMonitorSlideAdvance))
                 try NotifyFreezeMonitorSlideAdvance(AppState)
         }
     }
     DiagnosticLogger.CheckLatency("Input", "SendToPPT", t0, 120, Key)
+    return true
 }
 
 ; --- DYNAMIC HARDWARE MUTE & SCENE TRANSITION TRIGGERS ---

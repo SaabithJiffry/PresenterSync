@@ -2377,7 +2377,11 @@ class ConnectionManager(
         if (st.connected && bridge != null && st.usingBridge) {
             return bridge.sendDualDeckControl(subAction, slideIndex, source)
         }
-        _events.tryEmit(RemoteEvent.ToastMessage("Dual-Deck Sync requires an active Host Bridge connection."))
+        val relay = relayClient
+        if (st.connected && relay != null && st.usingRelay) {
+            return relay.sendDualDeckControl(subAction, slideIndex)
+        }
+        _events.tryEmit(RemoteEvent.ToastMessage("Dual-Deck Sync requires an active Host Bridge or WAN Relay connection."))
         return false
     }
 
