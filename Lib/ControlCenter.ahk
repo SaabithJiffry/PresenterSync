@@ -2401,7 +2401,22 @@ _AddCCCaptureBtn(guiObj, x, y, w, h, btnText, edCtrl, capTitle, allowMods := tru
     guiObj.SetFont("s8.5 w600 norm", Theme.UiFont)
     btn := guiObj.Add("Button", Format("x{} y{} w{} h{}", x, y, w, h), btnText)
     Theme.RegisterControl(guiObj, btn, "Button", "tabButton")
-    btn.OnEvent("Click", (*) => OpenShortcutCaptureDialog(edCtrl.Value, (newHk) => (edCtrl.Value := newHk), capTitle, allowMods, true))
+    _ApplyCapturedHk(newHk) {
+        try {
+            if (IsObject(guiObj) && (!guiObj.HasOwnProp("_closed") || !guiObj._closed) && IsObject(edCtrl)) {
+                eh := edCtrl.Hwnd
+                if (eh && DllCall("IsWindow", "Ptr", eh))
+                    edCtrl.Value := newHk
+            }
+        }
+    }
+    _OnCapClick(*) {
+        try {
+            if (IsObject(edCtrl) && edCtrl.Hwnd && DllCall("IsWindow", "Ptr", edCtrl.Hwnd))
+                OpenShortcutCaptureDialog(edCtrl.Value, _ApplyCapturedHk, capTitle, allowMods, true)
+        }
+    }
+    btn.OnEvent("Click", _OnCapClick)
     guiObj.SetFont("s9 w400 norm", Theme.UiFont)
     return btn
 }
@@ -2431,7 +2446,7 @@ GetControlCenterSearchIndex() {
         { tab: 2, key: "chkEnableZoom", label: "Enable Conferencing UIA Monitor", keywords: "zoom uia monitoring conferencing" },
         { tab: 2, key: "edObsPass", label: "OBS WebSocket Password", keywords: "obs password auth websocket" },
         { tab: 2, key: "edStandbyScene", label: "Standby / BRB Scene", keywords: "standby brb break scene" },
-        { tab: 2, key: "chkStreamHud", label: "Stream & Bitrate HUD (Row 5)", keywords: "stream bitrate live health hud row 5" },
+        { tab: 2, key: "chkStreamHud", label: "Stream & Bitrate HUD (Row 5)", keywords: "stream streaming youtube bitrate live health hud row 5 layer 5" },
         { tab: 2, key: "chkShowRecTimer", label: "Recording Elapsed Timer", keywords: "recording elapsed timer duration" },
         { tab: 2, key: "chkAutoRecDrop", label: "Auto-Record on Stream Drop", keywords: "backup recording stream drop" },
         { tab: 2, key: "chkLowDisk", label: "Low Disk Space Warning", keywords: "low disk storage space warning" },
@@ -2459,6 +2474,7 @@ GetControlCenterSearchIndex() {
         { tab: 4, key: "chkShowRow2", label: "OBS Rec & VCam HUD (Row 3)", keywords: "obs rec vcam virtual camera hud row 3" },
         { tab: 4, key: "chkShowRow3", label: "Studio & Scene HUD (Row 4)", keywords: "studio scene hud row 4" },
         { tab: 4, key: "chkShowFreeze", label: "Freeze Filter HUD (Row 4)", keywords: "freeze filter hud row 4 frz" },
+        { tab: 4, key: "chkShowStreamHudTab4", label: "Stream & Bitrate HUD (Row 5)", keywords: "stream streaming youtube bitrate live health hud row 5 layer 5" },
         { tab: 4, key: "chkSecondaryMic", label: "Secondary Independent Mic Pill", keywords: "secondary mic pill monitor 2" },
         { tab: 4, key: "chkExcludeCapture", label: "Exclude HUDs & Windows from Capture", keywords: "capture exclusion privacy obs zoom screen" },
         { tab: 4, key: "btnHudGestures", label: "Configure HUD Gestures & Reset Delay", keywords: "gesture tap hold long press double tap reset delay" },
@@ -2523,6 +2539,26 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
 
     ccGui := Gui("+AlwaysOnTop +MaximizeBox", "PresenterSync - Control Center")
     ccGui._closed := false
+    _IsCcGuiAlive() {
+        if (!IsObject(ccGui) || ccGui._closed)
+            return false
+        try {
+            h := ccGui.Hwnd
+            return !!(h && WinExist("ahk_id " h))
+        }
+        return false
+    }
+    _SetCtrlValSafe(ctrl, val) {
+        if (!_IsCcGuiAlive())
+            return false
+        try {
+            if (IsObject(ctrl) && ctrl.Hwnd && DllCall("IsWindow", "Ptr", ctrl.Hwnd)) {
+                ctrl.Value := val
+                return true
+            }
+        }
+        return false
+    }
     ccGui.MarginX := 16
     ccGui.MarginY := 14
     Theme.ApplyToWindow(ccGui)
@@ -2615,14 +2651,18 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     Theme.RegisterControl(ccGui, btnRefreshInputs, "Button", "tabButton")
     btnRefreshInputs.OnEvent("Click", (*) => (IsObject(state) && state.HasOwnProp("obsWs") && IsObject(state.obsWs) ? RequestObsInputList(state.obsWs, state) : 0))
     RefreshTargetMicCombo(*) {
-        if (ccGui._closed)
+        if (!_IsCcGuiAlive())
             return
-        savedText := cbTargetMic.Text
-        cbTargetMic.Delete()
-        newChoices := BuildMicInputChoices(state, savedText)
-        if (newChoices.Length > 0)
-            cbTargetMic.Add(newChoices)
-        cbTargetMic.Text := savedText
+        try {
+            if (!IsObject(cbTargetMic) || !cbTargetMic.Hwnd || !DllCall("IsWindow", "Ptr", cbTargetMic.Hwnd))
+                return
+            savedText := cbTargetMic.Text
+            cbTargetMic.Delete()
+            newChoices := BuildMicInputChoices(state, savedText)
+            if (newChoices.Length > 0)
+                cbTargetMic.Add(newChoices)
+            cbTargetMic.Text := savedText
+        }
     }
     prevRefreshInputsFn := (IsObject(state) && state.HasOwnProp("refreshInputsFn")) ? state.refreshInputsFn : ""
     if (IsObject(state))
@@ -2826,7 +2866,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     btnPtrTester := ccGui.Add("Button", "x575 y132 w105 h28", "Clicker Tester")
     Theme.RegisterControl(ccGui, btnCapMute, "Button", "tabButton")
     Theme.RegisterControl(ccGui, btnPtrTester, "Button", "tabButton")
-    btnCapMute.OnEvent("Click", (*) => OpenPointerKeyCaptureDialog(edHwMute.Value, "Use Key", (newKey) => (edHwMute.Value := newKey)))
+    btnCapMute.OnEvent("Click", (*) => (_IsCcGuiAlive() ? OpenPointerKeyCaptureDialog(edHwMute.Value, "Use Key", (newKey) => _SetCtrlValSafe(edHwMute, newKey)) : 0))
     btnPtrTester.OnEvent("Click", (*) => ShowPointerTester())
 
     chkPushToMute := ccGui.Add("Checkbox", "x32 y178 w310 h24" (cfg.EnablePushToMute ? " Checked" : ""), "Cough / Push-to-Mute (Hold >= 350ms)")
@@ -2858,7 +2898,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     Theme.RegisterControl(ccGui, edHwTransition, "Edit")
     btnCapTransition := ccGui.Add("Button", "x562 y382 w118 h28", "Capture Keystroke")
     Theme.RegisterControl(ccGui, btnCapTransition, "Button", "tabButton")
-    btnCapTransition.OnEvent("Click", (*) => OpenPointerKeyCaptureDialog(edHwTransition.Value, "Use Key", (newKey) => (edHwTransition.Value := newKey), "Edit Pointer OBS Transition Button", "Presentation Clicker OBS Transition Button"))
+    btnCapTransition.OnEvent("Click", (*) => (_IsCcGuiAlive() ? OpenPointerKeyCaptureDialog(edHwTransition.Value, "Use Key", (newKey) => _SetCtrlValSafe(edHwTransition, newKey), "Edit Pointer OBS Transition Button", "Presentation Clicker OBS Transition Button") : 0))
 
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
     Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y428 w210", "Dual-Deck Sync:"), "Text", "tabText")
@@ -2885,7 +2925,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     lblDualDeckSummary := ccGui.Add("Text", "x32 y458 w648 h22", FormatDualDeckSummary(cfg))
     Theme.RegisterControl(ccGui, lblDualDeckSummary, "Text", "tabMuted")
     btnDualDeckCfg.OnEvent("Click", (*) => ShowDualDeckSetupUI(cfg, state, (*) => (
-        lblDualDeckSummary.Value := FormatDualDeckSummary(cfg),
+        _SetCtrlValSafe(lblDualDeckSummary, FormatDualDeckSummary(cfg)),
         SyncControlsFromConfig()
     )))
 
@@ -2894,7 +2934,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     ; ==========================================================================
     tabs.UseTab(4)
     ccGui.SetFont("s11 w700 norm", Theme.UiFont)
-    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y60 w650", "HUD Scale, Color Palettes, Magnetic Snapping & Smart Visibility"), "Text", "tabText")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y54 w650", "HUD Scale, Color Palettes, Magnetic Snapping & Smart Visibility"), "Text", "tabText")
 
     scaleValues := [0.25, 0.5, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 5.0]
     scaleLabels := ["Tiny (0.25x)", "Small (0.5x)", "Normal (1.0x)", "Medium (1.25x)", "Large (1.5x)", "Huge (2.0x)", "Massive (2.5x)", "Colossal (3.0x)", "Gigantic (5.0x)"]
@@ -2904,16 +2944,16 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
             scIdx := idx
     }
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
-    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y96 w130", "Indicator Scale:"), "Text", "tabText")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y86 w130", "Indicator Scale:"), "Text", "tabText")
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    ddlScale := ccGui.Add("DropDownList", "x165 y92 w175 Choose" scIdx, scaleLabels)
+    ddlScale := ccGui.Add("DropDownList", "x165 y82 w175 Choose" scIdx, scaleLabels)
     Theme.RegisterControl(ccGui, ddlScale, "DropDownList")
 
     opIdx := (cfg.OpacityLevel == UIConstants.OPACITY_SOLID) ? 1 : ((cfg.OpacityLevel == UIConstants.OPACITY_GHOST) ? 3 : 2)
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
-    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x360 y96 w130", "Transparency:"), "Text", "tabText")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x360 y86 w130", "Transparency:"), "Text", "tabText")
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    ddlOpacity := ccGui.Add("DropDownList", "x495 y92 w185 Choose" opIdx, ["Solid (100%)", "Frosted (85%)", "Ghost (50%)"])
+    ddlOpacity := ccGui.Add("DropDownList", "x495 y82 w185 Choose" opIdx, ["Solid (100%)", "Frosted (85%)", "Ghost (50%)"])
     Theme.RegisterControl(ccGui, ddlOpacity, "DropDownList")
 
     palNames := GetHudColorPresetNames()
@@ -2923,90 +2963,100 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
             palIdx := idx
     }
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
-    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y134 w130", "Color Palette:"), "Text", "tabText")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y118 w130", "Color Palette:"), "Text", "tabText")
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    ddlPalette := ccGui.Add("DropDownList", "x165 y130 w175 Choose" palIdx, palNames)
+    ddlPalette := ccGui.Add("DropDownList", "x165 y114 w175 Choose" palIdx, palNames)
     Theme.RegisterControl(ccGui, ddlPalette, "DropDownList")
 
     themeModes := ["System", "Dark", "Light"]
     tmIdx := (cfg.ThemeMode = "Dark") ? 2 : ((cfg.ThemeMode = "Light") ? 3 : 1)
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
-    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x360 y134 w130", "Window Theme:"), "Text", "tabText")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x360 y118 w130", "Window Theme:"), "Text", "tabText")
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    ddlTheme := ccGui.Add("DropDownList", "x495 y130 w185 Choose" tmIdx, themeModes)
+    ddlTheme := ccGui.Add("DropDownList", "x495 y114 w185 Choose" tmIdx, themeModes)
     Theme.RegisterControl(ccGui, ddlTheme, "DropDownList")
 
-    chkShowInd := ccGui.Add("Checkbox", "x32 y174 w310 h24" (cfg.ShowIndicator ? " Checked" : ""), "Show Primary Mute HUD Indicator")
-    chkShowExtra := ccGui.Add("Checkbox", "x360 y174 w320 h24" (cfg.ShowExtraHuds ? " Checked" : ""), "Show Extra Telemetry HUDs (Rows 2-4)")
-    chkShowText := ccGui.Add("Checkbox", "x32 y204 w310 h24" (cfg.ShowText ? " Checked" : ""), "Show Text Labels Next to Icons")
-    chkMonoIcon := ccGui.Add("Checkbox", "x360 y204 w320 h24" (cfg.MonoIcon ? " Checked" : ""), "Use Monochromatic White Icons")
+    chkShowInd := ccGui.Add("Checkbox", "x32 y148 w310 h22" (cfg.ShowIndicator ? " Checked" : ""), "Show Primary Mute HUD Indicator")
+    chkShowExtra := ccGui.Add("Checkbox", "x360 y148 w320 h22" (cfg.ShowExtraHuds ? " Checked" : ""), "Show Extra Telemetry HUDs (Rows 2-5)")
+    chkShowText := ccGui.Add("Checkbox", "x32 y174 w310 h22" (cfg.ShowText ? " Checked" : ""), "Show Text Labels Next to Icons")
+    chkMonoIcon := ccGui.Add("Checkbox", "x360 y174 w320 h22" (cfg.MonoIcon ? " Checked" : ""), "Use Monochromatic White Icons")
     cornerStyleLabels := ["Pill", "Rounded", "Crisp (Subtle)"]
     cornerStyleValues := ["pill", "rounded", "crisp"]
     curCorner := NormalizeCornerStyle(cfg.HasOwnProp("CornerStyle") ? cfg.CornerStyle : "", cfg.HasOwnProp("SleekCorners") ? cfg.SleekCorners : false)
     csIdx := (curCorner = "pill") ? 1 : ((curCorner = "crisp") ? 3 : 2)
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
-    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y238 w130", "Corner Style:"), "Text", "tabText")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y204 w130", "Corner Style:"), "Text", "tabText")
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    ddlCornerStyle := ccGui.Add("DropDownList", "x165 y234 w175 Choose" csIdx, cornerStyleLabels)
+    ddlCornerStyle := ccGui.Add("DropDownList", "x165 y200 w175 Choose" csIdx, cornerStyleLabels)
     Theme.RegisterControl(ccGui, ddlCornerStyle, "DropDownList")
-    chkPulse := ccGui.Add("Checkbox", "x360 y234 w320 h24" (cfg.AggressivePulse ? " Checked" : ""), "Aggressive Breathing Pulse When Muted")
-    chkClickPills := ccGui.Add("Checkbox", "x32 y264 w310 h24" (cfg.EnableHudClickActions ? " Checked" : ""), "Interactive Clickable HUD Pills (Quick Actions)")
-    chkMagSnap := ccGui.Add("Checkbox", "x360 y264 w320 h24" (cfg.EnableMagneticSnap ? " Checked" : ""), "Magnetic Screen-Edge && App Window Snapping")
-    chkAutoDodge := ccGui.Add("Checkbox", "x32 y294 w310 h24" (cfg.HudAutoDodge ? " Checked" : ""), "Auto-Dodge HUD on Mouse Hover (15% Ghost)")
-    chkClickThru := ccGui.Add("Checkbox", "x360 y294 w320 h24" (cfg.HudClickThrough ? " Checked" : ""), "Click-Through HUD Mode (Hold Alt to Drag)")
+    chkPulse := ccGui.Add("Checkbox", "x360 y200 w320 h22" (cfg.AggressivePulse ? " Checked" : ""), "Aggressive Breathing Pulse When Muted")
+    chkClickPills := ccGui.Add("Checkbox", "x32 y230 w310 h22" (cfg.EnableHudClickActions ? " Checked" : ""), "Interactive Clickable HUD Pills (Quick Actions)")
+    chkMagSnap := ccGui.Add("Checkbox", "x360 y230 w320 h22" (cfg.EnableMagneticSnap ? " Checked" : ""), "Magnetic Screen-Edge && App Window Snapping")
+    chkAutoDodge := ccGui.Add("Checkbox", "x32 y256 w310 h22" (cfg.HudAutoDodge ? " Checked" : ""), "Auto-Dodge HUD on Mouse Hover (15% Ghost)")
+    chkClickThru := ccGui.Add("Checkbox", "x360 y256 w320 h22" (cfg.HudClickThrough ? " Checked" : ""), "Click-Through HUD Mode (Hold Alt to Drag)")
     for hCtrl in [chkShowInd, chkShowExtra, chkShowText, chkMonoIcon, chkPulse, chkClickPills, chkMagSnap, chkAutoDodge, chkClickThru]
         Theme.RegisterControl(ccGui, hCtrl, "Checkbox", "tabText")
 
-    btnResetPos := ccGui.Add("Button", "x32 y332 w198 h28", "Reset HUD Position")
-    btnDisableExtraHuds := ccGui.Add("Button", "x236 y332 w214 h28", "Disable All Extra HUDs")
-    btnResetApp := ccGui.Add("Button", "x456 y332 w224 h28", "Restore Default Appearance")
+    btnResetPos := ccGui.Add("Button", "x32 y286 w198 h28", "Reset HUD Position")
+    btnDisableExtraHuds := ccGui.Add("Button", "x236 y286 w214 h28", "Disable All Extra HUDs")
+    btnResetApp := ccGui.Add("Button", "x456 y286 w224 h28", "Restore Default Appearance")
     Theme.RegisterControl(ccGui, btnResetPos, "Button", "tabButton")
     Theme.RegisterControl(ccGui, btnDisableExtraHuds, "Button", "tabButton")
     Theme.RegisterControl(ccGui, btnResetApp, "Button", "tabButton")
     btnResetPos.OnEvent("Click", (*) => ResetTrayPosition(cfg, state))
 
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
-    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y372 w130", "Custom Live Hex:"), "Text", "tabText")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x32 y324 w130", "Custom Live Hex:"), "Text", "tabText")
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    edCustomLive := ccGui.Add("Edit", "x165 y368 w175 h24", "#" cfg.CustomLiveHex)
+    edCustomLive := ccGui.Add("Edit", "x165 y320 w175 h24", "#" cfg.CustomLiveHex)
     Theme.RegisterControl(ccGui, edCustomLive, "Edit")
 
     ccGui.SetFont("s9 w600 norm", Theme.UiFont)
-    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x360 y372 w130", "Custom Muted Hex:"), "Text", "tabText")
+    Theme.RegisterControl(ccGui, ccGui.Add("Text", "x360 y324 w130", "Custom Muted Hex:"), "Text", "tabText")
     ccGui.SetFont("s9 w400 norm", Theme.UiFont)
-    edCustomMuted := ccGui.Add("Edit", "x495 y368 w185 h24", "#" cfg.CustomMutedHex)
+    edCustomMuted := ccGui.Add("Edit", "x495 y320 w185 h24", "#" cfg.CustomMutedHex)
     Theme.RegisterControl(ccGui, edCustomMuted, "Edit")
 
-    chkSecondaryMic := ccGui.Add("Checkbox", "x32 y402 w310 h22" (cfg.ShowSecondaryMicHud ? " Checked" : ""), "Secondary Independent Mic Pill (Mic-Only)")
+    chkSecondaryMic := ccGui.Add("Checkbox", "x32 y354 w310 h22" (cfg.ShowSecondaryMicHud ? " Checked" : ""), "Secondary Independent Mic Pill (Mic-Only)")
     Theme.RegisterControl(ccGui, chkSecondaryMic, "Checkbox", "tabText")
-    btnResetSecPos := ccGui.Add("Button", "x360 y400 w320 h26", "Reset Secondary Pill Position")
+    btnResetSecPos := ccGui.Add("Button", "x360 y352 w320 h26", "Reset Secondary Pill Position")
     Theme.RegisterControl(ccGui, btnResetSecPos, "Button", "tabButton")
     btnResetSecPos.OnEvent("Click", (*) => ResetSecondaryTrayPosition(cfg, state))
 
-    chkShowRow2 := ccGui.Add("Checkbox", "x32 y430 w310 h22" (cfg.ShowRow2RecChatHud ? " Checked" : ""), "Show OBS Rec && VCam HUD (Row 3)")
-    chkShowRow3 := ccGui.Add("Checkbox", "x360 y430 w170 h22" (cfg.ShowRow3StudioSceneHud ? " Checked" : ""), "Studio && Scene (Row 4)")
-    chkShowFreeze := ccGui.Add("Checkbox", "x534 y430 w148 h22" (cfg.ShowFreezeHud ? " Checked" : ""), "Freeze HUD (Row 4)")
-    chkExcludeCapture := ccGui.Add("Checkbox", "x32 y456 w324 h22" (cfg.ExcludeFromCapture ? " Checked" : ""), "Exclude HUDs && Windows from Screen Capture")
-    chkExcludeSecCapture := ccGui.Add("Checkbox", "x360 y456 w320 h22" (cfg.ExcludeSecondaryFromCapture ? " Checked" : ""), "Hide Secondary Pill from Capture")
     zoomRowVisInit := (cfg.ShowZoomLayerHud && cfg.ShowZoomChatHud)
     zoomRecVisInit := (cfg.ShowZoomLayerHud && cfg.ShowZoomRecHud)
-    chkShowZoomChat := ccGui.Add("Checkbox", "x32 y480 w154 h22" (zoomRowVisInit ? " Checked" : ""), "Zoom Chat (Row 2)")
-    chkShowZoomRec := ccGui.Add("Checkbox", "x190 y480 w162 h22" (zoomRecVisInit ? " Checked" : ""), "Zoom Rec (Row 2)")
-    btnHudGestures := ccGui.Add("Button", "x360 y478 w320 h26", "Configure HUD Gestures && Reset Delay...")
+    chkShowZoomChat := ccGui.Add("Checkbox", "x32 y384 w154 h22" (zoomRowVisInit ? " Checked" : ""), "Zoom Chat (Row 2)")
+    chkShowZoomRec := ccGui.Add("Checkbox", "x190 y384 w154 h22" (zoomRecVisInit ? " Checked" : ""), "Zoom Rec (Row 2)")
+    chkShowRow2 := ccGui.Add("Checkbox", "x360 y384 w320 h22" (cfg.ShowRow2RecChatHud ? " Checked" : ""), "Show OBS Rec && VCam HUD (Row 3)")
+    chkShowRow3 := ccGui.Add("Checkbox", "x32 y410 w310 h22" (cfg.ShowRow3StudioSceneHud ? " Checked" : ""), "Studio && Scene HUD (Row 4)")
+    chkShowFreeze := ccGui.Add("Checkbox", "x360 y410 w320 h22" (cfg.ShowFreezeHud ? " Checked" : ""), "Freeze Filter HUD (Row 4)")
+    chkShowStreamHudTab4 := ccGui.Add("Checkbox", "x32 y436 w310 h22" (cfg.ShowStreamHud ? " Checked" : ""), "Show Stream && Bitrate HUD (Row 5)")
+    btnHudGestures := ccGui.Add("Button", "x360 y434 w320 h26", "Configure HUD Gestures && Reset Delay...")
+    chkExcludeCapture := ccGui.Add("Checkbox", "x32 y466 w324 h22" (cfg.ExcludeFromCapture ? " Checked" : ""), "Exclude HUDs && Windows from Screen Capture")
+    chkExcludeSecCapture := ccGui.Add("Checkbox", "x360 y466 w320 h22" (cfg.ExcludeSecondaryFromCapture ? " Checked" : ""), "Hide Secondary Pill from Capture")
     Theme.RegisterControl(ccGui, chkShowRow2, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkShowRow3, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkShowFreeze, "Checkbox", "tabText")
+    Theme.RegisterControl(ccGui, chkShowStreamHudTab4, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkExcludeCapture, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkExcludeSecCapture, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkShowZoomChat, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, chkShowZoomRec, "Checkbox", "tabText")
     Theme.RegisterControl(ccGui, btnHudGestures, "Button", "tabButton")
     btnHudGestures.OnEvent("Click", (*) => ShowHudGestureSettingsUI(cfg, state, "primary"))
-    for _, _optChk in [chkShowRow2, chkShowRow3, chkShowFreeze, chkShowZoomChat, chkShowZoomRec, chkStreamHud] {
-        _optChk.OnEvent("Click", ((c, *) => (c.Value ? chkShowExtra.Value := 1 : 0)).Bind(_optChk))
+    for _, _optChk in [chkShowRow2, chkShowRow3, chkShowFreeze, chkShowZoomChat, chkShowZoomRec] {
+        _optChk.OnEvent("Click", ((c, *) => (c.Value ? _SetCtrlValSafe(chkShowExtra, 1) : 0)).Bind(_optChk))
     }
+    chkStreamHud.OnEvent("Click", (*) => (
+        _SetCtrlValSafe(chkShowStreamHudTab4, chkStreamHud.Value),
+        chkStreamHud.Value ? _SetCtrlValSafe(chkShowExtra, 1) : 0
+    ))
+    chkShowStreamHudTab4.OnEvent("Click", (*) => (
+        _SetCtrlValSafe(chkStreamHud, chkShowStreamHudTab4.Value),
+        chkShowStreamHudTab4.Value ? _SetCtrlValSafe(chkShowExtra, 1) : 0
+    ))
     for _, _zChk in [chkShowZoomChat, chkShowZoomRec] {
-        _zChk.OnEvent("Click", ((c, *) => (c.Value ? chkEnableZoom.Value := 1 : 0)).Bind(_zChk))
+        _zChk.OnEvent("Click", ((c, *) => (c.Value ? _SetCtrlValSafe(chkEnableZoom, 1) : 0)).Bind(_zChk))
     }
 
     ; ==========================================================================
@@ -3199,8 +3249,10 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     btnSendTestAlert := ccGui.Add("Button", "x486 y462 w194 h28", "Send Test Alert (3s)")
     Theme.RegisterControl(ccGui, btnSendTestAlert, "Button", "tabButton")
     btnSendTestAlert.OnEvent("Click", (*) => (
-        resT := TriggerTestAlertSandbox(cfg, state, ddlTestAlert.Text, !!chkTestAlertRemotes.Value),
-        lblStatus.Value := "Sent 3s [TEST] " ddlTestAlert.Text " banner" (resT.forwarded > 0 ? " (+" resT.forwarded " remote(s))" : "") "."
+        _IsCcGuiAlive() ? (
+            resT := TriggerTestAlertSandbox(cfg, state, ddlTestAlert.Text, !!chkTestAlertRemotes.Value),
+            _SetCtrlValSafe(lblStatus, "Sent 3s [TEST] " ddlTestAlert.Text " banner" (resT.forwarded > 0 ? " (+" resT.forwarded " remote(s))" : "") ".")
+        ) : 0
     ))
 
     tabs.UseTab()
@@ -3247,7 +3299,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         "ddlScale", ddlScale, "ddlOpacity", ddlOpacity, "ddlPalette", ddlPalette, "ddlTheme", ddlTheme, "ddlCornerStyle", ddlCornerStyle,
         "chkShowInd", chkShowInd, "chkShowExtra", chkShowExtra, "chkShowZoomChat", chkShowZoomChat,
         "chkShowZoomRec", chkShowZoomRec, "chkShowRow2", chkShowRow2, "chkShowRow3", chkShowRow3,
-        "chkShowFreeze", chkShowFreeze, "chkSecondaryMic", chkSecondaryMic, "chkExcludeCapture", chkExcludeCapture,
+        "chkShowFreeze", chkShowFreeze, "chkShowStreamHudTab4", chkShowStreamHudTab4, "chkSecondaryMic", chkSecondaryMic, "chkExcludeCapture", chkExcludeCapture,
         "btnHudGestures", btnHudGestures, "ddlRemoteNet", ddlRemoteNet, "edPairCode", edPairCode,
         "edRelayBaseUrl", edRelayBaseUrl, "edQuickNudgePresets", edQuickNudgePresets,
         "chkEnableRemoteConn", chkEnableRemoteConn, "ddlProfile", ddlProfile,
@@ -3256,6 +3308,8 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         "btnExportBundleCC", btnExportBundleCC, "ddlTestAlert", ddlTestAlert
     )
     JumpToSearchMatch(matchIdx := 0) {
+        if (!_IsCcGuiAlive())
+            return false
         idx := (matchIdx > 0) ? matchIdx : ddlCcSearchMatch.Value
         if (idx < 1 || idx > ccSearchMatches.Length)
             return false
@@ -3269,10 +3323,12 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
             if (IsSet(WindowFit) && WindowFit.HasMethod("ScrollControlIntoView"))
                 try WindowFit.ScrollControlIntoView(ccGui, targetCtrl)
         }
-        lblStatus.Value := "Jumped to " entry.label " (" tabNames[entry.tab] ")"
+        _SetCtrlValSafe(lblStatus, "Jumped to " entry.label " (" tabNames[entry.tab] ")")
         return true
     }
     UpdateCcSearchMatches(*) {
+        if (!_IsCcGuiAlive())
+            return
         q := Trim(edCcSearch.Value)
         ccSearchMatches := FilterControlCenterSearchIndex(q)
         ddlCcSearchMatch.Delete()
@@ -3295,12 +3351,17 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
     edCcSearch.OnEvent("Change", UpdateCcSearchMatches)
     ddlCcSearchMatch.OnEvent("Change", (*) => JumpToSearchMatch())
     btnCcSearchJump.OnEvent("Click", (*) => JumpToSearchMatch())
-    btnCcSearchClear.OnEvent("Click", (*) => (edCcSearch.Value := "", UpdateCcSearchMatches(), edCcSearch.Focus()))
+    btnCcSearchClear.OnEvent("Click", (*) => (_IsCcGuiAlive() ? (_SetCtrlValSafe(edCcSearch, ""), UpdateCcSearchMatches(), (edCcSearch.Hwnd ? edCcSearch.Focus() : 0)) : 0))
     ccGui._searchEdit := edCcSearch
     ccGui._searchJumpFn := JumpToSearchMatch
     ccGui._searchUpdateFn := UpdateCcSearchMatches
+    ccGui._chkStreamHud := chkStreamHud
+    ccGui._chkShowStreamHudTab4 := chkShowStreamHudTab4
+    ccGui._applyClickFn := OnApplyClick
 
     SyncControlsFromConfig() {
+        if (!_IsCcGuiAlive())
+            return false
         ddlRouting.Choose(cfg.AudioRoutingMode >= 1 && cfg.AudioRoutingMode <= 3 ? cfg.AudioRoutingMode : 1)
         for i, cName in confApps {
             if (NormalizeConferencingApp(cfg.ConferencingApp) = cName)
@@ -3342,6 +3403,7 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         chkEnableZoom.Value := cfg.EnableZoom ? 1 : 0
         edObsPass.Value := cfg.obsPassword
         chkStreamHud.Value := cfg.ShowStreamHud ? 1 : 0
+        chkShowStreamHudTab4.Value := cfg.ShowStreamHud ? 1 : 0
         chkRecTimer.Value := cfg.ShowRecTimer ? 1 : 0
         for idx, fm in freezeModes {
             if (StrLower(cfg.FreezeMonitorMode) = StrLower(fm))
@@ -3431,34 +3493,39 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
                 pChoose := idx
         }
         ddlProfile.Choose(pChoose)
-        lblStatus.Value := "Active Profile: " cfg.ActiveProfile "  |  PresenterSync v" UIConstants.APP_VERSION
+        _SetCtrlValSafe(lblStatus, "Active Profile: " cfg.ActiveProfile "  |  PresenterSync v" UIConstants.APP_VERSION)
+        return true
     }
 
     btnDisableExtraHuds.OnEvent("Click", (*) => (
         DisableAllExtraHuds(cfg, state),
         SyncControlsFromConfig(),
-        lblStatus.Value := "All extra HUD layers disabled (Core Mute HUD active)."
+        _SetCtrlValSafe(lblStatus, "All extra HUD layers disabled (Core Mute HUD active).")
     ))
 
     btnResetApp.OnEvent("Click", (*) => (
         ResetAppearance(cfg, state),
         SyncControlsFromConfig(),
-        lblStatus.Value := "Restored default HUD appearance."
+        _SetCtrlValSafe(lblStatus, "Restored default HUD appearance.")
     ))
 
     btnProfLoad.OnEvent("Click", (*) => (
-        cfg.ApplyProfile(ddlProfile.Text, state) ? (SyncControlsFromConfig(), lblStatus.Value := "Loaded profile: " cfg.ActiveProfile) : (lblStatus.Value := "Save snapshot to '" ddlProfile.Text "' first.")
+        _IsCcGuiAlive() ? (
+            cfg.ApplyProfile(ddlProfile.Text, state) ? (SyncControlsFromConfig(), _SetCtrlValSafe(lblStatus, "Loaded profile: " cfg.ActiveProfile)) : _SetCtrlValSafe(lblStatus, "Save snapshot to '" ddlProfile.Text "' first.")
+        ) : 0
     ))
     btnProfSave.OnEvent("Click", (*) => (
-        OnApplyClick() ? (
+        (_IsCcGuiAlive() && OnApplyClick()) ? (
             cfg.SaveProfile(ddlProfile.Text),
             SyncControlsFromConfig(),
-            lblStatus.Value := "Saved settings to profile: " cfg.ActiveProfile
+            _SetCtrlValSafe(lblStatus, "Saved settings to profile: " cfg.ActiveProfile)
         ) : 0
     ))
     btnProfMgr.OnEvent("Click", (*) => ShowProfileManagerUI(cfg, state))
 
     OnApplyClick(*) {
+        if (!_IsCcGuiAlive())
+            return false
         selOpacity := (ddlOpacity.Value == 1) ? UIConstants.OPACITY_SOLID : ((ddlOpacity.Value == 3) ? UIConstants.OPACITY_GHOST : UIConstants.OPACITY_FROSTED)
         vals := {
             AudioRoutingMode: ddlRouting.Value,
@@ -3562,15 +3629,17 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
         }
         invalidKeys := []
         ok := ApplyControlCenterSettings(cfg, state, vals, true, invalidKeys)
+        if (!_IsCcGuiAlive())
+            return ok
         if (!ok && invalidKeys.Length > 0) {
             badLabels := ""
             for idx, item in invalidKeys
                 badLabels .= (idx > 1 ? ", " : "") item.label " ('" item.value "')"
             SyncControlsFromConfig()
-            lblStatus.Value := "Ignored invalid hotkey: " badLabels " (valid settings saved)."
+            _SetCtrlValSafe(lblStatus, "Ignored invalid hotkey: " badLabels " (valid settings saved).")
             return false
         }
-        lblStatus.Value := "All settings applied and saved live (" FormatTime(, "HH:mm:ss") ")."
+        _SetCtrlValSafe(lblStatus, "All settings applied and saved live (" FormatTime(, "HH:mm:ss") ").")
         return true
     }
 
@@ -3582,12 +3651,20 @@ ShowControlCenterWindow(cfg, state := "", initialTab := 1, *) {
             state.refreshInputsFn := prevRefreshInputsFn
         Theme.UnregisterWindow(ccGui, "PresenterSync - Control Center")
         Theme.ReleaseSuspend()
-        ccGui.Destroy()
+        try ccGui.Destroy()
     }
 
-    btnApply.OnEvent("Click", (*) => (
-        (ccGui.FocusedCtrl == edCcSearch && ccSearchMatches.Length > 0) ? JumpToSearchMatch(1) : OnApplyClick()
-    ))
+    OnPrimaryApplyBtnClick(*) {
+        if (!_IsCcGuiAlive())
+            return
+        isSearchFocused := false
+        try isSearchFocused := (ccGui.FocusedCtrl == edCcSearch)
+        if (isSearchFocused && ccSearchMatches.Length > 0)
+            JumpToSearchMatch(1)
+        else
+            OnApplyClick()
+    }
+    btnApply.OnEvent("Click", OnPrimaryApplyBtnClick)
     btnClose.OnEvent("Click", CloseControlCenter)
     ccGui.OnEvent("Close", CloseControlCenter)
     ccGui.OnEvent("Escape", CloseControlCenter)
