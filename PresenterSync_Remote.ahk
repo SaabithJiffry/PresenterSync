@@ -3236,6 +3236,8 @@ ReclampRemoteAlertBannersToPrimary(state) {
         if (ClampPopupToPrimaryMonitorWorkArea(state._remoteVersionBannerGui.Hwnd, 24, true))
             reclamped += 1
     }
+    if (IsSet(CaptureSafety) && CaptureSafety.ReclampMicroToastToPrimary())
+        reclamped += 1
     return reclamped
 }
 

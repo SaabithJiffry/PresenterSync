@@ -15,7 +15,7 @@ class CaptureSafety {
     static LastErrorCode := 0
     static LastMode := ""
     static GlobalExcludeEnabled := true
-    static ForcePrimaryMonitorPopups := false
+    static ForcePrimaryMonitorPopups := true ; Pin ALL alert banners & micro-toasts strictly to OS Main / Primary Display (floating HUD pills remain free on extended displays)
     static ProtectedWindows := Map()
     static TrackedWindows := Map()
     static _MicroToastGui := ""
@@ -601,6 +601,17 @@ class CaptureSafety {
         }
     }
 
+    static ReclampMicroToastToPrimary() {
+        if (!IsObject(this._MicroToastGui))
+            return false
+        try {
+            h := this._MicroToastGui.Hwnd
+            if (h && DllCall("user32\IsWindow", "Ptr", h, "Int") && DllCall("user32\IsWindowVisible", "Ptr", h, "Int"))
+                return this.ClampPopupToPrimaryMonitorWorkArea(h, 26, false)
+        }
+        return false
+    }
+
     static ShowMicroToast(text, durationMs := 1800, anchorHwnd := 0, exclude := "") {
         txt := Trim(String(text))
         if (txt = "") {
@@ -655,7 +666,17 @@ class CaptureSafety {
                 Gdip.RenderPill(this._MicroToastGui.Hwnd, x, y, w, h, 0xEE1E293B, 0xFF64748B, 240, 10, "", labelCfg)
             }
             this._MicroToastGui.Show(Format("NoActivate x{} y{} w{} h{}", x, y, w, h))
-            try DllCall("user32\SetWindowPos", "Ptr", this._MicroToastGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
+            try DllCall("user32\SetWindowPos", "Ptr", this._MicroToastGui.Hwnd, "Ptr", -1, "Int", x, "Int", y, "Int", w, "Int", h, "UInt", 0x0210)
+            ; Post-move 0px-bleed verification pass (handles mixed-DPI seams strictly inside targetWa)
+            rcM := Buffer(16, 0)
+            if (DllCall("user32\GetWindowRect", "Ptr", this._MicroToastGui.Hwnd, "Ptr", rcM, "Int")) {
+                actL := NumGet(rcM, 0, "Int"), actT := NumGet(rcM, 4, "Int")
+                actR := NumGet(rcM, 8, "Int"), actB := NumGet(rcM, 12, "Int")
+                if (actL < targetWa.left || actR > targetWa.right || actT < targetWa.top || actB > targetWa.bottom) {
+                    pos2 := this.ComputeSingleMonitorPopupPos(actR - actL, actB - actT, targetWa, 26, false)
+                    DllCall("user32\SetWindowPos", "Ptr", this._MicroToastGui.Hwnd, "Ptr", -1, "Int", pos2.x, "Int", pos2.y, "Int", pos2.w, "Int", pos2.h, "UInt", 0x0210)
+                }
+            }
 
             if (!IsObject(this._MicroToastTimerFn))
                 this._MicroToastTimerFn := ObjBindMethod(CaptureSafety, "HideMicroToast")

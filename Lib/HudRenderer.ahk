@@ -1655,16 +1655,16 @@ _RenderStageNudgeBannerNow(msgText, accentHex := "F59E0B", durationMs := 4500, s
         global AppState
         anchorSt := IsSet(AppState) ? AppState : ""
         if (IsSet(RegisterAlertBanner)) {
-            RegisterAlertBanner("stage_nudge", nGui.Hwnd, anchorSt, 10)
+            RegisterAlertBanner("stage_nudge", nGui.Hwnd, anchorSt, 10, true)
             DllCall("user32\ShowWindow", "Ptr", nGui.Hwnd, "Int", 4) ; SW_SHOWNOACTIVATE
             DllCall("user32\SetWindowPos", "Ptr", nGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
-        } else if (IsSet(ClampPopupToMonitorWorkArea)) {
-            ClampPopupToMonitorWorkArea(nGui.Hwnd, anchorSt, 22, false)
+        } else if (IsSet(ClampPopupToPrimaryMonitorWorkArea)) {
+            ClampPopupToPrimaryMonitorWorkArea(nGui.Hwnd, 22, false)
             DllCall("user32\ShowWindow", "Ptr", nGui.Hwnd, "Int", 4) ; SW_SHOWNOACTIVATE
             DllCall("user32\SetWindowPos", "Ptr", nGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
         } else {
             nGui.GetPos(,, &gw, &gh)
-            wa := GetActiveMonitorWorkArea(anchorSt)
+            wa := IsSet(GetPrimaryMonitorWorkArea) ? GetPrimaryMonitorWorkArea() : { left: 0, top: 0, right: A_ScreenWidth, bottom: A_ScreenHeight }
             xPos := wa.left + Round(((wa.right - wa.left) - gw) / 2)
             yPos := wa.top + 22
             nGui.Show("x" xPos " y" yPos " NoActivate")
@@ -2284,20 +2284,20 @@ ShowOsMicMutedBanner(cfg, state, isTest := false) {
                 accentBar.Move(0, 0, 5, bannerH)
         }
         if (IsSet(RegisterAlertBanner)) {
-            RegisterAlertBanner("os_mic_muted", bGui.Hwnd, state, 20)
+            RegisterAlertBanner("os_mic_muted", bGui.Hwnd, state, 20, true)
             if (IsSet(VirtualDesktopHelper))
                 try VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(bGui.Hwnd)
             DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
             DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
-        } else if (IsSet(ClampPopupToMonitorWorkArea)) {
-            ClampPopupToMonitorWorkArea(bGui.Hwnd, state, 72, false)
+        } else if (IsSet(ClampPopupToPrimaryMonitorWorkArea)) {
+            ClampPopupToPrimaryMonitorWorkArea(bGui.Hwnd, 72, false)
             if (IsSet(VirtualDesktopHelper))
                 try VirtualDesktopHelper.EnsureWindowOnCurrentDesktop(bGui.Hwnd)
             DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
             DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
         } else {
             bGui.GetPos(, , &gw, &gh)
-            wa := GetActiveMonitorWorkArea(state)
+            wa := IsSet(GetPrimaryMonitorWorkArea) ? GetPrimaryMonitorWorkArea() : { left: 0, top: 0, right: A_ScreenWidth, bottom: A_ScreenHeight }
             xPos := wa.left + Round(((wa.right - wa.left) - gw) / 2)
             yPos := wa.top + 72
             bGui.Show("x" xPos " y" yPos " NoActivate")
@@ -2709,16 +2709,16 @@ ShowMicNoSignalBanner(cfg, state) {
         }
         bGui.Show("AutoSize NoActivate Hide")
         if (IsSet(RegisterAlertBanner)) {
-            RegisterAlertBanner("mic_no_signal", bGui.Hwnd, state, 40)
+            RegisterAlertBanner("mic_no_signal", bGui.Hwnd, state, 40, true)
             DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
             DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
-        } else if (IsSet(ClampPopupToMonitorWorkArea)) {
-            ClampPopupToMonitorWorkArea(bGui.Hwnd, state, 148, false)
+        } else if (IsSet(ClampPopupToPrimaryMonitorWorkArea)) {
+            ClampPopupToPrimaryMonitorWorkArea(bGui.Hwnd, 148, false)
             DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
             DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
         } else {
             bGui.GetPos(, , &gw, &gh)
-            wa := GetActiveMonitorWorkArea(state)
+            wa := IsSet(GetPrimaryMonitorWorkArea) ? GetPrimaryMonitorWorkArea() : { left: 0, top: 0, right: A_ScreenWidth, bottom: A_ScreenHeight }
             xPos := wa.left + Round(((wa.right - wa.left) - gw) / 2)
             yPos := wa.top + 148
             bGui.Show("x" xPos " y" yPos " NoActivate")
@@ -2983,16 +2983,16 @@ ShowRecReminderBanner(cfg, state, mode := "paused_speaking") {
         }
         bGui.Show("AutoSize NoActivate Hide")
         if (IsSet(RegisterAlertBanner)) {
-            RegisterAlertBanner("rec_reminder", bGui.Hwnd, state, 50)
+            RegisterAlertBanner("rec_reminder", bGui.Hwnd, state, 50, true)
             DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
             DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
-        } else if (IsSet(ClampPopupToMonitorWorkArea)) {
-            ClampPopupToMonitorWorkArea(bGui.Hwnd, state, 224, false)
+        } else if (IsSet(ClampPopupToPrimaryMonitorWorkArea)) {
+            ClampPopupToPrimaryMonitorWorkArea(bGui.Hwnd, 224, false)
             DllCall("user32\ShowWindow", "Ptr", bGui.Hwnd, "Int", 4)
             DllCall("user32\SetWindowPos", "Ptr", bGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
         } else {
             bGui.GetPos(, , &gw, &gh)
-            wa := GetActiveMonitorWorkArea(state)
+            wa := IsSet(GetPrimaryMonitorWorkArea) ? GetPrimaryMonitorWorkArea() : { left: 0, top: 0, right: A_ScreenWidth, bottom: A_ScreenHeight }
             xPos := wa.left + Round(((wa.right - wa.left) - gw) / 2)
             yPos := wa.top + 224
             bGui.Show("x" xPos " y" yPos " NoActivate")
@@ -4522,14 +4522,14 @@ ShowPrimaryVersionMismatchBanner(cfg, state, peerId, peerName, peerVer) {
             Theme.RegisterControl(vGui, btnDis, "Button")
         }
         vGui.Show("AutoSize NoActivate Hide")
-        if (IsSet(ClampPopupToMonitorWorkArea)) {
-            ClampPopupToMonitorWorkArea(vGui.Hwnd, state, 24, true)
+        if (IsSet(ClampPopupToPrimaryMonitorWorkArea)) {
+            ClampPopupToPrimaryMonitorWorkArea(vGui.Hwnd, 24, true)
             DllCall("user32\ShowWindow", "Ptr", vGui.Hwnd, "Int", 4)
             DllCall("user32\SetWindowPos", "Ptr", vGui.Hwnd, "Ptr", -1, "Int", 0, "Int", 0, "Int", 0, "Int", 0, "UInt", 0x0213)
         } else {
             vGui.GetPos(, , &gw, &gh)
-            MonitorGetWorkArea(MonitorGetPrimary(), &mL, &mT, &mR, &mB)
-            vGui.Show("x" (mL + Round(((mR - mL) - gw) / 2)) " y" (mB - gh - 24) " NoActivate")
+            wa := IsSet(GetPrimaryMonitorWorkArea) ? GetPrimaryMonitorWorkArea() : { left: 0, top: 0, right: A_ScreenWidth, bottom: A_ScreenHeight }
+            vGui.Show("x" (wa.left + Round(((wa.right - wa.left) - gw) / 2)) " y" (wa.bottom - gh - 24) " NoActivate")
             WinSetAlwaysOnTop(1, "ahk_id " vGui.Hwnd)
         }
         state._activeVersionMismatchGui := vGui
@@ -5717,6 +5717,24 @@ WM_DPICHANGED(state, wParam, lParam, msg, hwnd) {
     }
 }
 
+ReclampPrimaryAlertBannersToPrimary(state) {
+    if (!IsSet(CaptureSafety))
+        return 0
+    reclamped := 0
+    if (IsSet(ReflowAlertBannerStack))
+        reclamped += ReflowAlertBannerStack(state, true)
+    if (IsObject(state) && state.HasOwnProp("_activeVersionMismatchGui") && IsObject(state._activeVersionMismatchGui)) {
+        try {
+            vh := state._activeVersionMismatchGui.Hwnd
+            if (vh && DllCall("user32\IsWindow", "Ptr", vh, "Int") && ClampPopupToPrimaryMonitorWorkArea(vh, 24, true))
+                reclamped += 1
+        }
+    }
+    if (CaptureSafety.ReclampMicroToastToPrimary())
+        reclamped += 1
+    return reclamped
+}
+
 WM_DISPLAYCHANGE(cfg, state, *) {
     if (!IsObject(state) || !IsObject(cfg))
         return
@@ -5736,6 +5754,7 @@ WM_DISPLAYCHANGE(cfg, state, *) {
         }
     }
     RefreshHudAppearance(cfg, state)
+    ReclampPrimaryAlertBannersToPrimary(state)
 }
 
 ToggleHudOptionAndRebuild(cfg, state, propName, cfgSection, refreshFn, rebuildTrayFn, afterFn := "") {

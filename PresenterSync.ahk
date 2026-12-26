@@ -130,8 +130,10 @@ A_IconTip := "PresenterSync v" UIConstants.APP_VERSION
 
 ; === CONFIGURATION & STATE ===
 AppConfig := Config()
-if (IsSet(CaptureSafety))
+if (IsSet(CaptureSafety)) {
     CaptureSafety.SetGlobalExclude(AppConfig.ExcludeFromCapture)
+    CaptureSafety.ForcePrimaryMonitorPopups := true ; Pin ALL alert banners & micro-toasts strictly to OS Main / Primary Display
+}
 Theme.Init(AppConfig.ThemeMode)
 
 ; 1. First-run / missing shortcut setup: Audio Routing Mode + shortcuts

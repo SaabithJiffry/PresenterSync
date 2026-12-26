@@ -325,6 +325,95 @@ GameDinoRunner.Stop()
 AssertTrue(!GameDinoRunner.IsActive, "S4: Secondary auxiliary overlay Stop cleans up cleanly")
 AssertTrue(Theme.SuspendLockCount == 0, "S4: Final SuspendLockCount == 0")
 
+; ==============================================================================
+; SECTION 5: Strict OS Primary-Monitor Alert Pinning & Extended-Display HUD Freedom
+; ==============================================================================
+AssertTrue(CaptureSafety.ForcePrimaryMonitorPopups == true, "S5: CaptureSafety.ForcePrimaryMonitorPopups defaults to true universally")
+
+; Static contract checks across BOTH Primary and Remote
+primSrc5 := FileRead(A_LineFile "\..\..\PresenterSync.ahk")
+remSrc5 := FileRead(A_LineFile "\..\..\PresenterSync_Remote.ahk")
+hudSrc5 := FileRead(A_LineFile "\..\..\Lib\HudRenderer.ahk")
+frzSrc5 := FileRead(A_LineFile "\..\..\Lib\SceneFreezeMonitor.ahk")
+AssertTrue(InStr(primSrc5, "CaptureSafety.ForcePrimaryMonitorPopups := true") > 0, "S5: Windows Primary explicitly enables ForcePrimaryMonitorPopups at startup")
+AssertTrue(InStr(remSrc5, "CaptureSafety.ForcePrimaryMonitorPopups := true") > 0, "S5: Windows Remote explicitly enables ForcePrimaryMonitorPopups at startup")
+AssertTrue(InStr(hudSrc5, 'RegisterAlertBanner("stage_nudge", nGui.Hwnd, anchorSt, 10, true)') > 0, "S5: StageNudgeBanner pins strictly to Primary Monitor")
+AssertTrue(InStr(hudSrc5, 'RegisterAlertBanner("os_mic_muted", bGui.Hwnd, state, 20, true)') > 0, "S5: OsMicMutedBanner pins strictly to Primary Monitor")
+AssertTrue(InStr(hudSrc5, 'RegisterAlertBanner("mic_no_signal", bGui.Hwnd, state, 40, true)') > 0, "S5: MicNoSignalBanner pins strictly to Primary Monitor")
+AssertTrue(InStr(hudSrc5, 'RegisterAlertBanner("rec_reminder", bGui.Hwnd, state, 50, true)') > 0, "S5: RecReminderBanner pins strictly to Primary Monitor")
+AssertTrue(InStr(hudSrc5, "ClampPopupToPrimaryMonitorWorkArea(vGui.Hwnd, 24, true)") > 0, "S5: Primary VersionMismatchBanner pins strictly to Primary Monitor")
+AssertTrue(InStr(hudSrc5, "ReclampPrimaryAlertBannersToPrimary(state)") > 0, "S5: Primary WM_DISPLAYCHANGE re-clamps alert banners and micro-toasts to Primary Monitor")
+AssertTrue(InStr(frzSrc5, 'RegisterAlertBanner("scene_freeze", fGui.Hwnd, state, 30, true)') > 0, "S5: Primary SceneFreezeBanner pins strictly to Primary Monitor")
+AssertTrue(InStr(remSrc5, "ReclampRemoteAlertBannersToPrimary(state)") > 0 && InStr(remSrc5, "CaptureSafety.ReclampMicroToastToPrimary()") > 0, "S5: Remote WM_DISPLAYCHANGE re-clamps alert banners and micro-toasts to Primary Monitor")
+
+; Live runtime clamping: even when HUD / anchor is placed on extended right (x=2100) or negative left (x=-1200) coordinates,
+; ALL alert banners (RegisterAlertBanner / ComputeAlertStackPositions) & ShowCaptureSafeMicroToast stay 100% inside OS Primary Monitor (0px bleed)
+primWa := CaptureSafety.GetPrimaryMonitorWorkArea()
+AssertTrue(primWa.right > primWa.left && primWa.bottom > primWa.top, "S5: GetPrimaryMonitorWorkArea returns valid rect")
+
+extRightGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "ExtRightAnchor")
+extRightGui.Show("x2100 y120 w168 h44 NoActivate")
+extLeftGui := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "ExtLeftAnchor")
+extLeftGui.Show("x-1200 y120 w168 h44 NoActivate")
+bannerA := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PrimaryAlertA")
+bannerA.Show("x2100 y100 w420 h70 NoActivate")
+bannerB := Gui("+AlwaysOnTop -Caption +ToolWindow +E0x08000000", "PrimaryAlertB")
+bannerB.Show("x-1200 y100 w420 h70 NoActivate")
+
+try {
+    ; Presenting monitor resolution MUST ignore extended HUD anchors and return OS Primary Monitor
+    waRight := CaptureSafety.GetPresentingMonitorWorkArea({ MicGui: extRightGui })
+    waLeft := CaptureSafety.GetPresentingMonitorWorkArea({ MicGui: extLeftGui })
+    AssertTrue(waRight.left == primWa.left && waRight.top == primWa.top && waRight.right == primWa.right && waRight.bottom == primWa.bottom, "S5: GetPresentingMonitorWorkArea ignores right extended HUD anchor (x=2100)")
+    AssertTrue(waLeft.left == primWa.left && waLeft.top == primWa.top && waLeft.right == primWa.right && waLeft.bottom == primWa.bottom, "S5: GetPresentingMonitorWorkArea ignores negative-left extended HUD anchor (x=-1200)")
+
+    ; Stacked alert banners registered with extended HUD anchors MUST clamp 100% inside primWa (0px bleed)
+    CaptureSafety.ClearAlertBannerStack()
+    AssertTrue(RegisterAlertBanner("s5_right", bannerA.Hwnd, { MicGui: extRightGui }, 10), "S5: RegisterAlertBanner succeeds with right-extended HUD anchor")
+    AssertTrue(RegisterAlertBanner("s5_left", bannerB.Hwnd, { MicGui: extLeftGui }, 20), "S5: RegisterAlertBanner succeeds with left-extended HUD anchor")
+    rcA := Buffer(16, 0), rcB := Buffer(16, 0)
+    DllCall("user32\GetWindowRect", "Ptr", bannerA.Hwnd, "Ptr", rcA, "Int")
+    DllCall("user32\GetWindowRect", "Ptr", bannerB.Hwnd, "Ptr", rcB, "Int")
+    aL := NumGet(rcA, 0, "Int"), aT := NumGet(rcA, 4, "Int"), aR := NumGet(rcA, 8, "Int"), aB := NumGet(rcA, 12, "Int")
+    bL := NumGet(rcB, 0, "Int"), bT := NumGet(rcB, 4, "Int"), bR := NumGet(rcB, 8, "Int"), bB := NumGet(rcB, 12, "Int")
+    AssertTrue(aL >= primWa.left && aR <= primWa.right && aT >= primWa.top && aB <= primWa.bottom, "S5: Banner A stays 100% inside Primary Monitor with 0px bleed (rect=[" aL "," aT "," aR "," aB "])")
+    AssertTrue(bL >= primWa.left && bR <= primWa.right && bT >= primWa.top && bB <= primWa.bottom, "S5: Banner B stays 100% inside Primary Monitor with 0px bleed (rect=[" bL "," bT "," bR "," bB "])")
+    AssertTrue(bT >= aB, "S5: Stacked Primary banners do not overlap vertically (bT=" bT " >= aB=" aB ")")
+
+    ; Micro-toast called with extended right & negative-left anchor HWNDs MUST stay 100% inside Primary Monitor (0px bleed)
+    for _, extAnch in [{ lbl: "right(2100)", h: extRightGui.Hwnd }, { lbl: "left(-1200)", h: extLeftGui.Hwnd }] {
+        AssertTrue(ShowCaptureSafeMicroToast("Primary-pinned toast (" extAnch.lbl ")", 1200, extAnch.h), "S5: ShowCaptureSafeMicroToast succeeds with " extAnch.lbl " anchor")
+        rcT := Buffer(16, 0)
+        DllCall("user32\GetWindowRect", "Ptr", CaptureSafety._MicroToastGui.Hwnd, "Ptr", rcT, "Int")
+        tL := NumGet(rcT, 0, "Int"), tT := NumGet(rcT, 4, "Int"), tR := NumGet(rcT, 8, "Int"), tB := NumGet(rcT, 12, "Int")
+        AssertTrue(tL >= primWa.left && tR <= primWa.right && tT >= primWa.top && tB <= primWa.bottom, "S5: MicroToast stays 100% inside Primary Monitor for " extAnch.lbl " anchor (rect=[" tL "," tT "," tR "," tB "])")
+    }
+    HideCaptureSafeMicroToast()
+
+    ; Pure multi-monitor math: alert stack strictly clamps to primary workArea, while floating HUD pills remain 100% free on extended monitors
+    simMons := [
+        { left: -1920, top: 0, right: 0, bottom: 1040 },
+        { left: 0, top: 0, right: 1920, bottom: 1040 },
+        { left: 1920, top: 0, right: 3840, bottom: 1040 }
+    ]
+    hudRight := CaptureSafety.ClampRectToMonitors(2100, 200, 168, 44, simMons)
+    hudLeft := CaptureSafety.ClampRectToMonitors(-1200, 200, 168, 44, simMons)
+    AssertTrue(hudRight.x == 2100 && !hudRight.clamped, "S5: Floating HUD pill stays unrestricted on right extended monitor (x=2100)")
+    AssertTrue(hudLeft.x == -1200 && !hudLeft.clamped, "S5: Floating HUD pill stays unrestricted on negative-left extended monitor (x=-1200)")
+    snapRight := ComputeMagneticSnap(2100, 200, 168, 44, 0, 14, "", simMons[3])
+    snapLeft := ComputeMagneticSnap(-1200, 200, 168, 44, 0, 14, "", simMons[1])
+    AssertTrue(snapRight.x == 2100 && snapLeft.x == -1200, "S5: Magnetic snap preserves floating HUD pill placement on extended monitors (x=2100 & x=-1200)")
+    layRight := ComputeHudLayout(state, 2100, 400, cfg)
+    layLeft := ComputeHudLayout(state, -1200, 400, cfg)
+    AssertTrue(layRight.micX == 2100 && layRight.streamX == 2100 && layLeft.micX == -1200 && layLeft.streamX == -1200, "S5: 5-Layer Primary HUD stack computes cleanly on right & negative-left extended displays")
+} finally {
+    CaptureSafety.ClearAlertBannerStack()
+    try extRightGui.Destroy()
+    try extLeftGui.Destroy()
+    try bannerA.Destroy()
+    try bannerB.Destroy()
+}
+
 ; Cleanup HUD GUIs & temp INI
 state.StopAllTimers()
 for g in GetHudGuiList(state) {
