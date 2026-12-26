@@ -165,7 +165,7 @@ AssertEq(cfg.DualDeckMode, "Hybrid", "Imported DualDeckMode restored")
 AssertEq(cfg.DualDeckLabelA, "English", "Imported DualDeckLabelA restored")
 AssertEq(cfg.obsPassword, "TOP_SECRET_DO_NOT_EXPORT", "Local obsPassword untouched by import")
 
-; 7. Control Center Tab 3 exact 52-checkbox preservation + Quick Search + Setup dialog
+; 7. Control Center Tab 3 exact 51-checkbox preservation (chkSleek replaced by CornerStyle dropdown) + Quick Search + Setup dialog
 cc := ShowControlCenterWindow(cfg, state, 3)
 AssertTrue(IsObject(cc) && WinExist("ahk_id " cc.Hwnd), "ControlCenter opens on Tab 3 (Pointer)")
 ccChkTabCount := 0
@@ -173,7 +173,7 @@ for c in cc {
     if (c.HasOwnProp("_themeType") && c.HasOwnProp("_themeRole") && c._themeType = "Checkbox" && c._themeRole = "tabText")
         ccChkTabCount += 1
 }
-AssertEq(ccChkTabCount, 52, "ControlCenter preserves exact 52 tab checkboxes (test_master_suite parity)")
+AssertEq(ccChkTabCount, 51, "ControlCenter preserves exact 51 tab checkboxes (test_master_suite parity)")
 searchHits := FilterControlCenterSearchIndex("dual deck sinhala")
 AssertTrue(searchHits.Length >= 1 && searchHits[1].tab == 3, "ControlCenter Quick Search finds Dual-Deck on Tab 3")
 WinClose("ahk_id " cc.Hwnd)
