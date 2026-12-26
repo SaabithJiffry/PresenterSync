@@ -366,7 +366,8 @@ _RenderMicPillSurface(hwnd, x, y, w, h, cfg, state, alpha, overrideMuted := "", 
 
     meterLevel := (!mutedState && !osMutedActive && !isRemoteOffline && cfg.HasOwnProp("ShowVoiceMeter") && cfg.ShowVoiceMeter && state.HasOwnProp("voicePeak")) ? state.voicePeak : 0.0
     meterArgb := cfg.MonoIcon ? Gdip.HexToArgb(icHex, 216) : 0xD8FFFFFF
-    holdStage := (overrideMuted != "") ? (state.HasOwnProp("secondaryMicHoldStage") ? Integer(state.secondaryMicHoldStage) : 0) : (state.HasOwnProp("micHoldStage") ? Integer(state.micHoldStage) : 0)
+    isSecMicHwnd := (state.HasOwnProp("SecondaryMicGui") && IsObject(state.SecondaryMicGui) && hwnd == state.SecondaryMicGui.Hwnd)
+    holdStage := isSecMicHwnd ? (state.HasOwnProp("secondaryMicHoldStage") ? Integer(state.secondaryMicHoldStage) : 0) : (state.HasOwnProp("micHoldStage") ? Integer(state.micHoldStage) : 0)
     holdArgb := (holdStage == 1) ? 0xFFF59E0B : ((holdStage == 2) ? (mutedState ? 0xFF22C55E : 0xFFEF4444) : (mutedState ? 0xFF22C55E : 0xFFEF4444))
     return Gdip.RenderPill(hwnd, x, y, w, h, Gdip.HexToArgb(bgRgb), borderArgb, alpha, GetCornerRadius(cfg, h), iconCfg, labelCfg, meterLevel, meterArgb, holdProgress, holdArgb)
 }
@@ -450,7 +451,10 @@ ApplyChatAppearance(cfg, state) {
         labelCfg := ""
     }
 
-    return Gdip.RenderPill(state.ChatGui.Hwnd, pos.chatX, pos.chatY, pos.chatW, pos.chatH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.chatH), iconCfg, labelCfg)
+    chatHold := state.HasOwnProp("chatHoldProgress") ? Float(state.chatHoldProgress) : 0.0
+    chatStage := state.HasOwnProp("chatHoldStage") ? Integer(state.chatHoldStage) : 0
+    chatHoldCol := (chatStage >= 2) ? 0xFF38BDF8 : 0xFFF59E0B
+    return Gdip.RenderPill(state.ChatGui.Hwnd, pos.chatX, pos.chatY, pos.chatW, pos.chatH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.chatH), iconCfg, labelCfg, 0.0, 0, chatHold, chatHoldCol)
 }
 
 ApplyZoomRecAppearance(cfg, state) {
@@ -490,7 +494,10 @@ ApplyZoomRecAppearance(cfg, state) {
         labelCfg := ""
     }
 
-    return Gdip.RenderPill(state.ZoomRecGui.Hwnd, pos.zoomRecX, pos.zoomRecY, pos.zoomRecW, pos.zoomRecH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.zoomRecH), iconCfg, labelCfg)
+    zoomRecHold := state.HasOwnProp("zoomRecHoldProgress") ? Float(state.zoomRecHoldProgress) : 0.0
+    zoomRecStage := state.HasOwnProp("zoomRecHoldStage") ? Integer(state.zoomRecHoldStage) : 0
+    zoomRecHoldCol := (zoomRecStage >= 2) ? 0xFFEF4444 : 0xFFF59E0B
+    return Gdip.RenderPill(state.ZoomRecGui.Hwnd, pos.zoomRecX, pos.zoomRecY, pos.zoomRecW, pos.zoomRecH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.zoomRecH), iconCfg, labelCfg, 0.0, 0, zoomRecHold, zoomRecHoldCol)
 }
 
 SyncStudioState(cfg, state, isEnabled) {
@@ -545,7 +552,9 @@ ApplyStudioAppearance(cfg, state) {
     }
 
     studioHold := state.HasOwnProp("studioHoldProgress") ? Float(state.studioHoldProgress) : 0.0
-    return Gdip.RenderPill(state.StudioGui.Hwnd, pos.studioX, pos.studioY, pos.studioW, pos.studioH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.studioH), iconCfg, labelCfg, 0.0, 0, studioHold, 0xFFA78BFA)
+    studioStage := state.HasOwnProp("studioHoldStage") ? Integer(state.studioHoldStage) : 0
+    studioHoldCol := (studioStage == 1) ? 0xFFF59E0B : 0xFFA78BFA
+    return Gdip.RenderPill(state.StudioGui.Hwnd, pos.studioX, pos.studioY, pos.studioW, pos.studioH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.studioH), iconCfg, labelCfg, 0.0, 0, studioHold, studioHoldCol)
 }
 
 ApplyFreezeAppearance(cfg, state) {
@@ -863,7 +872,10 @@ ApplyStreamAppearance(cfg, state) {
         labelCfg := ""
     }
 
-    return Gdip.RenderPill(state.StreamGui.Hwnd, pos.streamX, pos.streamY, pos.streamW, pos.streamH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.streamH), iconCfg, labelCfg)
+    streamHold := state.HasOwnProp("streamHoldProgress") ? Float(state.streamHoldProgress) : 0.0
+    streamStage := state.HasOwnProp("streamHoldStage") ? Integer(state.streamHoldStage) : 0
+    streamHoldCol := (streamStage >= 2) ? 0xFFEF4444 : 0xFFF59E0B
+    return Gdip.RenderPill(state.StreamGui.Hwnd, pos.streamX, pos.streamY, pos.streamW, pos.streamH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.streamH), iconCfg, labelCfg, 0.0, 0, streamHold, streamHoldCol)
 }
 
 ApplyBitrateAppearance(cfg, state) {
@@ -901,7 +913,10 @@ ApplyBitrateAppearance(cfg, state) {
         labelCfg := {text: shortLbl, size: Max(1, Round(state.subTextSize * 0.95)), bold: true, color: contentArgb, x: 0, w: pos.bitrateW, align: 1, autoFit: true}
     }
 
-    return Gdip.RenderPill(state.BitrateGui.Hwnd, pos.bitrateX, pos.bitrateY, pos.bitrateW, pos.bitrateH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.bitrateH), iconCfg, labelCfg)
+    bitrateHold := state.HasOwnProp("bitrateHoldProgress") ? Float(state.bitrateHoldProgress) : 0.0
+    bitrateStage := state.HasOwnProp("bitrateHoldStage") ? Integer(state.bitrateHoldStage) : 0
+    bitrateHoldCol := (bitrateStage >= 2) ? 0xFF38BDF8 : 0xFFF59E0B
+    return Gdip.RenderPill(state.BitrateGui.Hwnd, pos.bitrateX, pos.bitrateY, pos.bitrateW, pos.bitrateH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.bitrateH), iconCfg, labelCfg, 0.0, 0, bitrateHold, bitrateHoldCol)
 }
 
 SyncVCamState(cfg, state, isActive) {
@@ -938,7 +953,10 @@ ApplyVCamAppearance(cfg, state) {
         labelCfg := ""
     }
 
-    return Gdip.RenderPill(state.VCamGui.Hwnd, pos.vcamX, pos.vcamY, pos.vcamW, pos.vcamH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.vcamH), iconCfg, labelCfg)
+    vcamHold := state.HasOwnProp("vcamHoldProgress") ? Float(state.vcamHoldProgress) : 0.0
+    vcamStage := state.HasOwnProp("vcamHoldStage") ? Integer(state.vcamHoldStage) : 0
+    vcamHoldCol := (vcamStage >= 2) ? 0xFF38BDF8 : 0xFFF59E0B
+    return Gdip.RenderPill(state.VCamGui.Hwnd, pos.vcamX, pos.vcamY, pos.vcamW, pos.vcamH, Gdip.HexToArgb(bg), Gdip.BgrToArgb(brd), state.baseAlpha, GetCornerRadius(cfg, pos.vcamH), iconCfg, labelCfg, 0.0, 0, vcamHold, vcamHoldCol)
 }
 
 RenderAllHudPills(cfg, state) {
@@ -5175,6 +5193,116 @@ ExecutePrimaryPillGestureAction(cfg, state, pillKey, actionName, gestureKind := 
     return false
 }
 
+UpdatePrimaryPillHoldState(cfg, state, pillKey, p, stg := 0) {
+    if (!IsObject(cfg) || !IsObject(state))
+        return false
+    pk := StrLower(Trim(String(pillKey)))
+    prog := Min(1.0, Max(0.0, Float(p)))
+    stage := Integer(stg)
+    switch pk {
+        case "mic":
+            curP := state.HasOwnProp("micHoldProgress") ? Float(state.micHoldProgress) : 0.0
+            curS := state.HasOwnProp("micHoldStage") ? Integer(state.micHoldStage) : 0
+            if (prog != curP || stage != curS) {
+                state.micHoldProgress := prog
+                state.micHoldStage := stage
+                return ApplyMicAppearance(cfg, state)
+            }
+            return true
+        case "sec_mic":
+            curP := state.HasOwnProp("secondaryMicHoldProgress") ? Float(state.secondaryMicHoldProgress) : 0.0
+            curS := state.HasOwnProp("secondaryMicHoldStage") ? Integer(state.secondaryMicHoldStage) : 0
+            if (prog != curP || stage != curS) {
+                state.secondaryMicHoldProgress := prog
+                state.secondaryMicHoldStage := stage
+                return ApplySecondaryMicAppearance(cfg, state)
+            }
+            return true
+        case "chat":
+            curP := state.HasOwnProp("chatHoldProgress") ? Float(state.chatHoldProgress) : 0.0
+            curS := state.HasOwnProp("chatHoldStage") ? Integer(state.chatHoldStage) : 0
+            if (prog != curP || stage != curS) {
+                state.chatHoldProgress := prog
+                state.chatHoldStage := stage
+                return ApplyChatAppearance(cfg, state)
+            }
+            return true
+        case "zoomrec":
+            curP := state.HasOwnProp("zoomRecHoldProgress") ? Float(state.zoomRecHoldProgress) : 0.0
+            curS := state.HasOwnProp("zoomRecHoldStage") ? Integer(state.zoomRecHoldStage) : 0
+            if (prog != curP || stage != curS) {
+                state.zoomRecHoldProgress := prog
+                state.zoomRecHoldStage := stage
+                return ApplyZoomRecAppearance(cfg, state)
+            }
+            return true
+        case "rec":
+            curP := state.HasOwnProp("recHoldProgress") ? Float(state.recHoldProgress) : 0.0
+            curS := state.HasOwnProp("recHoldStage") ? Integer(state.recHoldStage) : 0
+            if (prog != curP || stage != curS) {
+                state.recHoldProgress := prog
+                state.recHoldStage := stage
+                return ApplyRecAppearance(cfg, state)
+            }
+            return true
+        case "vcam":
+            curP := state.HasOwnProp("vcamHoldProgress") ? Float(state.vcamHoldProgress) : 0.0
+            curS := state.HasOwnProp("vcamHoldStage") ? Integer(state.vcamHoldStage) : 0
+            if (prog != curP || stage != curS) {
+                state.vcamHoldProgress := prog
+                state.vcamHoldStage := stage
+                return ApplyVCamAppearance(cfg, state)
+            }
+            return true
+        case "studio":
+            curP := state.HasOwnProp("studioHoldProgress") ? Float(state.studioHoldProgress) : 0.0
+            curS := state.HasOwnProp("studioHoldStage") ? Integer(state.studioHoldStage) : 0
+            if (prog != curP || stage != curS) {
+                state.studioHoldProgress := prog
+                state.studioHoldStage := stage
+                return ApplyStudioAppearance(cfg, state)
+            }
+            return true
+        case "freeze":
+            curP := state.HasOwnProp("freezeHoldProgress") ? Float(state.freezeHoldProgress) : 0.0
+            curS := state.HasOwnProp("freezeHoldStage") ? Integer(state.freezeHoldStage) : 0
+            if (prog != curP || stage != curS) {
+                state.freezeHoldProgress := prog
+                state.freezeHoldStage := stage
+                return ApplyFreezeAppearance(cfg, state)
+            }
+            return true
+        case "scene":
+            curP := state.HasOwnProp("sceneHoldProgress") ? Float(state.sceneHoldProgress) : 0.0
+            curS := state.HasOwnProp("sceneHoldStage") ? Integer(state.sceneHoldStage) : 0
+            if (prog != curP || stage != curS) {
+                state.sceneHoldProgress := prog
+                state.sceneHoldStage := stage
+                return ApplySceneAppearance(cfg, state, true)
+            }
+            return true
+        case "stream":
+            curP := state.HasOwnProp("streamHoldProgress") ? Float(state.streamHoldProgress) : 0.0
+            curS := state.HasOwnProp("streamHoldStage") ? Integer(state.streamHoldStage) : 0
+            if (prog != curP || stage != curS) {
+                state.streamHoldProgress := prog
+                state.streamHoldStage := stage
+                return ApplyStreamAppearance(cfg, state)
+            }
+            return true
+        case "bitrate":
+            curP := state.HasOwnProp("bitrateHoldProgress") ? Float(state.bitrateHoldProgress) : 0.0
+            curS := state.HasOwnProp("bitrateHoldStage") ? Integer(state.bitrateHoldStage) : 0
+            if (prog != curP || stage != curS) {
+                state.bitrateHoldProgress := prog
+                state.bitrateHoldStage := stage
+                return ApplyBitrateAppearance(cfg, state)
+            }
+            return true
+    }
+    return false
+}
+
 WM_LBUTTONDBLCLK(state, wParam, lParam, msg, hwnd) {
     if (!IsObject(state))
         return
@@ -5307,10 +5435,7 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
     if (clickActionsEnabled && IsObject(state.StudioGui) && hwnd == state.StudioGui.Hwnd) {
         stMap := ResolvePillGestureMapping(cfg, "studio", "primary")
         UpdateStudioHold(p, stg := 0) {
-            if (p != state.studioHoldProgress) {
-                state.studioHoldProgress := p
-                ApplyStudioAppearance(cfg, state)
-            }
+            UpdatePrimaryPillHoldState(cfg, state, "studio", p, stg)
         }
         stRes := WaitTwoStagePillGesture(startMX, startMY, downTick, stMap, UpdateStudioHold, UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
         if (stRes.verdict = "long" || stRes.verdict = "very_long") {
@@ -5468,7 +5593,10 @@ WM_LBUTTONDOWN(cfg, state, wParam, lParam, msg, hwnd) {
 
         if (otherPillKey != "") {
             oMap := ResolvePillGestureMapping(cfg, otherPillKey, "primary")
-            oRes := WaitTwoStagePillGesture(startMX, startMY, downTick, oMap, "", UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
+            UpdateOtherPillHold(p, stg := 0) {
+                UpdatePrimaryPillHoldState(cfg, state, otherPillKey, p, stg)
+            }
+            oRes := WaitTwoStagePillGesture(startMX, startMY, downTick, oMap, UpdateOtherPillHold, UIConstants.GESTURE_LONG_PRESS_MS, UIConstants.GESTURE_VERY_LONG_PRESS_MS)
             if (oRes.verdict = "long" || oRes.verdict = "very_long") {
                 CoordMode("Mouse", prevMouseMode)
                 act := (oRes.verdict = "very_long") ? oMap.veryLong : oMap.long
