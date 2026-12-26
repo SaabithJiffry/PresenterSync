@@ -570,7 +570,7 @@ class DualDeckSync {
                 doLocalA := true
                 doBroadcast := syncBoth
             } else if (mode = "Broadcast") {
-                doBroadcast := true
+                doBroadcast := syncBoth
             }
         }
 

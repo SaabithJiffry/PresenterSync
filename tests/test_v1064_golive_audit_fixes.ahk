@@ -148,11 +148,70 @@ AssertTrue(InStr(remSrc, 'Theme.UnregisterWindow(state._remoteFreezeBannerGui)')
 AssertTrue(InStr(remSrc, 'Theme.UnregisterWindow(state._remoteDeadMicBannerGui)') > 0, "C2: HideRemoteDeadMicBanner unregisters from Theme.OpenWindows")
 
 ; =============================================================================
-; E1: Web Remote renderMicPillVisual respects alertsEnabled
+; E1: Web Remote renderMicPillVisual respects alertsEnabled & resetToAuth cleans banners (R2-4)
 ; =============================================================================
 webHtml := BuildWebRemoteHtml("10.6.3")
 AssertTrue(InStr(webHtml, 'function renderMicPillVisual(){const btn=qs("micBtn"),lbl=qs("micLbl"),sub=qs("micSub"),wb=qs("warnBadge");if(!btn||!lbl||!sub)return;btn.className="pill role-ctl "+(lastState.isMuted?"muted":"live")+(alertsEnabled&&lastState.isMuted&&lastState.voiceWhileMuted?" warn":"");') > 0, "E1: Web Remote renderMicPillVisual respects alertsEnabled on optimistic mic pill update")
 AssertTrue(InStr(webHtml, 'if(wb)wb.classList.toggle("hide",!(alertsEnabled&&lastState.isMuted&&lastState.voiceWhileMuted));') > 0, "E1: Web Remote renderMicPillVisual respects alertsEnabled on warnBadge")
+AssertTrue(InStr(webHtml, 'if(qs("clipBanner"))qs("clipBanner").classList.add("hide");') > 0 && InStr(webHtml, 'if(qs("dualDeckBar"))qs("dualDeckBar").classList.add("hide");') > 0 && InStr(webHtml, 'if(qs("stageTimerBar"))qs("stageTimerBar").classList.add("hide");') > 0, "R2-4: Web Remote resetToAuth hides clipBanner, dualDeckBar, and stageTimerBar on disconnect")
+
+; =============================================================================
+; R2-1 / R2-2 / R2-3: Round 2 Adversarial Audit Regression Assertions
+; =============================================================================
+; R2-1: Broadcast mode + DualDeckLinked=false MUST block "all" broadcast while allowing targeted A/B nudges
+hbR2 := HostCompanionBridge()
+hbR2.cfg := cfg
+hbR2.state := state
+hbR2.running := true
+bcastLog := []
+class MockCliR2 {
+    kind := "ws"
+    authenticated := true
+    deviceId := ""
+    __New(id) {
+        this.deviceId := id
+    }
+}
+hbR2.clients := Map(1, MockCliR2("r2-a"), 2, MockCliR2("r2-b"))
+hbR2.DefineProp("_QueueWsFrame", { Call: (self, cli, op, payload) => (InStr(payload, '"type":"slide_sync"') ? bcastLog.Push({ dev: cli.deviceId, payload: payload }) : 0) })
+g_HostCompanionBridge := hbR2
+cfg.DualDeckMode := "Broadcast"
+cfg.DualDeckLinked := false
+DualDeckSync.ResetLoopShield()
+resUnlAll := DualDeckSync.DispatchLocalOrigin(cfg, state, "next", "all")
+AssertEq(resUnlAll.broadcastCount, 0, "R2-1: Broadcast mode while Unlinked blocks targetDeck='all' broadcast")
+AssertEq(bcastLog.Length, 0, "R2-1: Zero slide_sync frames sent on 'all' while Unlinked")
+resNdgA := DualDeckSync.NudgeDeck(cfg, state, "A", "next")
+AssertEq(resNdgA.broadcastCount, 2, "R2-1: Targeted Deck A nudge still broadcasts cleanly while Unlinked")
+AssertTrue(bcastLog.Length >= 1 && InStr(bcastLog[1].payload, '"targetDeck":"DeckA"') > 0, "R2-1: Targeted nudge specifies DeckA")
+bcastLog := []
+resNdgB := DualDeckSync.NudgeDeck(cfg, state, "B", "prev")
+AssertEq(resNdgB.broadcastCount, 2, "R2-1: Targeted Deck B nudge still broadcasts cleanly while Unlinked")
+AssertTrue(bcastLog.Length >= 1 && InStr(bcastLog[1].payload, '"targetDeck":"DeckB"') > 0, "R2-1: Targeted nudge specifies DeckB")
+hbR2.running := false
+g_HostCompanionBridge := ""
+
+; R2-2: PublishHostRelaySlideSync legacy plaintext fallback uses real auth token (never literal 'none')
+class MockRelWsR2 {
+    sent := []
+    sendText(s) {
+        this.sent.Push(s)
+    }
+}
+mockRelR2 := MockRelWsR2()
+cfg.RemoteNetworkMode := "Internet"
+cfg.EnableRemoteConnections := true
+cfg.EnableRelayEncryption := false
+cfg.InternetPairingCode := "PS-R2-AUTH"
+cfg.obsPassword := "passR2"
+PublishHostRelaySlideSync(cfg, state, "next", "DeckB", 0, "host", "r2-leg-1", 1, mockRelR2)
+expectedTokR2 := GetInternetRelayAuthToken(cfg.InternetPairingCode, cfg.obsPassword)
+AssertEq(mockRelR2.sent.Length, 1, "R2-2: Legacy plaintext PublishHostRelaySlideSync emits 1 packet")
+AssertTrue(InStr(mockRelR2.sent[1], expectedTokR2) > 0 && !InStr(mockRelR2.sent[1], "|none"), "R2-2: Legacy plaintext slide_sync uses real InternetRelayAuthToken (not 'none')")
+cfg.EnableRelayEncryption := true
+
+; R2-3: SendToPPT forwards fromRemote=true into DualDeckSync.DispatchAction for accurate Remote timeline attribution
+AssertTrue(InStr(primSrc, 'DualDeckSync.DispatchAction(cfg, AppState, ddAct, "all", { fromRemote: true, originDeviceId: "host", ttl: 1') > 0, "R2-3: SendToPPT forwards fromRemote=true into DualDeckSync.DispatchAction")
 
 try FileDelete(tmpIni)
 try FileAppend("PASS=" passed " FAIL=" failed "`n", "*")

@@ -819,7 +819,9 @@ SendToPPT(cfg, Key, fromRemote := false) {
             if (ddAct = "blackout" && (!cfg.HasOwnProp("DualDeckCatchBlackout") || !cfg.DualDeckCatchBlackout)) {
                 ; Respect opt-in blackout setting
             } else {
-                resDd := DualDeckSync.DispatchLocalOrigin(cfg, AppState, ddAct, "all")
+                resDd := fromRemote
+                    ? DualDeckSync.DispatchAction(cfg, AppState, ddAct, "all", { fromRemote: true, originDeviceId: "host", ttl: 1, cmdId: DualDeckSync.NextCmdId("host") })
+                    : DualDeckSync.DispatchLocalOrigin(cfg, AppState, ddAct, "all")
                 DiagnosticLogger.CheckLatency("Input", "SendToPPT_DualDeck", t0, 120, Key)
                 return IsObject(resDd) ? !!resDd.ok : true
             }

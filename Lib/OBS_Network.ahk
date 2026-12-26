@@ -2897,7 +2897,7 @@ PublishHostRelaySlideSync(cfg, state, action, targetDeck := "all", slideIndex :=
     dataStr := action ";" targetDeck ";" Integer(slideIndex) ";" originDeviceId ";" cid ";" Integer(ttl)
     pkt := ShouldUseRelayEncryption(cfg, state)
         ? FormatEncryptedRelayPacket("host", "slide_sync", dataStr, pairCode, pw, state)
-        : FormatRelayPacket("host", "slide_sync", dataStr, "none")
+        : FormatRelayPacket("host", "slide_sync", dataStr, GetInternetRelayAuthToken(pairCode, pw))
     return PublishInternetRelayPacket(topic, pkt, GetEffectiveRelayBaseUrl(cfg), mockWs)
 }
 
