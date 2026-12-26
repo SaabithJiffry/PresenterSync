@@ -387,8 +387,8 @@ class GameDinoRunner {
         H := Float(this._surf.H)
         HudArcadeBase.BeginFrame(this._surf)
 
-        isDark := (IsSet(Theme) && Theme.IsDarkMode())
-        micMuted := (IsObject(this._state) && this._state.HasOwnProp("isMuted")) ? (this._state.isMuted ? 1 : 0) : -1
+        isDark := HudArcadeBase.ResolveDarkMode(this._cfg)
+        micMuted := HudArcadeBase.ResolveMicMuted(this._state)
         stats := Format("Score {:05}   •   Best {:05}   •   {:.1f}x", this._score, this._highScore, this._speed / this.BASE_SPEED)
         hint := "Space/Up: Jump (Hold=High)   •   Down/S: Duck/Fast-Fall   •   P: Pause   •   Esc: Exit"
         HudArcadeBase.DrawScoreboardPill(g, W, "DINO RUNNER", stats, hint, isDark, micMuted)
@@ -478,7 +478,8 @@ class GameDinoRunner {
             HudArcadeBase.DrawOverlayCard(g, W, H, "GAME OVER", Format("Score: {:05}   •   Best: {:05}", this._score, this._highScore), "Press Space or R to Play Again   •   Esc: Exit", 0xFFEF4444, isDark)
         }
 
-        HudArcadeBase.PresentFrame(this._surf, 255)
+        alpha := (IsObject(this._cfg) && this._cfg.HasOwnProp("OpacityLevel")) ? this._cfg.OpacityLevel : 235
+        HudArcadeBase.PresentFrame(this._surf, alpha)
     }
 
     ; --- Headless Test Helpers ---

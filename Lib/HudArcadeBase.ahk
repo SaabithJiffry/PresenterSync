@@ -208,7 +208,8 @@ class HudArcadeBase {
                 try SetTimer(state.obsTimerFn, -150)
         }
         if (saved.Has("streamTimerFn") && state.HasOwnProp("streamTimerFn") && IsObject(state.streamTimerFn)) {
-            if (state.HasOwnProp("streamState") && state.streamState != 0) {
+            wsOk := (!IsObject(cfg) || !cfg.HasOwnProp("EnableWS") || cfg.EnableWS) && (!state.HasOwnProp("obsConnected") || state.obsConnected)
+            if (wsOk && state.HasOwnProp("streamState") && state.streamState != 0) {
                 state._streamTimerRunning := true
                 try SetTimer(state.streamTimerFn, UIConstants.STREAM_POLL_INTERVAL_MS)
             }
@@ -295,15 +296,25 @@ class HudArcadeBase {
         hbm := DllCall("CreateDIBSection", "Ptr", hdcScreen, "Ptr", this._bi, "UInt", 0, "Ptr*", &pBits, "Ptr", 0, "UInt", 0, "Ptr")
         if (hdcScreen)
             DllCall("ReleaseDC", "Ptr", 0, "Ptr", hdcScreen)
-        if (!hdcMem || !hbm)
+        if (!hdcMem || !hbm) {
+            if (hbm)
+                try DllCall("DeleteObject", "Ptr", hbm)
+            if (hdcMem)
+                try DllCall("DeleteDC", "Ptr", hdcMem)
             return ""
+        }
         obm := DllCall("SelectObject", "Ptr", hdcMem, "Ptr", hbm, "Ptr")
         pGraphics := 0
         DllCall("gdiplus\GdipCreateFromHDC", "Ptr", hdcMem, "Ptr*", &pGraphics)
-        if (pGraphics) {
-            DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", pGraphics, "Int", 4)
-            DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", pGraphics, "Int", 4)
+        if (!pGraphics) {
+            if (obm)
+                try DllCall("SelectObject", "Ptr", hdcMem, "Ptr", obm)
+            try DllCall("DeleteObject", "Ptr", hbm)
+            try DllCall("DeleteDC", "Ptr", hdcMem)
+            return ""
         }
+        DllCall("gdiplus\GdipSetSmoothingMode", "Ptr", pGraphics, "Int", 4)
+        DllCall("gdiplus\GdipSetTextRenderingHint", "Ptr", pGraphics, "Int", 4)
 
         surf := {
             gui: "",

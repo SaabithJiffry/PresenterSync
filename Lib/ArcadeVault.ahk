@@ -183,6 +183,7 @@ class ArcadeVault {
         if IsObject(existing)
             return existing
 
+        Theme.AcquireSuspend()
         dlg := Gui("+AlwaysOnTop -MinimizeBox -MaximizeBox", "SECTOR Z // TERMINAL")
         dlg._closed := false
         dlg.MarginX := 20
@@ -218,23 +219,33 @@ class ArcadeVault {
                 return
             dlg._closed := true
             Theme.UnregisterWindow(dlg, "SectorZTerminal")
+            Theme.ReleaseSuspend()
             try dlg.Destroy()
         }
 
         TryUnlock(*) {
             if (dlg._closed)
                 return
-            val := edPass.Value
+            dlgAlive := false
+            try dlgAlive := !!(dlg.Hwnd && WinExist("ahk_id " dlg.Hwnd))
+            if (!dlgAlive)
+                return
+            val := ""
+            try val := edPass.Value
             if (ArcadeVault.ValidatePasscode(val)) {
-                lblStatus.SetFont("c10B981")
-                lblStatus.Value := "ACCESS GRANTED // 99 CREDITS"
+                try {
+                    lblStatus.SetFont("c10B981")
+                    lblStatus.Value := "ACCESS GRANTED // 99 CREDITS"
+                }
                 ArcadeVault.Unlock(c, s, false)
                 SetTimer(CloseTerm, -350)
             } else {
-                lblStatus.SetFont("cEF4444")
-                lblStatus.Value := "ACCESS DENIED // INVALID PASSCODE"
-                edPass.Value := ""
-                edPass.Focus()
+                try {
+                    lblStatus.SetFont("cEF4444")
+                    lblStatus.Value := "ACCESS DENIED // INVALID PASSCODE"
+                    edPass.Value := ""
+                    edPass.Focus()
+                }
             }
         }
 

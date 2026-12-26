@@ -434,7 +434,7 @@ class HudSnake {
     static _GetHudStyle() {
         cfg := this._cfg
         pal := this._GetActivePalette()
-        isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
+        isDark := HudArcadeBase.ResolveDarkMode(cfg)
         opacity := (IsObject(cfg) && cfg.HasOwnProp("OpacityLevel")) ? Max(72, Min(255, Integer(cfg.OpacityLevel))) : 220
         sleek := (IsObject(cfg) && cfg.HasOwnProp("SleekCorners")) ? !!cfg.SleekCorners : false
         mono := (IsObject(cfg) && cfg.HasOwnProp("MonoIcon")) ? !!cfg.MonoIcon : false
@@ -625,13 +625,9 @@ class HudSnake {
             SetTimer(state.breathTimerFn, 0)
         if (state.HasOwnProp("sceneMarqueeTimerFn") && state.sceneMarqueeTimerFn)
             SetTimer(state.sceneMarqueeTimerFn, 0)
-        if (IsSet(UpdateVoiceMeterTimer) && IsObject(cfg) && cfg.HasOwnProp("AlertVoiceWhileMuted"))
-            UpdateVoiceMeterTimer(cfg, state)
-        if (IsSet(UpdateAutoDodgeTimer))
-            UpdateAutoDodgeTimer(cfg, state)
 
-        ; Pause synchronous WinHTTP WebSocket reconnects & UIA polling so main AHK thread stays 100% responsive
-        for propName in ["obsTimerFn", "relayTimerFn", "zoomTimerFn", "streamTimerFn", "recTimerFn", "reconnectTimerFn", "heartbeatTimerFn"] {
+        ; Pause synchronous WinHTTP WebSocket reconnects & UIA/CoreAudio polling so main AHK thread stays 100% responsive
+        for propName in ["obsTimerFn", "relayTimerFn", "zoomTimerFn", "streamTimerFn", "recTimerFn", "autoDodgeTimerFn", "voiceMeterTimerFn", "mutedVoiceTimerFn", "reconnectTimerFn", "heartbeatTimerFn"] {
             if (state.HasOwnProp(propName) && state.%propName%)
                 SetTimer(state.%propName%, 0)
         }
@@ -662,9 +658,11 @@ class HudSnake {
             }
         }
         if (IsSet(UpdateAutoDodgeTimer))
-            UpdateAutoDodgeTimer(cfg, state)
-        if (IsSet(UpdateVoiceMeterTimer) && IsObject(cfg) && cfg.HasOwnProp("AlertVoiceWhileMuted"))
-            UpdateVoiceMeterTimer(cfg, state)
+            try UpdateAutoDodgeTimer(cfg, state)
+        if (IsSet(UpdateVoiceMeterTimer))
+            try UpdateVoiceMeterTimer(cfg, state)
+        if (IsSet(UpdateMutedVoiceMonitorTimer))
+            try UpdateMutedVoiceMonitorTimer(cfg, state)
 
         if (isPrimary) {
             if (cfg.EnableWS && !state.obsConnected && state.HasOwnProp("obsTimerFn") && state.obsTimerFn)
@@ -822,18 +820,28 @@ class HudSnake {
             ["NumpadEnter",  (*) => (this.Phase = "gameover" ? this.Restart() : 0)],
             ["Escape",       (*) => this.Stop()]
         ]
-        for pair in bindings {
-            try {
-                Hotkey(pair[1], pair[2], "On")
-                this._boundHotkeys.Push(pair[1])
+        try {
+            for pair in bindings {
+                if (HudArcadeBase.IsReservedAudioKey(this._cfg, pair[1]))
+                    continue
+                try {
+                    Hotkey(pair[1], pair[2], "On")
+                    this._boundHotkeys.Push(pair[1])
+                }
             }
+        } finally {
+            HotIf
         }
     }
 
     static _UnbindGameHotkeys() {
         HotIf()
-        for hkName in this._boundHotkeys {
-            try Hotkey(hkName, "Off")
+        try {
+            for hkName in this._boundHotkeys {
+                try Hotkey(hkName, "Off")
+            }
+        } finally {
+            HotIf
         }
         this._boundHotkeys := []
     }
@@ -948,7 +956,7 @@ class HudSnake {
 
         pGfx := this._pGraphics
         snakePal := this._GetActivePalette()
-        isDark := IsSet(Theme) ? Theme.IsDarkMode() : true
+        isDark := HudArcadeBase.ResolveDarkMode(this._cfg)
 
         DllCall("ntdll\RtlZeroMemory", "Ptr", this._pBits, "Ptr", this._W * this._H * 4)
 
